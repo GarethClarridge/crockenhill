@@ -33,6 +33,7 @@ use App\Services\ChurchService\OutputEdges\SongEnds\SpeechOverMusic;
 use App\Services\ChurchService\OutputEdges\SongEnds\SungWords;
 use App\Services\ChurchService\OutputEdges\SongEnds\TailSpeech;
 use App\Services\ChurchService\OutputEdges\SongEnds\VoiceLeftAtEnd;
+use App\Services\ChurchService\OutputEdges\SpokenEnds\ClosingSongAnnouncement;
 use App\Services\ChurchService\OutputEdges\SpokenEnds\KeptLine;
 use App\Services\ChurchService\OutputEdges\SpokenEnds\LastLineSounds;
 use App\Services\ChurchService\OutputEdges\SpokenEnds\LastWordSounds;
@@ -116,6 +117,7 @@ class EveryCutRuleHasATestTest extends TestCase
         SungWords::class => [RuledEndingsRegressionTest::class, 'a_next_song_keeps_its_start_when_the_previous_song_ended_at_speech'],
         TailSpeech::class => [SongEndEdgesTest::class, 'without_lyrics_or_a_second_decode_the_tail_cut_stands'],
         VoiceLeftAtEnd::class => [SongEndEdgesTest::class, 'voice_left_before_a_silence_cut_is_taken_out_without_moving_the_cut'],
+        ClosingSongAnnouncement::class => [WordTimedOutputEdgesTest::class, 'a_talk_ends_before_a_bare_song_announcement'],
         KeptLine::class => [SpokenEndBesideSongTest::class, 'a_kept_line_not_heard_at_its_cue_ends_where_a_later_copy_of_it_is_heard'],
         LastLineSounds::class => [WordTimedOutputEdgesTest::class, 'a_spoken_end_no_decode_places_leaves_tail_room_after_its_line'],
         LastWordSounds::class => [WordTimedOutputEdgesTest::class, 'a_spoken_end_keeps_its_last_word_whole'],

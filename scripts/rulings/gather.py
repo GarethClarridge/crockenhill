@@ -1608,6 +1608,25 @@ records.extend([
     {**reopened(1073, 'start', 646.01, 'inward', 'opens on "Do please sit down."', section_id=1709), 'ruled_at': '2026-12-22T14:55:00Z', 'answer_source': 'operator'},
 ])
 
+# 12-25 "Talk Endings Check": 18 talks that end before a bare song announcement (register E39), and 977's song ending before
+# the next speaker's breath (E38). All heard right at the planner's cut.
+answers = saved('talk-endings-20261225/answers/rulings')
+if len(answers) != 19:
+    sys.exit('talk-endings-20261225: answers do not match the listening page')
+for question_id, ruling in answers.items():
+    if ruling['choice'] != 'yes':
+        raise ValueError((question_id, ruling['choice']))
+    add('talk-endings-20261225', ruling, run=ruling['run'], edge='end', heard=ruling['cut'], output='section',
+        section_id=ruling['section_id'], section_type=ruling['section_type'], expect='keep')
+
+# The same rule on two talks whose captures hold older section bounds, so the page did not ask about them: their ends were
+# passed in October with "we're going to stand and sing again" left on.
+records.extend([
+    {**reopened(run, 'end', heard, 'inward', '', section_id=section_id), 'id': f'operator-20261225:{run}-s{section_id}-end',
+     'source': 'operator-20261225', 'ruled_on': '2026-12-25', 'ruled_at': '2026-12-25T21:50:00Z',
+     'note': 'Closes on a bare song announcement, which a talk now ends before (E39).'}
+    for run, section_id, heard in ((939, 636, 1290.41), (1020, 1342, 1245.04))])
+
 for record in records:
     if record['output'] == 'section' and record['section_id'] is None:
         column = 'start' if record['edge'] == 'start' else 'end'

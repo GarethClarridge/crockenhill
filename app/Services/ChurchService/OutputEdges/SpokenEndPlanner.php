@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\ChurchService\OutputEdges;
 
 use App\Exceptions\OutputEdgeTimingsMissing;
+use App\Services\ChurchService\OutputEdges\SpokenEnds\ClosingSongAnnouncement;
 use App\Services\ChurchService\OutputEdges\SpokenEnds\LastLineSounds;
 use App\Services\ChurchService\OutputEdges\SpokenEnds\LastWordSounds;
 use App\Services\ChurchService\OutputEdges\SpokenEnds\NextLine;
@@ -21,6 +22,7 @@ use App\Services\ChurchService\OutputEdges\WordEdges\WordPlacedEdge;
  * Where a talk, reading or sermon part ends, by the words around its detected end. In order:
  *  - beside a song, the sermon's own last line, by the banked introduction answer (K16): it says which edge the rules
  *    below are placing, so it comes before all of them;
+ *  - a talk's closing song announcement, left out in the same way ({@see ClosingSongAnnouncement});
  *  - a join between two parts that is cut out (J4), whose edge is the voice's and nothing else's;
  *  - the pause between the decoded words, and beside a song the tail after the last of them;
  *  - the sentence check, whose banked answers are bound to the cut it was asked about, so every rule that may move
@@ -37,6 +39,7 @@ use App\Services\ChurchService\OutputEdges\WordEdges\WordPlacedEdge;
 class SpokenEndPlanner
 {
     public function __construct(
+        private readonly ClosingSongAnnouncement $closingSongAnnouncement,
         private readonly LastLineSounds $lastLineSounds,
         private readonly LastWordSounds $lastWordSounds,
         private readonly NextLine $nextLine,
@@ -73,6 +76,12 @@ class SpokenEndPlanner
             if ($thoughtComplete && abs($songIntroduction['end'] - $original) > 0.001) {
                 [$movedFrom, $original] = [$original, $songIntroduction['end']];
             }
+        }
+
+        $keptLine = $output->talkEnd && $index === array_key_last($output->spans) ? $this->closingSongAnnouncement->lineBefore($cues, $span['start_time'], $original) : null;
+        if ($keptLine !== null) {
+            // The rules below keep a named last line, and nothing of the line after it, as they do a sermon's beside a song.
+            [$besideSong, $songIntroduction, $movedFrom, $original] = [true, $keptLine, $original, $keptLine['end']];
         }
 
         $split = $atSplitJoin ? $this->splitJoin->place($evidence, $original, 'end') : null;

@@ -13,6 +13,7 @@ use App\Models\Song;
 use App\Services\ChurchService\OutputEdges\EvidenceNeeds;
 use App\Services\ChurchService\OutputEdges\EvidenceStage;
 use App\Services\ChurchService\OutputEdges\OutputEdgeEvidence;
+use App\Services\ChurchService\OutputEdges\SpokenEnds\ClosingSongAnnouncement;
 use App\Services\Media\Audio\SustainedNotes;
 use App\Services\Processing\StorageAdapterHelper;
 use App\Services\Sermon\SermonExtractionPlanResolver;
@@ -104,8 +105,8 @@ class PrepareOutputEdgeEvidence
     }
 
     /**
-     * Every song and the sermon, planned from what is banked. A reading or talk is asked only for the words at its edges:
-     * no rule of its plan has been prepared for beyond those.
+     * Every song and the sermon, planned from what is banked. A reading or talk is asked only for the words at its edges,
+     * a talk's end being before a song announcement it closes on: no rule of its plan has been prepared for beyond those.
      *
      * @param  array<string, mixed>  $composition
      */
@@ -126,7 +127,9 @@ class PrepareOutputEdgeEvidence
                     $unplanned ??= $missing;
                 }
             } elseif (in_array($section->section_type, [ServiceSectionType::BibleReading, ServiceSectionType::ShortTalk], true)) {
-                $this->cutPlans->askAtEdges($evidence, [['start_time' => $span['start_time'], 'end_time' => $this->plannedEnd($section, $run, $selectedIds)]]);
+                $end = $this->plannedEnd($section, $run, $selectedIds);
+                $before = $section->section_type === ServiceSectionType::ShortTalk ? app(ClosingSongAnnouncement::class)->lineBefore($evidence->cues(), $span['start_time'], $end) : null;
+                $this->cutPlans->askAtEdges($evidence, [['start_time' => $span['start_time'], 'end_time' => $before['end'] ?? $end]]);
             }
         }
 

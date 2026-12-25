@@ -23,6 +23,7 @@ final readonly class OutputToPlan
      * @param  AudioTimeline|null  $timeline  A song's or sermon's classifier timeline
      * @param  string|null  $lyrics  The song's own lyrics
      * @param  array<int, array{end: float|null, ties_to_sermon: bool|null, line: string|null}|null>  $keptLines  By part, where a sermon part beside a song keeps its last line (K16); null where that was never asked
+     * @param  bool  $talkEnd  The last span ends a talk's output
      */
     public function __construct(
         public OutputEdgeEvidence $evidence,
@@ -36,6 +37,7 @@ final readonly class OutputToPlan
         public ?AudioTimeline $timeline,
         public ?string $lyrics,
         public array $keptLines,
+        public bool $talkEnd = false,
     ) {}
 
     /**

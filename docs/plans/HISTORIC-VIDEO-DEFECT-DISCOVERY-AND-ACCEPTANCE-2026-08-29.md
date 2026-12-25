@@ -3605,10 +3605,9 @@ December audit.
 - **1059:** opens inside "Bibles". The recording is silent until that moment, so its first sound is the middle of a word.
 - **981 and 1348:** end on a song announcement. Three more endings were accepted with "ideally wouldn't have" the same thing (1038, 1064, 1327), and four that
   announce a song were accepted without comment (1229, 1287, 1300, 18433). Of 278 talks, roughly a third end on one. E34 lets a finished talk do that, but does not say
-  where a new cut goes. **Built 25 December (E39), waiting on the local branch `claude/talk-end-announcement`:** a talk that ends on a bare "let's sing
-  again" ends at the sentence before it. 18 talks move, 1348 among them. 981 does not: "we're going to sing about the scriptures" is not bare, so its rejected end needs
-  setting by hand. Before it merges: the operator hears the 18 ("Talk Endings Check"), then 30 ruled-endings captures need the words around the new ends added, and the
-  older rulings that passed those ends with the announcement on need replacing.
+  where a new cut goes. **Built 25 December (E39):** a talk that ends on a bare "let's sing again" ends at the sentence before it.
+  18 talks move, 1348 among them, and the operator heard all 18 right. 981 does not: "we're going to sing about the scriptures" is not bare, so its rejected end needs
+  setting by hand. Most of the 18 need the words around the new end decoded first, which the edge step does when the batch prepares a run.
 
 23 August evening has no service record in the local database, so the historic import seems to have missed it.
 

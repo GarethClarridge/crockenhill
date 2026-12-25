@@ -1461,6 +1461,34 @@ class WordTimedOutputEdgesTest extends TestCase
     }
 
     /**
+     * A talk ends before a bare announcement of the next song (operator, 25 December), as 1064's closes. Only a talk's own
+     * end does: the same words end a reading or a sermon part where they did, and an end the operator set stays.
+     */
+    #[Test]
+    #[TestWith([ServiceSectionType::ShortTalk, null, 3004.0, 3006.0])]
+    #[TestWith([ServiceSectionType::BibleReading, null, 3010.0, 3012.0])]
+    #[TestWith([ServiceSectionType::ShortTalk, 3009.0, 3009.0, 3009.0])]
+    public function a_talk_ends_before_a_bare_song_announcement(ServiceSectionType $type, ?float $operatorEnd, float $from, float $to): void
+    {
+        $log = $this->logWithCues([['start' => 2580.0, 'end' => 2584.0, 'text' => 'Well, good morning.'], ['start' => 3000.0, 'end' => 3004.0, 'text' => 'As he is compassionate.'],
+            ['start' => 3006.0, 'end' => 3010.0, 'text' => "Well, let's sing another song."]]);
+        $this->withLevels($log, [[3004.0, 3006.0, -70.0], [3010.0, 3020.0, -70.0]]);
+        $this->bankStart($log, 2580.0, []);
+        foreach ([['start' => 3000.0, 'end' => 3004.0], ['start' => 3006.0, 'end' => 3010.0]] as $cue) {
+            $this->bank($log, $cue, []);
+        }
+        $answer = $operatorEnd === null ? [] : [OutputEdgeAnswers::METADATA_KEY => ['end' => ['time' => $operatorEnd, 'answered_by' => 1, 'answered_at' => '2026-12-25T10:00:00Z']]];
+        $section = ServiceSection::factory()->create(['media_processing_log_id' => $log->id, 'section_type' => $type, 'song_match_type' => null,
+            'start_time' => 2580.0, 'end_time' => 3010.0, 'metadata' => $answer]);
+
+        $plan = app(CueSafeExtractionPlan::class)->forSection($section->fresh());
+
+        $end = $plan['segments'][0]['end_time'];
+        $this->assertGreaterThanOrEqual($from, $end, json_encode($plan['cue_edge_widening'], JSON_THROW_ON_ERROR));
+        $this->assertLessThanOrEqual($to, $end, json_encode($plan['cue_edge_widening'], JSON_THROW_ON_ERROR));
+    }
+
+    /**
      * A song's last note dying away before anyone speaks is the song's: 1034 opened on it and then ten seconds of silence,
      * 1055's talk on six seconds of singing (22 December audit). A pause after speech is the speaker's.
      *

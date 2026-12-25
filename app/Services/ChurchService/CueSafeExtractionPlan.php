@@ -21,6 +21,7 @@ use App\Services\ChurchService\OutputEdges\SongEndPlanner;
 use App\Services\ChurchService\OutputEdges\SongEnds\PlannedSongEvidence;
 use App\Services\ChurchService\OutputEdges\SongStartPlanner;
 use App\Services\ChurchService\OutputEdges\SpokenEndPlanner;
+use App\Services\ChurchService\OutputEdges\SpokenEnds\ClosingSongAnnouncement;
 use App\Services\ChurchService\OutputEdges\SpokenEnds\SermonBesideSong;
 use App\Services\ChurchService\OutputEdges\SpokenStartPlanner;
 use App\Services\ChurchService\OutputEdges\WordEdges\SplitJoin;
@@ -74,6 +75,7 @@ class CueSafeExtractionPlan
             songEnds: $section->section_type === ServiceSectionType::Song,
             edgeAnswers: in_array($section->section_type, [ServiceSectionType::ShortTalk, ServiceSectionType::Song], true) ? OutputEdgeAnswers::of($section, $sections) : null,
             songLyrics: $section->section_type === ServiceSectionType::Song ? $evidence->lyricsOf($section) : null,
+            talkEnd: array_last($sections)?->section_type === ServiceSectionType::ShortTalk,
         );
         if (! in_array($section->section_type, [ServiceSectionType::Sermon, ServiceSectionType::ShortTalk], true)) {
             return $plan;
@@ -120,9 +122,10 @@ class CueSafeExtractionPlan
      * @param  OutputEdgeAnswers|null  $edgeAnswers  The operator's start and end for this output, applied after every edge rule
      * @param  ChurchServiceTranscript|null  $transcript  Read-only candidate evidence; never installs a transcript on the run
      * @param  string|null  $songLyrics  The song's own lyrics, which protect its last sung word from the tail cut ({@see SongTailLastLyric})
+     * @param  bool  $talkEnd  The last span ends a talk, which stops before a bare song announcement ({@see ClosingSongAnnouncement})
      * @return array{segments: list<array{start_time: float, end_time: float}>, audio_segments: list<array{start_time: float, end_time: float}>|null, cue_edge_widening: list<array<string, mixed>>, audio_fade_out: float|null, audio_voice_removal?: array{from: float, instruments: array{disk: string, path: string}, instruments_start: float}|null, ended_before: list<array{start_time: float, end_time: float}>} `audio_segments`: a video run's MP3 spans where J4 splits a join the video keeps whole (J4b), else null; `ended_before`: the trailing parts a K16 end falls before, left out of the output; `audio_voice_removal`: where the song's voice gives way to its separated instruments (E29)
      */
-    public function forSpans(MediaProcessingLog|OutputEdgeEvidence $run, array $spans, bool $songEnds = false, bool $sermonEnd = false, ?OutputEdgeAnswers $edgeAnswers = null, ?ChurchServiceTranscript $transcript = null, ?string $songLyrics = null, ?bool $splitJoins = null): array
+    public function forSpans(MediaProcessingLog|OutputEdgeEvidence $run, array $spans, bool $songEnds = false, bool $sermonEnd = false, ?OutputEdgeAnswers $edgeAnswers = null, ?ChurchServiceTranscript $transcript = null, ?string $songLyrics = null, ?bool $splitJoins = null, bool $talkEnd = false): array
     {
         $evidence = OutputEdgeEvidence::of($run, $transcript);
         $cues = $evidence->cues();
@@ -130,7 +133,7 @@ class CueSafeExtractionPlan
         $timeline = $songEnds || $sermonEnd ? $evidence->timeline() : null;
         $besideSong = $sermonEnd ? app(SermonBesideSong::class)->read($evidence, $cues, $spans) : ['spans' => $spans, 'kept_lines' => [], 'ended_before' => []];
         $output = new OutputToPlan($evidence, $cues, composedSpans: $spans, spans: $besideSong['spans'], songEnds: $songEnds, sermonEnd: $sermonEnd,
-            audioOnly: ! $songEnds && ($splitJoins ?? ! $evidence->requiresMainVideo()), levels: $levels, timeline: $timeline, lyrics: $songLyrics, keptLines: $besideSong['kept_lines']);
+            audioOnly: ! $songEnds && ($splitJoins ?? ! $evidence->requiresMainVideo()), levels: $levels, timeline: $timeline, lyrics: $songLyrics, keptLines: $besideSong['kept_lines'], talkEnd: $talkEnd);
 
         $this->askAtEdges($evidence, $spans, $songEnds);
 
@@ -164,7 +167,7 @@ class CueSafeExtractionPlan
         // J4b: a video keeps its touching parts whole, but its MP3 is split where J4 would split an audio-only run.
         if ($splitJoins === null && ! $songEnds && ! $output->audioOnly && app(SplitJoin::class)->any($evidence, $output->spans)) {
             $plan['audio_segments'] = app(SplitJoin::class)->audioSegments($evidence, $plan['segments'], fn (): array => $this->forSpans(
-                $evidence, $spans, sermonEnd: $sermonEnd, edgeAnswers: $edgeAnswers, songLyrics: $songLyrics, splitJoins: true,
+                $evidence, $spans, sermonEnd: $sermonEnd, edgeAnswers: $edgeAnswers, songLyrics: $songLyrics, splitJoins: true, talkEnd: $talkEnd,
             )['segments']);
         }
 
