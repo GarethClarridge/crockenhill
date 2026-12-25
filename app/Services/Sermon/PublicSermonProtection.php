@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Sermon;
 
+use App\Enums\ProcessingStatus;
 use App\Enums\ProcessingStep;
 use App\Enums\SermonPublicationState;
 use App\Enums\TalkType;
@@ -404,7 +405,10 @@ class PublicSermonProtection
         return is_array($gate)
             && ($gate['state'] ?? null) === WeeklyPublicationGate::AWAITING
             && ($gate['processing_id'] ?? null) !== $run->processing_id
-            && MediaProcessingLog::query()->where('processing_id', $gate['processing_id'] ?? null)->first()?->status->isInProgress() === true;
+            && MediaProcessingLog::query()
+                ->where('processing_id', $gate['processing_id'] ?? null)
+                ->whereIn('status', [ProcessingStatus::Pending, ProcessingStatus::Started, ProcessingStatus::Processing])
+                ->exists();
     }
 
     /**

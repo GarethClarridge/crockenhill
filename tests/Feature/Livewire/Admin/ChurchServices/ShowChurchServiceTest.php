@@ -212,6 +212,9 @@ class ShowChurchServiceTest extends TestCase
         $this->assertSame('The sermon “Living Water”', $used()['failed.mp3'], 'It failed after its sound had replaced the sermon’s.');
         $this->assertSame('Not used for the sermon or songs', $used()['second.mp3']);
 
+        MediaProcessingLog::factory()->audio()->pending()->create([...$identity, 'original_filename' => 'queued.mp3']);
+        $this->assertSame('Waiting to be processed', $used()['queued.mp3']);
+
         $sermon->update(['livestream_processing_id' => $songs->processing_id]);
         $this->assertSame('The sermon “Living Water” · 2 songs', $used()['whole-service.mp4']);
         $this->assertSame('Not used for the sermon or songs', $used()['second.mp3']);

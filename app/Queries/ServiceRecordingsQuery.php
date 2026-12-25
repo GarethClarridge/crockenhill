@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Queries;
 
+use App\Enums\ProcessingStatus;
 use App\Enums\ServiceSectionType;
 use App\Enums\TalkType;
 use App\Models\ChurchService;
@@ -64,6 +65,7 @@ class ServiceRecordingsQuery
                     'used_for' => $usedFor,
                     'unused' => match (true) {
                         $usedFor !== [] => null,
+                        in_array($run->status, [ProcessingStatus::Pending, ProcessingStatus::Started], true) => 'Waiting to be processed',
                         $run->status->isInProgress() => 'Still being processed',
                         $run->requiresManualSermonReview() => 'Waiting for your review',
                         default => 'Not used for the sermon or songs',
