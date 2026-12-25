@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\HistoricMedia;
 
 use App\Data\HistoricProcessingResultReadiness;
+use App\Data\ServiceSermonAbsence;
 use App\Enums\MediaOutputKind;
 use App\Enums\ProcessingStatus;
 use App\Enums\SermonService;
@@ -85,8 +86,11 @@ class HistoricProcessingResultReadinessService
         $sermon = $processingLog->sermon;
 
         if ($sermon === null) {
-            // A run that adopted a better recording's sermon publishes none; the holder's run does.
-            if (! $processingLog->adoptedSermon() instanceof Sermon && ! $this->hasPublishedRecordedTalk($processingLog)) {
+            // A run that adopted a better recording's sermon publishes none; the holder's run does. Nor does a service
+            // a person has confirmed held none: its songs may be all it has (#1505).
+            if (! $processingLog->adoptedSermon() instanceof Sermon
+                && ! $this->hasPublishedRecordedTalk($processingLog)
+                && ! $this->confirmedToHaveHeldNoSermon($processingLog)) {
                 $reasons[] = 'Main sermon publication is missing.';
             }
         } else {
@@ -128,6 +132,11 @@ class HistoricProcessingResultReadinessService
             reasons: array_values(array_unique($reasons)),
             logicalHash: $logicalHash,
         );
+    }
+
+    private function confirmedToHaveHeldNoSermon(MediaProcessingLog $run): bool
+    {
+        return $run->assertedSermonAbsence() instanceof ServiceSermonAbsence && ! $run->assertsUnconfirmedSermonAbsence();
     }
 
     private function hasPublishedRecordedTalk(MediaProcessingLog $run): bool

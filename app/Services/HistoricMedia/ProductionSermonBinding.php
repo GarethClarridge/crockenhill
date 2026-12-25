@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\HistoricMedia;
 
 use App\Actions\SaveSermonDetails;
+use App\Data\ServiceStructure;
 use App\Enums\PreacherSource;
 use App\Enums\SermonReferenceProvenance;
 use App\Enums\SermonService;
@@ -1034,7 +1035,7 @@ class ProductionSermonBinding
     {
         $publications = $service['media_graph']['publications'] ?? [];
         $main = array_values(array_filter($publications, fn (array $item): bool => ($item['section_key'] ?? null) === null));
-        if ($main === [] && $publications !== []) {
+        if ($main === [] && ($publications !== [] || $this->heldNoSermon($service))) {
             return null;
         }
 
@@ -1045,6 +1046,19 @@ class ProductionSermonBinding
         $this->assertPublicationAssetRoles($service, $main[0], main: true);
 
         return $main[0];
+    }
+
+    /**
+     * Whether the run's structure says its service held no sermon, so that songs may be all it brings (#1505).
+     * A person has confirmed it by now: the export refuses a run whose absence nobody has.
+     *
+     * @param  array<string, mixed>  $service
+     */
+    private function heldNoSermon(array $service): bool
+    {
+        $structure = $service['media_graph']['metadata']['service_structure'] ?? null;
+
+        return is_array($structure) && ServiceStructure::fromArray($structure)->assertsSermonAbsence();
     }
 
     /**
