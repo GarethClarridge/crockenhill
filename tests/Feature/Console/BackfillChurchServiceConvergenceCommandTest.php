@@ -8,7 +8,6 @@ use App\Enums\ChurchServiceOccurrenceState;
 use App\Enums\ChurchServiceReviewState;
 use App\Models\ChurchService;
 use App\Models\ChurchServiceItem;
-use App\Models\ChurchServiceMergeProposal;
 use App\Models\ChurchServiceSourceRecord;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\Storage;
@@ -20,31 +19,11 @@ class BackfillChurchServiceConvergenceCommandTest extends TestCase
     use DatabaseTransactions;
 
     #[Test]
-    public function it_backfills_legacy_evidence_and_each_pending_proposal_idempotently(): void
+    public function it_backfills_legacy_evidence_idempotently(): void
     {
         Storage::fake('local');
 
-        $service = ChurchService::factory()->create([
-            'pending_structure_merge_source' => 'email',
-            'import_metadata' => [
-                'pending_structure_merge' => [
-                    'created_at' => '2026-07-28T10:00:00+00:00',
-                    'proposed_items' => [
-                        ['position' => 1, 'type' => 'songs', 'title' => 'Current proposal'],
-                    ],
-                    'conflicts' => [['reason' => 'order_conflict']],
-                    'superseded_proposals' => [
-                        [
-                            'incoming_source' => 'openlp',
-                            'created_at' => '2026-07-27T10:00:00+00:00',
-                            'proposed_items' => [
-                                ['position' => 1, 'type' => 'songs', 'title' => 'Earlier proposal'],
-                            ],
-                        ],
-                    ],
-                ],
-            ],
-        ]);
+        $service = ChurchService::factory()->create();
         ChurchServiceItem::factory()->for($service)->create([
             'position' => 1,
             'type' => 'songs',
@@ -67,10 +46,9 @@ class BackfillChurchServiceConvergenceCommandTest extends TestCase
         $this->assertMatchesRegularExpression('/^[a-f0-9]{64}$/', (string) $service->canonical_hash);
         $this->assertNull($service->reviewed_canonical_revision);
         $this->assertSame(ChurchServiceOccurrenceState::PlannedAndObserved, $service->items()->firstOrFail()->occurrence_state);
-        $this->assertSame(2, ChurchServiceMergeProposal::query()->whereBelongsTo($service)->count());
-        $this->assertSame(4, ChurchServiceSourceRecord::query()->whereBelongsTo($service)->count());
+        $this->assertSame(2, ChurchServiceSourceRecord::query()->whereBelongsTo($service)->count());
         $this->assertSame(
-            4,
+            2,
             ChurchServiceSourceRecord::query()
                 ->whereBelongsTo($service)
                 ->withCount('assertions')
@@ -85,18 +63,12 @@ class BackfillChurchServiceConvergenceCommandTest extends TestCase
                 ->every(fn (ChurchServiceSourceRecord $record): bool => ! $record->payload_complete),
         );
 
-        $counts = [
-            ChurchServiceSourceRecord::query()->count(),
-            ChurchServiceMergeProposal::query()->count(),
-        ];
+        $recordCount = ChurchServiceSourceRecord::query()->count();
 
         $this->artisan('service-tracking:backfill-convergence', ['--report' => 'private/reports/wp6-rerun.json'])
             ->assertSuccessful();
 
-        $this->assertSame($counts, [
-            ChurchServiceSourceRecord::query()->count(),
-            ChurchServiceMergeProposal::query()->count(),
-        ]);
+        $this->assertSame($recordCount, ChurchServiceSourceRecord::query()->count());
         Storage::disk('local')->assertExists('private/reports/wp6.json');
     }
 

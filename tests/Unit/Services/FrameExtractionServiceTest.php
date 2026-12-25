@@ -29,7 +29,6 @@ class FrameExtractionServiceTest extends TestCase
             'processing' => [
                 'temp_disk' => 'local',
                 'temp_path' => 'temp/thumbnails',
-                'cleanup_temp_files' => true,
             ],
             'ffmpeg' => [
                 'path' => '/usr/bin/ffmpeg',
@@ -173,7 +172,7 @@ class FrameExtractionServiceTest extends TestCase
     }
 
     #[Test]
-    public function it_deletes_temp_video_file_when_cleanup_enabled(): void
+    public function it_deletes_the_temp_video_file(): void
     {
         $tempFile = storage_path('app/temp/test_video_cleanup.mp4');
         $tempDir = dirname($tempFile);
@@ -182,31 +181,9 @@ class FrameExtractionServiceTest extends TestCase
         }
         file_put_contents($tempFile, 'test video content');
 
-        Config::set('thumbnail-generation.processing.cleanup_temp_files', true);
-
         $this->service->cleanupDownloadedVideo($tempFile);
 
         $this->assertFileDoesNotExist($tempFile);
-    }
-
-    #[Test]
-    public function it_does_not_delete_when_cleanup_disabled(): void
-    {
-        $tempFile = storage_path('app/temp/test_video_no_cleanup.mp4');
-        $tempDir = dirname($tempFile);
-        if (! is_dir($tempDir)) {
-            mkdir($tempDir, 0755, true);
-        }
-        file_put_contents($tempFile, 'test video content');
-
-        Config::set('thumbnail-generation.processing.cleanup_temp_files', false);
-
-        $this->service->cleanupDownloadedVideo($tempFile);
-
-        $this->assertFileExists($tempFile);
-
-        // Cleanup after test
-        unlink($tempFile);
     }
 
     // ---- ensureLocalVideoPath ----

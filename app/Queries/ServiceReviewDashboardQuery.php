@@ -267,9 +267,7 @@ class ServiceReviewDashboardQuery
     }
 
     /**
-     * Services awaiting a merge decision, counted once each. A service can carry both
-     * a legacy structure merge and pending evidence proposals; adding the two totals
-     * would count it twice and mix services with proposals in one figure.
+     * Services awaiting a merge decision, counted once each however many proposals they carry.
      */
     public function pendingMergeCount(): int
     {
@@ -277,19 +275,17 @@ class ServiceReviewDashboardQuery
     }
 
     /**
-     * Services awaiting a merge decision (a legacy structure merge or pending evidence proposals).
+     * Services with an evidence proposal awaiting a decision.
      *
      * @return Builder<ChurchService>
      */
     public function pendingMergeServicesQuery(): Builder
     {
         return ChurchService::query()
-            ->where(fn (Builder $query): Builder => $query
-                ->whereNotNull('pending_structure_merge_source')
-                ->orWhereHas(
-                    'mergeProposals',
-                    fn (Builder $proposals): Builder => $proposals->where('status', ChurchServiceProposalStatus::Pending),
-                ));
+            ->whereHas(
+                'mergeProposals',
+                fn (Builder $proposals): Builder => $proposals->where('status', ChurchServiceProposalStatus::Pending),
+            );
     }
 
     /**

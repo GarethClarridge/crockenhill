@@ -40,7 +40,6 @@ use Illuminate\Validation\Rule;
  * @property Carbon|null $manual_review_reopened_at
  * @property string|null $manual_review_reopened_by_source
  * @property ChurchServiceImportMetadata|null $import_metadata
- * @property string|null $pending_structure_merge_source
  * @property int $canonical_revision
  * @property string|null $canonical_hash
  * @property int|null $reviewed_canonical_revision
@@ -93,7 +92,6 @@ class ChurchService extends Model
         'manual_review_reopened_at',
         'manual_review_reopened_by_source',
         'import_metadata',
-        'pending_structure_merge_source',
         'canonical_revision',
         'canonical_hash',
         'reviewed_canonical_revision',
@@ -245,7 +243,6 @@ class ChurchService extends Model
             'canonical_finalization' => ['nullable', Rule::enum(ChurchServiceCanonicalFinalization::class)],
             'projection_policy_version' => ['nullable', 'integer', 'min:1'],
             'manual_reviewed_by_user_id' => ['nullable', 'integer', 'min:1', 'max:4294967295', 'exists:users,id'],
-            'pending_structure_merge_source' => ['nullable', 'string', 'max:255'],
         ];
     }
 

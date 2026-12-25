@@ -442,6 +442,9 @@ return [
     |--------------------------------------------------------------------------
     */
     'audio_enhancement' => [
+        // The on/off settings here stay (#1510): HistoricProcessingFingerprint and
+        // MediaProcessingVersion record this whole group, so removing one would make finished
+        // recordings look as if they were made with different settings.
         'enabled' => env('AUDIO_ENHANCEMENT_ENABLED', true),
         'noise_reduction' => env('AUDIO_ENHANCEMENT_NOISE_REDUCTION', true),
         'dynamic_norm' => env('AUDIO_ENHANCEMENT_DYNAMIC_NORM', true),
@@ -663,6 +666,8 @@ return [
         'min_section_seconds' => (int) env('SERVICE_STRUCTURE_MIN_SECTION', 15),
         'coverage_floor' => (float) env('SERVICE_STRUCTURE_COVERAGE_FLOOR', 0.7),
         'transcript_recovery' => [
+            // Stays a switch (#1510): recovery sends audio to be transcribed again, which can cost
+            // money, and HistoricProcessingFingerprint records the whole service_structure group.
             'enabled' => env('SERVICE_TRANSCRIPT_RECOVERY_ENABLED', true),
             'min_repeated_cues' => (int) env('SERVICE_TRANSCRIPT_RECOVERY_MIN_REPEATED_CUES', 6),
             'min_window_seconds' => (float) env('SERVICE_TRANSCRIPT_RECOVERY_MIN_WINDOW_SECONDS', 120),
@@ -728,19 +733,6 @@ return [
 
     /*
     |--------------------------------------------------------------------------
-    | Media / Video Interludes (Improvement #5)
-    |--------------------------------------------------------------------------
-    | Tags detected blocks that align to an OoS `media` item (e.g. "Bibles.mp4")
-    | as structural interludes rather than mis-classifying their speech-over-video
-    | as prayer/notices. Audio + transcript + OoS only — never relies on the
-    | projector video being present in the livestream feed.
-    */
-    'media_interludes' => [
-        'enabled' => env('MEDIA_INTERLUDES_ENABLED', true),
-    ],
-
-    /*
-    |--------------------------------------------------------------------------
     | Transition Microsections
     |--------------------------------------------------------------------------
     | Short "other" blips between non-speech sections (e.g. a 10s inter-song
@@ -757,12 +749,13 @@ return [
     |--------------------------------------------------------------------------
     */
     'song_matching' => [
-        'enabled' => env('SONG_MATCHING_ENABLED', true),
         'lyrics_threshold' => (float) env('SONG_MATCHING_LYRICS_THRESHOLD', 0.6),
         // Matches at or above this confidence rewrite the section's display
         // title to the catalogued song title; below it only the match record
         // is stored and the heard text stays on display.
         'title_writeback_min_confidence' => (float) env('SONG_MATCHING_TITLE_WRITEBACK_MIN_CONFIDENCE', 0.75),
+        // Kept as a switch (#1510): reading the words on screen is a paid OpenAI call, so this can
+        // stop the spending in a hurry. Matching by the transcript carries on without it.
         'ocr_enabled' => env('SONG_MATCHING_OCR_ENABLED', true),
         'ocr_model' => env('SONG_MATCHING_OCR_MODEL', 'gpt-5.4-mini'),
         'ocr_reasoning_effort' => env('SONG_MATCHING_OCR_REASONING_EFFORT', 'minimal'),
@@ -809,18 +802,11 @@ return [
     'video_auto_trim' => [
         'enabled' => env('VIDEO_AUTO_TRIM_ENABLED', true),
         'max_file_size' => 1024 * 1024 * 1024, // 1GB - matches sermon video uploads
-        'manual_review' => [
-            'enabled' => env('VIDEO_AUTO_TRIM_MANUAL_REVIEW_ENABLED', true),
-        ],
         // Auto-trim intentionally skips song-catalog matching and instead treats
         // unmatched leading/trailing song-like sections as trim candidates.
     ],
 
     'video_quality' => [
-        'enabled' => env('SERMON_VIDEO_QUALITY_ENABLED', true),
-        'enforce_public_visibility' => env('SERMON_VIDEO_QUALITY_ENFORCE_VISIBILITY', true),
-        'hide_needs_review' => env('SERMON_VIDEO_QUALITY_HIDE_NEEDS_REVIEW', false),
-
         /*
          * The detector measures how much of the whole recording has dead
          * picture (frozen or black), in one pass at one frame a second.
@@ -894,13 +880,14 @@ return [
     ],
 
     'section_publishing' => [
+        // Kept as a switch (#1510): turning it off is the quick way to stop talks and songs being
+        // published from services.
         'enabled' => env('SERVICE_SECTION_PUBLISHING_ENABLED', true),
         'handlers' => [
             'short_talk' => TalkPublicationHandler::class,
             'song' => SongPublicationHandler::class,
             // 'sermon' => \App\Services\ChurchService\SectionPublication\TalkPublicationHandler::class, // future
         ],
-        'require_high_confidence' => env('SERVICE_SECTION_PUBLISH_REQUIRE_HIGH_CONFIDENCE', true),
         'retain_unpublished_hours' => (int) env('SERVICE_SECTION_RETAIN_UNPUBLISHED_HOURS', 48),
         'song_boundary' => [
             // Below this, the "framing" is too short to be anyone introducing anything:

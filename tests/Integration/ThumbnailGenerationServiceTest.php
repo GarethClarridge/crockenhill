@@ -83,40 +83,6 @@ class ThumbnailGenerationServiceTest extends TestCase
     }
 
     #[Test]
-    public function it_skips_generation_when_disabled()
-    {
-        // Create a temporary file to pass the file existence check
-        $tempFile = tempnam(sys_get_temp_dir(), 'test_video');
-        file_put_contents($tempFile, 'fake video content');
-
-        // Temporarily disable thumbnail generation
-        config(['thumbnail-generation.enabled' => false]);
-
-        // Recreate service with new config
-        $this->service = new ThumbnailGenerationService(
-            $this->frameExtractionService,
-            app(StorageAdapterHelper::class),
-            app(ThumbnailForegroundExtractionService::class),
-            app(ThumbnailCanvasComposer::class),
-            app(SermonExposurePolicy::class),
-        );
-
-        $sermon = Sermon::factory()->create([
-            'title' => 'Test Sermon',
-            'date' => now(),
-        ]);
-
-        $result = $this->service->generateThumbnail($sermon, $tempFile);
-
-        $this->assertInstanceOf(ThumbnailResult::class, $result);
-        $this->assertFalse($result->success);
-        $this->assertStringContainsString('disabled', $result->errorMessage);
-
-        // Cleanup
-        unlink($tempFile);
-    }
-
-    #[Test]
     public function it_skips_generation_for_missing_video_file()
     {
         $sermon = Sermon::factory()->create([

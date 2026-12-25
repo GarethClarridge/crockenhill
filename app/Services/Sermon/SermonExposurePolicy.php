@@ -245,15 +245,11 @@ class SermonExposurePolicy
 
     private function automaticVideoVisibility(Sermon $sermon): bool
     {
-        if (! (bool) config('media-processing.video_quality.enforce_public_visibility', true)) {
-            return true;
-        }
-
         return match ($sermon->videoQualityStatus()) {
-            SermonVideoQualityStatus::Approved => true,
-            SermonVideoQualityStatus::Rejected => false,
-            SermonVideoQualityStatus::NeedsReview => ! (bool) config('media-processing.video_quality.hide_needs_review', false),
+            SermonVideoQualityStatus::Approved,
+            SermonVideoQualityStatus::NeedsReview,
             SermonVideoQualityStatus::Unassessed => true,
+            SermonVideoQualityStatus::Rejected => false,
         };
     }
 }

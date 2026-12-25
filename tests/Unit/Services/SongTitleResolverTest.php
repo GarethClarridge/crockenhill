@@ -98,7 +98,7 @@ class SongTitleResolverTest extends TestCase
     #[DataProvider('deterministicResolutionProvider')]
     public function it_resolves_titles_through_the_deterministic_rungs(string $searchTitle, int $expectedSongId, string $expectedMatchType): void
     {
-        $match = $this->resolver(['fuzzy_enabled' => false])->resolve($searchTitle);
+        $match = $this->resolver()->resolve($searchTitle);
 
         $this->assertNotNull($match, "Expected '{$searchTitle}' to resolve deterministically.");
         $this->assertSame($expectedSongId, $match->songId);
@@ -247,14 +247,6 @@ class SongTitleResolverTest extends TestCase
         $this->assertSame(24, $match->songId);
         $this->assertSame(SongTitleMatch::TYPE_FUZZY, $match->matchType);
         $this->assertSame(0.98, $match->confidence);
-    }
-
-    #[Test]
-    public function it_does_not_fuzzy_match_when_disabled(): void
-    {
-        $resolver = $this->resolver(['fuzzy_enabled' => false]);
-
-        $this->assertNull($resolver->resolve('From the braking of the dawn'));
     }
 
     #[Test]

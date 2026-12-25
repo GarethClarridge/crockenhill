@@ -46,31 +46,11 @@ class MatchSongsFromTranscriptTest extends TestCase
 
         Config::set('media-processing.storage.sermon_disk', 'local');
         Config::set('media-processing.storage.temp_disk', 'local');
-        Config::set('media-processing.song_matching.enabled', true);
         Config::set('media-processing.song_matching.ocr_enabled', false);
         Config::set('media-processing.song_matching.lyrics_threshold', 0.6);
     }
 
-    // ---- Disabled / skipped paths ----
-
-    #[Test]
-    public function it_skips_when_song_matching_is_disabled(): void
-    {
-        Config::set('media-processing.song_matching.enabled', false);
-
-        $log = MediaProcessingLog::factory()->livestream()->pending()->create();
-
-        // The disabled feature flag must short-circuit the job with no side effects.
-        $this->expectNotToPerformAssertions();
-
-        (new MatchSongsFromTranscript($log))->handle(
-            app(SongLyricsMatchingService::class),
-            app(StorageAdapterHelper::class),
-            app(SongLyricOcrService::class),
-            app(UnmatchedSongReviewApplicator::class),
-        );
-
-    }
+    // ---- Skipped paths ----
 
     #[Test]
     public function it_skips_for_non_livestream_processing_type(): void

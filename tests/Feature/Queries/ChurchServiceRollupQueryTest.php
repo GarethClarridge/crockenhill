@@ -128,7 +128,6 @@ class ChurchServiceRollupQueryTest extends TestCase
             'date' => '2026-06-07',
             'service' => SermonService::Morning,
             'needs_review' => true,
-            'pending_structure_merge_source' => 'openlp',
         ]);
 
         $completedRun = MediaProcessingLog::factory()->livestream()->completed()->create([
@@ -149,7 +148,7 @@ class ChurchServiceRollupQueryTest extends TestCase
         $rollups = $this->query->forServices($this->freshServices());
 
         $this->assertSame(ChurchServiceRollupStatus::ProcessingFailed, $rollups[$service->id]['status']);
-        $this->assertSame(3, $rollups[$service->id]['attention_count']);
+        $this->assertSame(2, $rollups[$service->id]['attention_count']);
     }
 
     #[Test]

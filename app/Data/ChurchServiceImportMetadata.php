@@ -19,7 +19,6 @@ final readonly class ChurchServiceImportMetadata extends JsonData
         public array $reviewTriggers = [],
         public array $canonicalConflictHistory = [],
         public ?ChurchServiceManualReviewMetadata $manualReview = null,
-        public ?PendingStructureMergeMetadata $pendingStructureMerge = null,
         public array $raw = [],
     ) {}
 
@@ -34,7 +33,6 @@ final readonly class ChurchServiceImportMetadata extends JsonData
             reviewTriggers: self::stringList($payload['review_triggers'] ?? null),
             canonicalConflictHistory: array_values(array_filter(self::arrayValue($payload['canonical_conflict_history'] ?? null), 'is_array')),
             manualReview: ChurchServiceManualReviewMetadata::fromArray($payload['manual_review'] ?? null),
-            pendingStructureMerge: PendingStructureMergeMetadata::fromArray($payload['pending_structure_merge'] ?? null),
             raw: $payload,
         );
     }
@@ -69,10 +67,6 @@ final readonly class ChurchServiceImportMetadata extends JsonData
 
         if ($this->manualReview instanceof ChurchServiceManualReviewMetadata) {
             $data['manual_review'] = $this->manualReview->toArray();
-        }
-
-        if ($this->pendingStructureMerge instanceof PendingStructureMergeMetadata) {
-            $data['pending_structure_merge'] = $this->pendingStructureMerge->toArray();
         }
 
         return $data;

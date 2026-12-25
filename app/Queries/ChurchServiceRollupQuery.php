@@ -173,8 +173,7 @@ class ChurchServiceRollupQuery
 
         $attentionCount = $flaggedSectionCount
             + $awaitingSegmentRunCount
-            + ($service->needs_review ? 1 : 0)
-            + ($service->pending_structure_merge_source !== null ? 1 : 0);
+            + ($service->needs_review ? 1 : 0);
 
         $isProcessing = $primaryRuns->contains(
             fn (MediaProcessingLog $run): bool => in_array($run->status, [

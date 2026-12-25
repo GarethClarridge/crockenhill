@@ -21,7 +21,6 @@ class MemberController extends Controller
             'heading' => 'Members',
             'reviewInboxCount' => $isAdmin ? $attentionCounts->total($attentionCounts->cached()) : 0,
             'websiteProblems' => $isAdmin ? $this->websiteProblems($healthResults) : [],
-            'serviceTrackingEnabled' => (bool) config('service-tracking.enabled', true),
         ]);
     }
 

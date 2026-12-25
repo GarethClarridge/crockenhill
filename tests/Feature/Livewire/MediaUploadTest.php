@@ -77,20 +77,12 @@ class MediaUploadTest extends TestCase
     }
 
     #[Test]
-    public function the_back_link_avoids_the_services_hub_when_service_tracking_is_disabled(): void
+    public function the_back_link_goes_to_the_services_hub(): void
     {
         $this->actingAs($this->admin);
 
         Livewire::test(MediaUpload::class)
             ->assertSeeHtml(route('admin.services.index'));
-
-        // The uploader stays reachable in this state (contract C5) but the
-        // services hub 404s, so the back link must not point at it.
-        config(['service-tracking.enabled' => false]);
-
-        Livewire::test(MediaUpload::class)
-            ->assertSeeHtml(route('members.home'))
-            ->assertDontSeeHtml(route('admin.services.index'));
     }
 
     #[Test]

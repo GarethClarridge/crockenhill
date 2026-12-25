@@ -68,11 +68,6 @@ final class ServiceArtifactDisk
             && (str_starts_with($path, self::DURABLE_PREFIX) || str_starts_with($path, self::AUDIO_PREFIX));
     }
 
-    public static function isDurable(?string $path): bool
-    {
-        return is_string($path) && str_starts_with($path, self::DURABLE_PREFIX);
-    }
-
     private static function transcriptDisk(): string
     {
         return (string) config('media-processing.storage.transcript_disk', 'local');

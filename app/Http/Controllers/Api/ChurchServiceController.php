@@ -28,8 +28,6 @@ class ChurchServiceController extends Controller
      */
     public function store(UploadChurchServiceRequest $request): JsonResponse
     {
-        $this->abortIfDisabled();
-
         $uploadedFile = $request->file('file');
         if (! $uploadedFile instanceof UploadedFile) {
             throw ValidationException::withMessages([
@@ -52,8 +50,6 @@ class ChurchServiceController extends Controller
      */
     public function next(NextChurchServiceRequest $request): ChurchServiceResource
     {
-        $this->abortIfDisabled();
-
         $service = $request->validated()['service'] ?? null;
 
         $churchService = ChurchService::query()
@@ -72,19 +68,10 @@ class ChurchServiceController extends Controller
      */
     public function show(ChurchService $churchService): ChurchServiceResource
     {
-        $this->abortIfDisabled();
-
         $churchService->load([
             'items' => fn ($query) => $query->orderBy('position')->orderBy('id'),
         ]);
 
         return new ChurchServiceResource($churchService);
-    }
-
-    private function abortIfDisabled(): void
-    {
-        if (! (bool) config('service-tracking.enabled', true)) {
-            abort(404);
-        }
     }
 }

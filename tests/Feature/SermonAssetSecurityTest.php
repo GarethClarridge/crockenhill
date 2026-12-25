@@ -21,7 +21,6 @@ class SermonAssetSecurityTest extends TestCase
     public function guest_cannot_access_rejected_video(): void
     {
         Storage::fake('public');
-        config(['media-processing.video_quality.enforce_public_visibility' => true]);
 
         $sermon = Sermon::factory()->create([
             'video_file_path' => 'sermons/video.mp4',
@@ -75,7 +74,6 @@ class SermonAssetSecurityTest extends TestCase
     public function guest_cannot_access_thumbnail_when_video_is_rejected(): void
     {
         Storage::fake('public');
-        config(['media-processing.video_quality.enforce_public_visibility' => true]);
 
         $sermon = Sermon::factory()->create([
             'thumbnail_file_path' => 'thumbnails/thumb.webp',
