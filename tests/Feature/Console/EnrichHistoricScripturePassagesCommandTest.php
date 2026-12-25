@@ -17,6 +17,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\MockObject\MockObject;
+use PHPUnit\Framework\MockObject\Stub;
 use RuntimeException;
 use Tests\TestCase;
 
@@ -160,7 +161,7 @@ class EnrichHistoricScripturePassagesCommandTest extends TestCase
         $this->writeBundle(['Hesitations 4:2', 'Hesitations 4:3', 'Hesitations 4:4']);
 
         $calledAt = [];
-        $client = $this->mockClientWithBudget();
+        $client = $this->stubClientWithBudget();
         $client->method('searchPassage')->willReturnCallback(
             static function () use (&$calledAt): ?ApiBiblePassageResult {
                 $calledAt[] = microtime(true);
@@ -200,11 +201,11 @@ class EnrichHistoricScripturePassagesCommandTest extends TestCase
         Sleep::fake();
         $this->writeBundle(['John 3:16', 'Hesitations 4:2', 'Numbers 1:1', 'Acts 2:1']);
 
-        $client = $this->mockClientWithBudget();
+        $client = $this->stubClientWithBudget();
         $client->method('searchPassage')->willReturn(null);
         $this->app->instance(ApiBibleClient::class, $client);
 
-        $scripture = $this->createMock(ScriptureOperatorService::class);
+        $scripture = $this->createStub(ScriptureOperatorService::class);
         $scripture->method('ensurePassage')->willReturnCallback(
             function (string $bibleId, string $reference): array {
                 if ($reference === 'Hesitations 4:2') {
@@ -271,7 +272,7 @@ class EnrichHistoricScripturePassagesCommandTest extends TestCase
         ScripturePassage::factory()->create(['bible_id' => 'bible-a', 'normalized_reference' => 'John 3:16']);
         $this->writeBundle(['John 3:16', 'Acts 2:1']);
 
-        $client = $this->mockClientWithBudget();
+        $client = $this->stubClientWithBudget();
         $client->method('searchPassage')->willReturn(null);
         $this->app->instance(ApiBibleClient::class, $client);
 
@@ -390,6 +391,15 @@ class EnrichHistoricScripturePassagesCommandTest extends TestCase
     private function mockClientWithBudget(): MockObject
     {
         $client = $this->createMock(ApiBibleClient::class);
+        $client->method('hasDailyBudget')->willReturn(true);
+
+        return $client;
+    }
+
+    /** @return Stub&ApiBibleClient */
+    private function stubClientWithBudget(): Stub
+    {
+        $client = $this->createStub(ApiBibleClient::class);
         $client->method('hasDailyBudget')->willReturn(true);
 
         return $client;

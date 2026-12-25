@@ -30,7 +30,7 @@ class HoldSermonsSharingAudioTest extends TestCase
 
         Storage::fake(MediaAssetPath::disk());
 
-        $extractor = $this->getMockBuilder(LoudnessEnvelope::class)->onlyMethods(['fromFile'])->getMock();
+        $extractor = $this->getStubBuilder(LoudnessEnvelope::class)->onlyMethods(['fromFile'])->getStub();
         $extractor->method('fromFile')->willReturnCallback(fn (string $path): ?string => $this->envelopes[basename($path)] ?? null);
         $this->app->instance(LoudnessEnvelope::class, $extractor);
     }

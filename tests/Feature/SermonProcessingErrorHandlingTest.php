@@ -81,7 +81,7 @@ class SermonProcessingErrorHandlingTest extends TestCase
             'current_step' => 'sermon_record_created',
         ]);
 
-        $mockTranscriptionService = $this->createMock(TranscriptionServiceInterface::class);
+        $mockTranscriptionService = $this->createStub(TranscriptionServiceInterface::class);
         $job = new TranscribeAudio($processingLog);
 
         $this->expectException(\Exception::class);
@@ -143,7 +143,7 @@ class SermonProcessingErrorHandlingTest extends TestCase
             'current_step' => 'transcription_completed',
         ]);
 
-        $mockAnalysisService = $this->createMock(SermonAnalysisService::class);
+        $mockAnalysisService = $this->createStub(SermonAnalysisService::class);
 
         $job = new ProcessTranscriptWithAI($processingLog);
 
