@@ -9,6 +9,7 @@ use App\Enums\MediaType;
 use App\Models\MediaProcessingLog;
 use App\Services\Media\RecordedVideoOutput;
 use App\Services\Processing\SermonProcessingLogger;
+use App\Services\Sermon\PublicSermonProtection;
 use App\Services\Sermon\SermonCreationService;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
@@ -59,6 +60,13 @@ class CreateSermonRecord extends ProcessingJob implements ShouldQueue
 
             if ($this->isCancelled()) {
                 Log::info('CreateSermonRecord job cancelled', ['processing_id' => $this->processingLog->processing_id]);
+
+                return;
+            }
+
+            if (app(PublicSermonProtection::class)->hold($this->processingLog)) {
+                $this->chained = [];
+                $this->logStepSkipped('creating', 'Awaiting a choice: the service already has a sermon from another recording');
 
                 return;
             }
@@ -164,7 +172,8 @@ class CreateSermonRecord extends ProcessingJob implements ShouldQueue
         $absoluteTempPath = Storage::disk($tempDisk)->path($tempVideoPath);
 
         // Create directory structure based on sermon ID
-        $directory = "sermons/{$sermonId}";
+        $replacement = PublicSermonProtection::videoFolder($this->processingLog);
+        $directory = "sermons/{$sermonId}".($replacement === null ? '' : '/'.$replacement);
         $extension = pathinfo($tempVideoPath, PATHINFO_EXTENSION);
         $filename = "video.{$extension}"; // Preserve original extension (mkv, mp4, etc)
         $finalPath = "{$directory}/{$filename}";

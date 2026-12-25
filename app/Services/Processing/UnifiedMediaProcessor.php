@@ -19,6 +19,7 @@ use App\Exceptions\InvalidFileException;
 use App\Models\MediaProcessingLog;
 use App\Services\HistoricMedia\HistoricStagingContextRegistry;
 use App\Services\Sermon\LivestreamSegmentationService;
+use App\Services\Sermon\PublicSermonProtection;
 use App\Traits\SanitizesLogData;
 use Illuminate\Contracts\Container\BindingResolutionException;
 use Illuminate\Database\Eloquent\Builder;
@@ -56,7 +57,7 @@ class UnifiedMediaProcessor
      * @param  string  $type  The media type string (audio, video, livestream)
      * @param  UploadedFile  $file  The uploaded media file
      * @param  string|null  $clientFileDate  Optional date provided by the client
-     * @param  array{auto_trim?: bool, video_processing_mode?: string, processing_metadata?: array<string, mixed>, dedup_key?: string, skip_file_hash?: bool, processing_intent?: string, process_again?: bool}  $options  Processing configuration; process_again starts a new run for a file that already has one
+     * @param  array{auto_trim?: bool, video_processing_mode?: string, processing_metadata?: array<string, mixed>, dedup_key?: string, skip_file_hash?: bool, processing_intent?: string, process_again?: bool, replace_sermon?: bool}  $options  Processing configuration; process_again starts a new run for a file that already has one, and replace_sermon is a person's choice to replace the sermon its service has
      * @param  SermonService|null  $serviceOverride  Operator-selected service; when set, overrides automatic detection
      * @param  string|null  $serviceDateOverride  Server-derived service date; when set, overrides inferred recording dates
      * @return ProcessingResult The result of the initiation attempt
@@ -103,6 +104,7 @@ class UnifiedMediaProcessor
             );
         }
 
+        $processingMetadata = [...($options['processing_metadata'] ?? []), ...$this->replacementQuestion($options)];
         $fileHash = $this->shouldSkipHistoricFileHash($mediaType, $options)
             ? null
             : $this->computeFileHash($file);
@@ -130,10 +132,10 @@ class UnifiedMediaProcessor
                         $dedupKey,
                         $serviceOverride,
                         $serviceDateOverride,
-                        $options['processing_metadata'] ?? [],
+                        $processingMetadata,
                         MediaType::Audio,
                     )
-                    : $this->processAudio($file, $clientFileDate, $fileHash, $dedupKey, $serviceOverride, $serviceDateOverride),
+                    : $this->processAudio($file, $clientFileDate, $fileHash, $dedupKey, $this->replacementQuestion($options), $serviceOverride, $serviceDateOverride),
                 MediaType::Video => $this->processDirectVideo($file, $clientFileDate, $fileHash, $options, $dedupKey, $serviceOverride, $serviceDateOverride),
                 MediaType::Livestream => $this->livestreamService()->startProcessing(
                     $file,
@@ -142,7 +144,7 @@ class UnifiedMediaProcessor
                     $dedupKey,
                     $serviceOverride,
                     $serviceDateOverride,
-                    $options['processing_metadata'] ?? [],
+                    $processingMetadata,
                 ),
             };
         } catch (UniqueConstraintViolationException) {
@@ -170,6 +172,7 @@ class UnifiedMediaProcessor
         ?SermonService $serviceOverride = null,
         ?string $serviceDateOverride = null,
     ): ProcessingResult {
+        $processingMetadata = [...($options['processing_metadata'] ?? []), ...$this->replacementQuestion($options)];
         $partHashes = [];
 
         foreach ($parts as $part) {
@@ -207,7 +210,7 @@ class UnifiedMediaProcessor
                 $dedupKey,
                 $serviceOverride,
                 $serviceDateOverride,
-                $options['processing_metadata'] ?? [],
+                $processingMetadata,
             );
         } catch (UniqueConstraintViolationException) {
             return $this->reuseRacedDuplicate($dedupKey);
@@ -318,11 +321,13 @@ class UnifiedMediaProcessor
      * Process an audio file through the complete automation pipeline.
      * Uses ProcessingInitiator for shared log-creation boundary (same as video/livestream).
      *
+     * @param  array<string, array{replace: true|null}>  $replacementQuestion
+     *
      * @throws UniqueConstraintViolationException If a duplicate race occurs
      * @throws InvalidFileException If the file fails initial validation
      * @throws \Exception For underlying service or storage failures
      */
-    private function processAudio(UploadedFile $file, ?string $clientFileDate, ?string $fileHash, ?string $dedupKey, ?SermonService $serviceOverride = null, ?string $serviceDateOverride = null): ProcessingResult
+    private function processAudio(UploadedFile $file, ?string $clientFileDate, ?string $fileHash, ?string $dedupKey, array $replacementQuestion, ?SermonService $serviceOverride = null, ?string $serviceDateOverride = null): ProcessingResult
     {
         try {
             Log::info('Starting audio processing', $this->sanitizeArrayForLog([
@@ -343,6 +348,7 @@ class UnifiedMediaProcessor
                 'source_file_path' => $storedFilePath,
                 'file_hash' => $fileHash,
                 'dedup_key' => $dedupKey,
+                'processing_metadata' => $replacementQuestion,
             ];
             $preExtractedMetadata = ['id3_metadata' => $id3Metadata];
 
@@ -512,6 +518,21 @@ class UnifiedMediaProcessor
         return null;
     }
 
+    /**
+     * What makes the run stop if its service already has a sermon from another recording, unless a person has
+     * chosen to replace it. Only the upload page can say so: the API accepts no `replace_sermon`, since a script
+     * sends its requests too. A caller that names its own job key decides for itself.
+     *
+     * @param  array<string, mixed>  $options
+     * @return array<string, array{replace: true|null}>
+     */
+    private function replacementQuestion(array $options): array
+    {
+        return is_string($options['dedup_key'] ?? null)
+            ? []
+            : [PublicSermonProtection::KEY => ['replace' => ($options['replace_sermon'] ?? false) === true ? true : null]];
+    }
+
     private function findActiveDuplicate(?string $dedupKey): ?ProcessingResult
     {
         if ($dedupKey === null) {
@@ -637,6 +658,7 @@ class UnifiedMediaProcessor
                 'file_hash' => $fileHash,
                 'dedup_key' => $dedupKey,
                 'processing_metadata' => [
+                    ...$this->replacementQuestion($options),
                     'video_processing_mode' => $videoProcessingMode,
                     'trim_requested' => $videoProcessingMode === MediaProcessingLog::VIDEO_PROCESSING_MODE_AUTO_TRIM,
                 ],

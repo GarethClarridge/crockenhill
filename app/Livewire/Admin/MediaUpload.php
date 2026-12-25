@@ -19,6 +19,7 @@ use App\Services\Import\ImportIngressGate;
 use App\Services\Processing\MediaProcessingRunTransitionService;
 use App\Services\Processing\MediaValidationService;
 use App\Services\Processing\UnifiedMediaProcessor;
+use App\Services\Sermon\PublicSermonProtection;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\UploadedFile;
@@ -294,7 +295,7 @@ class MediaUpload extends Component
                 $this->mediaType,
                 $originalFile,
                 $this->fileModifiedDate,
-                [...$this->processingOptions(), ...($processAgain ? ['process_again' => true] : [])],
+                [...$this->processingOptions(), ...($processAgain ? ['process_again' => true, 'replace_sermon' => true] : [])],
                 $churchService instanceof ChurchService
                     ? $churchService->service
                     : SermonService::tryFrom($this->serviceOverride),
@@ -481,6 +482,14 @@ class MediaUpload extends Component
                 : 'Processing failed';
         }
 
+        if ($this->status === UploadState::ManualReview && $this->processingId !== null) {
+            $log = $this->findAccessibleProcessingLog($this->processingId);
+
+            if ($log instanceof MediaProcessingLog && ! $log->offersSermonSegmentConfirmation() && filled($log->error_message)) {
+                return $log->error_message;
+            }
+        }
+
         return match ($this->status) {
             UploadState::Idle => null,
             UploadState::Uploading => 'Uploading…',
@@ -491,6 +500,13 @@ class MediaUpload extends Component
             UploadState::Cancelled => 'Processing was cancelled.',
             UploadState::ManualReview => 'The sermon candidate could not be identified automatically. Please review the segments and confirm which one is the sermon.',
         };
+    }
+
+    public function getReviewLabelProperty(): string
+    {
+        $log = $this->processingId === null ? null : $this->findAccessibleProcessingLog($this->processingId);
+
+        return $log === null || $log->offersSermonSegmentConfirmation() || ! isset($log->manualReviewMetadata()['reason_code']) ? 'Choose segment' : 'Review it';
     }
 
     public function getStatusUrlProperty(): ?string
@@ -515,7 +531,7 @@ class MediaUpload extends Component
     /**
      * What the page says about the run that already has the file it was given.
      *
-     * @return array{filename: string, uploaded: string|null, service: string|null, waiting: bool, url: string|null}|null
+     * @return array{filename: string, uploaded: string|null, service: string|null, waiting: bool, silent: bool, url: string|null}|null
      */
     private function existingRunDetails(): ?array
     {
@@ -537,8 +553,9 @@ class MediaUpload extends Component
                 ? $log->extracted_date->format('j F Y').', '.lcfirst($log->extracted_service->label())
                 : null,
             'waiting' => $waiting,
+            'silent' => $waiting && ($log->manualReviewMetadata()['reason_code'] ?? null) === MediaProcessingLog::EXCLUSION_REASON_SOURCE_AUDIO_SILENT,
             'url' => match (true) {
-                $waiting && ($serviceUrl === null || $log->offersSermonSegmentConfirmation()) => route('admin.recordings.sermon-segment', $log->processing_id),
+                $waiting && ($serviceUrl === null || $log->offersSermonSegmentConfirmation() || PublicSermonProtection::isHeldForChoice($log)) => route('admin.recordings.sermon-segment', $log->processing_id),
                 $serviceUrl !== null => $serviceUrl,
                 $log->sermon !== null => route('admin.sermons.edit', $log->sermon),
                 default => null,

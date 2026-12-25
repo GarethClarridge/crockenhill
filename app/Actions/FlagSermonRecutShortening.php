@@ -12,6 +12,7 @@ use App\Models\Sermon;
 use App\Models\ServiceSection;
 use App\Services\HistoricMedia\HistoricAssetPromotion;
 use App\Services\Media\ExtractedMediaDurationProbe;
+use App\Services\Sermon\PublicSermonProtection;
 use App\Services\Sermon\SermonStorageService;
 use App\Support\SectionReviewFlagPolicy;
 use Illuminate\Support\Facades\Storage;
@@ -221,7 +222,7 @@ class FlagSermonRecutShortening
 
     /**
      * The sermon this run re-cuts: the one it is linked to, the survivor its identity binding names
-     * (a paired tape's first cut, before submission links it), or the single sermon recorded for
+     * (a paired tape's first cut, before submission links it), the one a person chose to replace, or the single sermon recorded for
      * its date and service. More than one candidate is not guessed between.
      */
     private function incumbent(MediaProcessingLog $run): ?Sermon
@@ -230,7 +231,8 @@ class FlagSermonRecutShortening
             return $run->sermon;
         }
 
-        $boundId = data_get($run->processing_metadata?->toArray(), 'sermon_binding.main_sermon_id');
+        $metadata = $run->processing_metadata?->toArray();
+        $boundId = data_get($metadata, 'sermon_binding.main_sermon_id') ?? data_get($metadata, PublicSermonProtection::KEY.'.sermon_id');
 
         if (is_int($boundId)) {
             return Sermon::query()->find($boundId);

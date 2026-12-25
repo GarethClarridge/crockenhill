@@ -113,6 +113,8 @@ class SermonCreationService
         $existing = $this->findSectionTalk($options)
             ?? $this->findBoundSermon($processingLog, $options, $sermonDate, $service);
 
+        $existing ??= $this->findSermonChosenForReplacement($processingLog, $options, $sermonDate, $service);
+
         $matchedByOccasion = $existing === null;
         $existing ??= $this->findByDateServiceAndType($sermonDate, $service, $options);
 
@@ -148,6 +150,12 @@ class SermonCreationService
         $existingLevel = $this->detectExistingRichness($existing);
         $incomingLevel = $this->detectIncomingRichness($processingLog, $options);
         $action = $this->decideUpsertAction($existingLevel, $incomingLevel);
+
+        if ($options->publishingSection === null && PublicSermonProtection::choseToReplace($processingLog)) {
+            app(PublicSermonProtection::class)->rememberSermon($existing, $processingLog);
+            // The sermon keeps its video until the new one is stored: until then the run's is a working file.
+            $options = $options->withoutVideo();
+        }
 
         return $this->withRecordingCompleteness($this->withReviewedSeries(match ($action) {
             SermonUpsertAction::Enrich => $this->enrichExisting($existing, $processingLog, $options),
@@ -429,6 +437,37 @@ class SermonCreationService
     }
 
     /**
+     * The sermon a person chose for this recording to replace, where a service holds more than one (#1514).
+     */
+    private function findSermonChosenForReplacement(MediaProcessingLog $processingLog, SermonCreationOptions $options, Carbon|string $date, SermonService $service): ?Sermon
+    {
+        $chosenId = data_get($processingLog->processing_metadata?->toArray(), PublicSermonProtection::KEY.'.sermon_id');
+
+        if (! is_int($chosenId) || $options->contentType !== TalkType::Sermon || $options->publishingSection !== null) {
+            return null;
+        }
+
+        return Sermon::query()
+            ->whereKey($chosenId)
+            ->where('date', $date instanceof Carbon ? $date->toDateString() : $date)
+            ->where('service', $service)
+            ->where('content_type', TalkType::Sermon)
+            ->first();
+    }
+
+    /**
+     * Whether the run's recording is at least as rich as the sermon's, so it can take its place.
+     */
+    public function canReplaceRecording(Sermon $sermon, MediaProcessingLog $processingLog): bool
+    {
+        $incoming = $processingLog->processing_type === MediaType::Audio && $processingLog->isWholeServiceRun()
+            ? SermonRichnessLevel::AudioService
+            : $this->richnessOf($this->incomingMediaType($processingLog));
+
+        return $this->decideUpsertAction($this->detectExistingRichness($sermon), $incoming) !== SermonUpsertAction::Reject;
+    }
+
+    /**
      * A recorded link counts only while no other section has since published that talk.
      */
     private function talkPublishedBy(ServiceSection $section, mixed $sermonId): ?Sermon
@@ -535,7 +574,12 @@ class SermonCreationService
             return SermonRichnessLevel::AudioService;
         }
 
-        return match ($this->incomingMediaType($processingLog)) {
+        return $this->richnessOf($this->incomingMediaType($processingLog));
+    }
+
+    private function richnessOf(MediaType $mediaType): SermonRichnessLevel
+    {
+        return match ($mediaType) {
             MediaType::Livestream => SermonRichnessLevel::Livestream,
             MediaType::Video => SermonRichnessLevel::Video,
             MediaType::Audio => SermonRichnessLevel::Audio,

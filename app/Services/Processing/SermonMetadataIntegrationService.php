@@ -8,6 +8,7 @@ use App\Enums\SermonSourceType;
 use App\Models\MediaProcessingLog;
 use App\Models\Sermon;
 use App\Services\Media\RecordedVideoOutput;
+use App\Services\Sermon\PublicSermonProtection;
 use Illuminate\Contracts\Filesystem\Filesystem;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Facades\Log;
@@ -102,7 +103,14 @@ class SermonMetadataIntegrationService
 
         // Simple organization by sermon ID
         $generation = $processing?->corpusRerunOutputGeneration();
-        $finalVideoPath = $this->organizeVideoFile($videoPath, $sermonId, $sourceFileSize, $isReExtraction && $generation === null, $generation);
+        $replacement = PublicSermonProtection::videoFolder($processing);
+        $finalVideoPath = $this->organizeVideoFile(
+            $videoPath,
+            $sermonId,
+            $sourceFileSize,
+            $generation === null && ($isReExtraction || $replacement !== null),
+            $generation ?? $replacement,
+        );
         if ($processing instanceof MediaProcessingLog) {
             $outputs->record($processing, 'sermon', (string) config('media-processing.storage.sermon_disk', 'public'), $finalVideoPath, $provenance);
         }

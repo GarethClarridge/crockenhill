@@ -446,8 +446,24 @@ class MediaUploadTest extends TestCase
         $earlier = $this->earlierRun(['status' => ProcessingStatus::Failed, 'current_step' => 'manual_review_required']);
 
         $this->uploadTheSameFile()
-            ->assertSee('This file has been processed and is waiting for your review')
+            ->assertSee('This file has already been uploaded and is waiting for your review')
             ->assertSeeHtml(route('admin.recordings.sermon-segment', $earlier->processing_id));
+    }
+
+    #[Test]
+    public function a_silent_file_sent_again_is_called_silent(): void
+    {
+        Bus::fake();
+        $this->earlierRun([
+            'status' => ProcessingStatus::Failed,
+            'current_step' => 'manual_review_required',
+            'processing_metadata' => ['manual_review' => ['status' => 'required', 'reason_code' => MediaProcessingLog::EXCLUSION_REASON_SOURCE_AUDIO_SILENT]],
+        ]);
+
+        $this->uploadTheSameFile()
+            ->assertSee('This recording is silent')
+            ->assertSee('choose a copy with sound')
+            ->assertDontSee('waiting for your review');
     }
 
     #[Test]
@@ -478,6 +494,7 @@ class MediaUploadTest extends TestCase
             ->willReturnCallback(function (string $type, UploadedFile $file, ?string $date, array $options) use ($held): ProcessingResult {
                 $this->assertSame('audio', $type);
                 $this->assertTrue($options['process_again']);
+                $this->assertTrue($options['replace_sermon']);
                 $this->assertSame('sermon.mp3', $file->getClientOriginalName());
                 $this->assertSame(Storage::disk('local')->path($held), $file->getPathname());
 

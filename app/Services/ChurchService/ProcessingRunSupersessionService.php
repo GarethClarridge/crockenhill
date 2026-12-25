@@ -7,6 +7,7 @@ namespace App\Services\ChurchService;
 use App\Enums\ServiceSectionSongMatchType;
 use App\Models\ChurchService;
 use App\Models\MediaProcessingLog;
+use App\Services\Sermon\PublicSermonProtection;
 use App\Support\ChurchServiceRunMatcher;
 use App\Support\ServiceSectionConfidence;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
@@ -19,7 +20,8 @@ use Illuminate\Database\Eloquent\Collection as EloquentCollection;
  *
  * Best-run-wins (decision OD-2, revised): an excluded or retired run never wins — an
  * operator set it aside, for a better master of the same recording among other reasons,
- * or retired it so a round re-imports the service (plan §4.1a step 3b).
+ * or retired it so a round re-imports the service (plan §4.1a step 3b). Nor does a run that would
+ * replace a public sermon nobody chose to replace ({@see PublicSermonProtection}).
  * Among the rest the winner is ranked by transcript-confirmed song count, then
  * whether the run failed, then high-confidence
  * coverage, mean confidence, section count, and recency.
@@ -44,6 +46,7 @@ class ProcessingRunSupersessionService
     public function __construct(
         private readonly ChurchServiceRunMatcher $runMatcher,
         private readonly ChurchServiceReviewSynchronizer $reviewSynchronizer,
+        private readonly PublicSermonProtection $publicSermons,
     ) {}
 
     /**
@@ -141,7 +144,7 @@ class ProcessingRunSupersessionService
             : 0.0;
 
         return [
-            $run->isExcluded() || $run->retirementRecord() !== null ? 0 : 1,
+            $run->isExcluded() || $run->retirementRecord() !== null || $this->publicSermons->standsAside($run) ? 0 : 1,
             $confirmedSongs,
             $run->isFailed() ? 0 : 1,
             $highConfidence,

@@ -33,6 +33,7 @@ use App\Services\Processing\RequiredMediaOutputs;
 use App\Services\Processing\SermonMetadataIntegrationService;
 use App\Services\Processing\StorageAdapterHelper;
 use App\Services\Sermon\BetterSermonRecording;
+use App\Services\Sermon\PublicSermonProtection;
 use App\Services\Sermon\SermonExtractionPlanResolver;
 use App\Services\Sermon\SermonHoldBlockers;
 use App\Support\ChurchServiceProcessingTimeline;
@@ -161,6 +162,13 @@ class ExtractSermon extends ProcessingJob implements ShouldQueue
 
             $plannedDuration = $this->totalPlannedDuration($extractionPlan['segments']);
             $this->recordExtractionPlanAudit($extractionPlan);
+
+            if (app(PublicSermonProtection::class)->hold($this->processingLog)) {
+                $this->chained = [];
+                $this->logStepSkipped(ChurchServiceProcessingTimeline::EXTRACT_SERMON, 'Awaiting a choice: the service already has a sermon from another recording');
+
+                return;
+            }
 
             if ($this->concludeWithAdoptedSermon($plannedDuration)) {
                 return;

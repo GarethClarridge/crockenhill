@@ -9,6 +9,7 @@ use App\Contracts\ProvidesSafeMessage;
 use App\Enums\ProcessingStatus;
 use App\Mail\LivestreamProcessingFailed;
 use App\Models\MediaProcessingLog;
+use App\Services\Sermon\PublicSermonProtection;
 use App\Traits\SanitizesLogData;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
@@ -72,6 +73,7 @@ class ProcessingRunFailureHandler
         $processingLog = $processingLog->fresh() ?? $processingLog;
 
         if ($processingLog->isCancelled()) {
+            app(PublicSermonProtection::class)->giveBack($processingLog);
             Log::info('Skipping failure handling for cancelled processing run', $this->sanitizeArrayForLog([
                 'processing_id' => $processingId,
                 'profile' => $profile,
@@ -89,6 +91,8 @@ class ProcessingRunFailureHandler
             self::PROFILE_LIVESTREAM => $this->markLivestreamFailure($processingLog, $exception, $message),
             default => null,
         };
+
+        app(PublicSermonProtection::class)->giveBack($processingLog);
     }
 
     private function markAudioFailure(MediaProcessingLog $processingLog, string $message): void
