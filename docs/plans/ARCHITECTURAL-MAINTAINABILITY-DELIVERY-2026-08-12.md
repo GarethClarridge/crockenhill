@@ -21,7 +21,7 @@
 >
 > **AM15 added 2026-11-11** (verified against `52906772a`): the cut planner that turns a service's
 > sections into talk and song outputs, from the code review the maintainer asked for that day.
-> The last corpus-wide round closed on 9 December. All of AM15 is the next coding job, before the re-cut batch ([#1471](https://github.com/GarethClarridge/crockenhill/issues/1471);
+> The last corpus-wide round closed on 9 December. AM15 is built and waits to be merged, before the re-cut batch ([#1471](https://github.com/GarethClarridge/crockenhill/issues/1471);
 > AM-D5, answered 24 December).
 >
 > **AM3 Delivery 1 landed on 2026-12-21 (`86aaca642`), before the first six-service apply. Logs did not yet outlast a
@@ -55,7 +55,7 @@ listed have not started.
 | AM11 | **Built ([#1415](https://github.com/GarethClarridge/crockenhill/issues/1415)).** A skipped event fails the run and one sync runs at a time. The observation of a real scheduled run is owed after deployment. |
 | AM12 | **Partly done.** Playwright's package and image match, and production PHP is pinned. The image and CI share PHP 8.5 and Node 26, and `VersionMatrixTest` reports drift from the table in `docs/operations/production.md`. Still open: Caddy, MySQL and Redis float on major tags. |
 | AM14 | **Closed 2026-12-23.** The owner approved removing AM14d's two unused packages the same day. See [the decisions](#am14-decisions-2026-12-23-1435). |
-| AM15 | **Not started. All of it is next** ([#1471](https://github.com/GarethClarridge/crockenhill/issues/1471)), before the re-cut batch (AM-D5). AM15.0's snapshot did not land before the last round, so it must come first. `CueSafeExtractionPlan.php` was 6,124 lines on 2026-12-24. |
+| AM15 | **Built 2026-12-25 on a branch, not merged** ([#1471](https://github.com/GarethClarridge/crockenhill/issues/1471)). All eight steps are done and no cut moved. See [the final replay](#am15-final-replay-25-december-2026). It must reach `master` before the re-cut batch (AM-D5). |
 | EX-J | **Closed 2026-12-23.** R14 and R15 are done and the July plan is archived, so AM6 and AM14a no longer wait for it. |
 
 ## Outcome
@@ -179,7 +179,7 @@ a soak, observation window or waiting period that silently blocks everything dow
 | AM12 | Runtime/build versions are explicit and enforced | M | AM-D3 |
 | AM13 | Container startup cost is independent of retained data size | M | AM3; preferably AM12 |
 | AM14 | Low-priority residue is deleted, fixed or explicitly kept | S slices | Per slice |
-| AM15 | The cut planner is ordered, typed rules over evidence loaded once, with no change to any cut | S + L slices | None left. Land all of it before the re-cut batch (AM-D5, register G31) |
+| AM15 | The cut planner is ordered, typed rules over evidence loaded once, with no change to any cut | S + L slices | None left. Built 25 December; merge it before the re-cut batch (AM-D5, register G31) |
 | EX-H | Historic hooks/compatibility architecture retire | L | External G9/WP10 owner |
 | EX-J | July R13–R15 close and agent guidance is current | M | External July owner |
 
@@ -1351,6 +1351,19 @@ its own commit with the AM15.0 test turned from "records" to "requires".
 - Any threshold, any ruling, and any new rule. Video §4.1f row 3 owns the open cut-changing items.
 - Publication handlers and review policy, talk-type detection (video §4.1f row 7) and speaker
   identification (video §4.1e).
+
+### AM15 final replay, 25 December 2026
+
+Every plan on this machine was made before AM15.1 and again after the last step, from evidence already saved, in a read-only
+database session. **0 of 2,711 outputs differ over 458 runs, and 0 of 2,237 over the 272 runs replayed with measured notes** (that half
+covers the music-edge rules, whose notes are not yet saved for every run). 234 and 169 of them are refused for missing word
+times, the same ones both times. Only the order of the fields inside an audit entry changed, since AM15.3 builds them all one way;
+nothing hashes or compares a whole entry. A replay takes about seven minutes with seven workers.
+
+The replay shows that saved evidence gives the same cuts. It does not show the new gathering loop fetching evidence for a new
+recording. The five new services ([#1468](https://github.com/GarethClarridge/crockenhill/issues/1468)) are the first real use of that.
+
+On the finished code the full suite passes (14,035 tests, 1 skipped), as do Dusk (96) and PHPStan (0 errors).
 
 ### Machine and operator time
 
