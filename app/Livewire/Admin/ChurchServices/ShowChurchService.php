@@ -32,6 +32,7 @@ use App\Presenters\ChurchServiceShowPresenter;
 use App\Presenters\EnsembleAnswerWording;
 use App\Queries\ChurchServiceProcessingRunQuery;
 use App\Queries\ReviewInboxQuery;
+use App\Queries\ServiceRecordingsQuery;
 use App\Services\ChurchService\OutputEdgeWordTimings;
 use App\Services\ChurchService\Structure\EnsembleQuestionFocus;
 use App\Services\ChurchService\Structure\EnsembleReviewGate;
@@ -178,6 +179,7 @@ class ShowChurchService extends Component
             'repairs' => $repairs,
             'reviewEmailIds' => app(ReviewInboxQuery::class)->emailIdsFor($this->churchService),
             'recordingAudio' => $recordingAudio,
+            'recordings' => app(ServiceRecordingsQuery::class)->forService($this->churchService),
             'sectionCheckFocus' => $this->sectionCheckFocus($readModel, $checks, $recordingAudio),
             'ensembleSectionTypes' => array_map(
                 static fn (ServiceSectionType $type): array => ['id' => $type->value, 'name' => $type->label()],
