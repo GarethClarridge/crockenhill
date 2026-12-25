@@ -145,10 +145,8 @@ class TalkPublicationHandlerTest extends TestCase
     }
 
     #[Test]
-    public function it_checks_eligibility_based_on_confidence_configuration(): void
+    public function only_a_high_confidence_talk_is_eligible(): void
     {
-        config(['media-processing.section_publishing.require_high_confidence' => true]);
-
         $highConfidence = ServiceSection::factory()->create([
             'confidence' => 0.90,
             'publication_status' => ServiceSectionPublicationStatus::NotApplicable->value,
@@ -161,19 +159,6 @@ class TalkPublicationHandlerTest extends TestCase
 
         $this->assertTrue($this->handler->isEligible($highConfidence));
         $this->assertFalse($this->handler->isEligible($lowConfidence));
-    }
-
-    #[Test]
-    public function it_is_eligible_regardless_of_confidence_when_high_confidence_not_required(): void
-    {
-        config(['media-processing.section_publishing.require_high_confidence' => false]);
-
-        $lowConfidence = ServiceSection::factory()->create([
-            'confidence' => 0.50,
-            'publication_status' => ServiceSectionPublicationStatus::NotApplicable->value,
-        ]);
-
-        $this->assertTrue($this->handler->isEligible($lowConfidence));
     }
 
     #[Test]

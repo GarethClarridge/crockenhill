@@ -64,15 +64,6 @@ class AssessSermonVideoQuality extends ProcessingJob implements ShouldBeUnique, 
             }
         }
 
-        if (! (bool) config('media-processing.video_quality.enabled', true)) {
-            Log::info('Sermon video quality assessment skipped: feature disabled', [
-                'processing_id' => $processingLog?->processing_id,
-                'sermon_id' => $this->sermonId,
-            ]);
-
-            return;
-        }
-
         $sermon = $this->resolveSermon($processingLog);
 
         if (! $sermon instanceof Sermon) {

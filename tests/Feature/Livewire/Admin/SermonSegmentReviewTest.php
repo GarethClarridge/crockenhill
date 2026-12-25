@@ -36,10 +36,8 @@ class SermonSegmentReviewTest extends TestCase
     }
 
     #[Test]
-    public function it_renders_and_confirms_without_service_tracking(): void
+    public function it_renders_and_confirms(): void
     {
-        config(['service-tracking.enabled' => false]);
-
         $run = MediaProcessingLog::factory()->livestream()->manualReviewRequired()->create();
         Storage::disk('local')->put((string) $run->source_file_path, 'video');
 

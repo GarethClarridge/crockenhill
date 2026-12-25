@@ -93,7 +93,7 @@ class TalkPublicationHandler implements SectionPublicationHandler
      * review.
      *
      * @param  ServiceSection  $section  The section to evaluate
-     * @return bool True if the section meets confidence thresholds or if requirements are disabled
+     * @return bool True if the section meets the confidence threshold
      */
     public function isEligible(ServiceSection $section): bool
     {
@@ -101,9 +101,7 @@ class TalkPublicationHandler implements SectionPublicationHandler
             return false;
         }
 
-        $requireHighConfidence = (bool) config('media-processing.section_publishing.require_high_confidence', true);
-
-        return ! $requireHighConfidence || ($section->confidence ?? 0.0) >= ServiceSectionConfidence::HIGH_THRESHOLD;
+        return ($section->confidence ?? 0.0) >= ServiceSectionConfidence::HIGH_THRESHOLD;
     }
 
     /**

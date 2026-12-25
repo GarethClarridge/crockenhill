@@ -104,13 +104,6 @@ class MatchSongsFromTranscript extends ProcessingJob implements ShouldQueue
         $this->lyricIdentityCheck = $lyricIdentityCheck ?? app(SongLyricIdentityCheck::class);
         $this->serviceTranscript = null;
 
-        if (! (bool) config('media-processing.song_matching.enabled', true)) {
-            $this->initializeStepLogging($this->processingLog->processing_id);
-            $this->logStepSkipped(ChurchServiceProcessingTimeline::MATCH_SONGS_FROM_TRANSCRIPT, 'Song matching from transcript disabled');
-
-            return;
-        }
-
         if ($this->refreshAndCheckCancellation($this->processingLog, $this->job ?? null, $this->attempts())) {
             return;
         }

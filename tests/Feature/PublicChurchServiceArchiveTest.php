@@ -39,7 +39,6 @@ class PublicChurchServiceArchiveTest extends TestCase
         parent::setUp();
 
         config([
-            'service-tracking.enabled' => true,
             'church.talks.public_types' => ['sermon', 'childrens_talk'],
             'church.services.public_from' => '2000-01-01',
             'media-processing.storage.sermon_disk' => 'public',
@@ -500,20 +499,6 @@ class PublicChurchServiceArchiveTest extends TestCase
             $items->where('kind', 'song')->every(fn (array $item): bool => $item['song_video_url'] === null),
             'A superseded run must not keep publishing its performance videos.',
         );
-    }
-
-    #[Test]
-    public function public_service_history_is_disabled_with_service_tracking(): void
-    {
-        config(['service-tracking.enabled' => false]);
-
-        $service = ChurchService::factory()->create([
-            'date' => '2026-06-14',
-            'service' => SermonService::Morning,
-        ]);
-
-        $this->get(route('church.services.index'))->assertNotFound();
-        $this->get($this->showUrl($service))->assertNotFound();
     }
 
     private function showUrl(ChurchService $service): string
