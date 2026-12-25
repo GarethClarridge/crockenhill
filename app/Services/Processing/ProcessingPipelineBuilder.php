@@ -8,7 +8,6 @@ use App\Enums\MediaType;
 use App\Enums\ProcessingIntent;
 use App\Jobs\AnalyzeSegments;
 use App\Jobs\AssessSermonVideoQuality;
-use App\Jobs\AwaitHistoricSermonVideoStorage;
 use App\Jobs\ClassifyServiceAudio;
 use App\Jobs\CleanupTemporaryFiles;
 use App\Jobs\CreateSermonRecord;
@@ -33,6 +32,7 @@ use App\Jobs\PublishWeeklySermon;
 use App\Jobs\RecordCorpusRerunTranscription;
 use App\Jobs\RecordDeferredCorpusRerunMedia;
 use App\Jobs\SendCompletionNotification;
+use App\Jobs\StoreSermonVideo;
 use App\Jobs\SubmitToProcessing;
 use App\Jobs\TranscribeAudio;
 use App\Jobs\TranscribeFullService;
@@ -167,12 +167,12 @@ class ProcessingPipelineBuilder
             new TranscribeOutputEdges($log),
             new ExtractSermon($log),
             new SubmitToProcessing($log),
+            ...$this->sermonVideoStorage($log),
             // No EnhanceAudio: only TranscribeAudio reads its output, and the sermon's transcript
             // comes from the service transcript here.
             new IdentifySpeaker($log),
             new CreateSermonTranscriptFromService($log),
             new ProcessTranscriptWithAI($log),
-            ...$this->historicSermonVideoStorageGate($log),
             ...$this->sermonVideoJobs($log),
             new PrepareSectionPublicationCandidates($log),
             ...$this->weeklyPublicationGate($log),
@@ -300,10 +300,10 @@ class ProcessingPipelineBuilder
             new TranscribeOutputEdges($log),
             new ExtractSermon($log),
             new SubmitToProcessing($log),
+            ...$this->sermonVideoStorage($log),
             new IdentifySpeaker($log),
             new CreateSermonTranscriptFromService($log),
             new ProcessTranscriptWithAI($log),
-            ...$this->historicSermonVideoStorageGate($log),
             ...$this->sermonVideoJobs($log),
             new PrepareSectionPublicationCandidates($log),
             ...$this->weeklyPublicationGate($log),
@@ -394,19 +394,13 @@ class ProcessingPipelineBuilder
     }
 
     /**
-     * Keep the detached video copy out of the live chain while making every
-     * historic media-output step wait for its operation-owned completion row.
+     * The sermon's video goes to permanent storage before anything reads, publishes or deletes it,
+     * and a run that cannot store it stops there. A sermon cut as audio has none to store.
      *
      * @return list<object>
      */
-    private function historicSermonVideoStorageGate(MediaProcessingLog $log): array
+    private function sermonVideoStorage(MediaProcessingLog $log): array
     {
-        // No video is stored for a sermon cut as audio, so there is nothing to wait for:
-        // the producer in SubmitToProcessing is omitted on the same decision.
-        if ($log->historic_import_operation_id === null || ! app(RequiredMediaOutputs::class)->requiresMainVideo($log)) {
-            return [];
-        }
-
-        return [new AwaitHistoricSermonVideoStorage($log)];
+        return app(RequiredMediaOutputs::class)->requiresMainVideo($log) ? [new StoreSermonVideo($log)] : [];
     }
 }

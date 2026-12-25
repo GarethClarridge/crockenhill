@@ -18,8 +18,8 @@ use Illuminate\Support\Facades\Log;
 /**
  * Moves the extracted sermon video to permanent storage and links it to the sermon record.
  *
- * Dispatched independently (not in the main chain) by SubmitToProcessing so that
- * the potentially slow S3 upload does not block audio processing jobs.
+ * An ordinary step of every service chain, straight after the sermon record is made: when it
+ * fails the chain stops, so no sermon is published without its video and nothing deletes the cut.
  */
 class StoreSermonVideo implements ShouldQueue
 {
@@ -41,7 +41,6 @@ class StoreSermonVideo implements ShouldQueue
 
     public function __construct(
         private MediaProcessingLog $processingLog,
-        public int $sermonId,
     ) {
         $this->onQueue((string) config('media-processing.queues.video', 'video-processing'));
     }
@@ -72,20 +71,26 @@ class StoreSermonVideo implements ShouldQueue
             return;
         }
 
+        $sermonId = $processingLog->sermon_id;
+
         Log::info('StoreSermonVideo: starting video upload', [
             'processing_id' => $processingLog->processing_id,
-            'sermon_id' => $this->sermonId,
+            'sermon_id' => $sermonId,
         ]);
 
         try {
+            if ($sermonId === null) {
+                throw new \RuntimeException('The run has no sermon record to store its video against.');
+            }
+
             $finalVideoPath = $metadataIntegrationService->storeVideoForSermon(
                 $processingLog->processing_id,
-                $this->sermonId,
+                $sermonId,
             );
 
             $metadataIntegrationService->linkVideoToSermon(
                 $processingLog->processing_id,
-                $this->sermonId,
+                $sermonId,
                 $finalVideoPath,
             );
 
@@ -107,6 +112,12 @@ class StoreSermonVideo implements ShouldQueue
             }
 
             $this->markHistoricNestedJobCompleted($processingLog);
+
+            // Until now a retry had to come back here; from now on it can start at the transcript.
+            if ($processingLog->current_step === ProcessingStep::SermonSubmitted->value) {
+                app(MediaProcessingRunTransitionService::class)
+                    ->updateStep($processingLog, ProcessingStep::Transcription->value);
+            }
         } catch (\Throwable $exception) {
             $this->markHistoricNestedJobRetryable($processingLog, $exception);
 
@@ -115,7 +126,7 @@ class StoreSermonVideo implements ShouldQueue
 
         Log::info('StoreSermonVideo: video upload complete', [
             'processing_id' => $processingLog->processing_id,
-            'sermon_id' => $this->sermonId,
+            'sermon_id' => $sermonId,
             'final_video_path' => $finalVideoPath,
         ]);
     }
@@ -124,7 +135,7 @@ class StoreSermonVideo implements ShouldQueue
     {
         Log::error('StoreSermonVideo: job failed permanently', [
             'processing_id' => $this->processingLog->processing_id,
-            'sermon_id' => $this->sermonId,
+            'sermon_id' => $this->processingLog->sermon_id,
             'error' => $exception->getMessage(),
             'attempts' => $this->attempts(),
         ]);
@@ -142,9 +153,7 @@ class StoreSermonVideo implements ShouldQueue
         app(MediaProcessingRunTransitionService::class)->markAsFailed(
             $this->processingLog->fresh() ?? $this->processingLog,
             'Sermon video upload failed after '.$this->tries.' attempts: '.$exception->getMessage(),
-            $this->processingLog->historic_import_operation_id === null
-                ? ProcessingStep::SermonCreation->value
-                : ProcessingStep::SermonSubmitted->value,
+            ProcessingStep::SermonSubmitted->value,
         );
     }
 
@@ -170,7 +179,7 @@ class StoreSermonVideo implements ShouldQueue
         if ($nestedJob->state === 'completed' && ! $processingLog->isReExtraction()) {
             Log::info('StoreSermonVideo: historic storage already completed, skipping duplicate', [
                 'processing_id' => $processingLog->processing_id,
-                'sermon_id' => $this->sermonId,
+                'sermon_id' => $processingLog->sermon_id,
             ]);
 
             return false;

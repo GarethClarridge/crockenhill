@@ -13,10 +13,10 @@ use App\Enums\HistoricImportOperationState;
 use App\Enums\ProcessingStatus;
 use App\Enums\ProcessingStep;
 use App\Enums\StructureRedetectionGrounds;
-use App\Jobs\AwaitHistoricSermonVideoStorage;
 use App\Jobs\CleanupTemporaryFiles;
 use App\Jobs\ExtractSermon;
 use App\Jobs\PromoteHistoricAssets;
+use App\Jobs\StoreSermonVideo;
 use App\Models\HistoricImportOperation;
 use App\Models\MediaProcessingLog;
 use App\Services\ChurchService\Structure\EnsembleReviewGate;
@@ -331,7 +331,7 @@ class ProcessingRunOrchestrator
 
                     // The run failed under its own claim, so that attempt has
                     // settled and nothing is in flight. Re-claiming is what makes
-                    // AwaitHistoricSermonVideoStorage's promise true: it fails a
+                    // StoreSermonVideo's promise true: it fails a
                     // run precisely so that the tail stays recoverable.
                     $this->processingRunTransitions->markAsReopened(
                         $lockedLog,
@@ -352,8 +352,8 @@ class ProcessingRunOrchestrator
                 $pipeline = $lockedLog->processingPipelineProfile();
                 $this->dispatchChain(
                     [
-                        // A run that made no sermon stored no video, and the wait fails a run with none registered.
-                        ...($lockedLog->makesNoSermonOfItsOwn() ? [] : [new AwaitHistoricSermonVideoStorage($lockedLog)]),
+                        // A run that made no sermon has no video to store, and storage fails a run with none registered.
+                        ...($lockedLog->makesNoSermonOfItsOwn() ? [] : [new StoreSermonVideo($lockedLog)]),
                         new PromoteHistoricAssets($lockedLog),
                         new CleanupTemporaryFiles($lockedLog),
                     ],
@@ -828,10 +828,10 @@ class ProcessingRunOrchestrator
             ];
         }
 
-        // AwaitHistoricSermonVideoStorage is the tail's first link and records
+        // StoreSermonVideo is the tail's first link and records
         // SermonSubmitted when it fails, so a run failed under its own tail claim
         // sits there rather than at the step it reached. Treating that as off-tail
-        // would mean the gate's failure destroyed the state its own recovery needs.
+        // would mean its failure destroyed the state its own recovery needs.
         $tailSteps = $allowFailedRetry
             ? [...self::HistoricTailSteps, ProcessingStep::SermonSubmitted->value]
             : self::HistoricTailSteps;

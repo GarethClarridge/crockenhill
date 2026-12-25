@@ -4,13 +4,23 @@ declare(strict_types=1);
 
 namespace Tests\Integration\Jobs;
 
+use App\Enums\ProcessingStatus;
+use App\Enums\SermonPublicationState;
 use App\Jobs\StoreSermonVideo;
+use App\Jobs\SubmitToProcessing;
+use App\Mail\LivestreamProcessingFailed;
 use App\Models\HistoricImportNestedJob;
 use App\Models\MediaProcessingLog;
 use App\Models\Sermon;
+use App\Services\Processing\ProcessingPipelineBuilder;
+use App\Services\Processing\ProcessingRunFailureHandler;
 use App\Services\Processing\SermonMetadataIntegrationService;
+use App\Services\Sermon\WeeklyPublicationGate;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Storage;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\Concerns\CreatesHistoricImportOperations;
 use Tests\TestCase;
@@ -24,8 +34,7 @@ class StoreSermonVideoTest extends TestCase
     public function it_has_correct_retry_configuration(): void
     {
         $log = MediaProcessingLog::factory()->livestream()->pending()->make();
-        $sermon = Sermon::factory()->make();
-        $job = new StoreSermonVideo($log, $sermon->id ?? 1);
+        $job = new StoreSermonVideo($log);
 
         $this->assertEquals(3, $job->tries);
         $this->assertEquals(1800, $job->timeout);
@@ -39,6 +48,7 @@ class StoreSermonVideoTest extends TestCase
             'video_file_path' => 'temp/sermon.mp4',
         ]);
         $sermon = Sermon::factory()->create();
+        $log->update(['sermon_id' => $sermon->id]);
 
         $mockMetadataService = $this->createMock(SermonMetadataIntegrationService::class);
         $mockMetadataService->expects($this->once())
@@ -51,7 +61,7 @@ class StoreSermonVideoTest extends TestCase
 
         Log::shouldReceive('info')->atLeast()->once();
 
-        $job = new StoreSermonVideo($log, $sermon->id);
+        $job = new StoreSermonVideo($log);
         $job->handle($mockMetadataService);
     }
 
@@ -64,6 +74,7 @@ class StoreSermonVideoTest extends TestCase
             'video_file_path' => 'temp/sermon.mp4',
         ]);
         $sermon = Sermon::factory()->create();
+        $log->update(['sermon_id' => $sermon->id]);
         $nested = HistoricImportNestedJob::query()->create([
             'historic_import_operation_id' => $operation->id,
             'media_processing_log_id' => $log->id,
@@ -85,7 +96,7 @@ class StoreSermonVideoTest extends TestCase
 
         Log::shouldReceive('info')->atLeast()->once();
 
-        (new StoreSermonVideo($log, $sermon->id))->handle($mockMetadataService);
+        (new StoreSermonVideo($log))->handle($mockMetadataService);
 
         $nested->refresh();
         $this->assertSame($operation->id, $nested->historic_import_operation_id);
@@ -110,11 +121,12 @@ class StoreSermonVideoTest extends TestCase
             ],
         ]);
         $sermon = Sermon::factory()->create();
+        $log->update(['sermon_id' => $sermon->id]);
 
         $mockMetadataService = $this->createStub(SermonMetadataIntegrationService::class);
         $mockMetadataService->method('storeVideoForSermon')->willReturn("sermons/{$sermon->id}/video.mp4");
 
-        (new StoreSermonVideo($log, $sermon->id))->handle($mockMetadataService);
+        (new StoreSermonVideo($log))->handle($mockMetadataService);
 
         $storedVideo = data_get($log->fresh()->processing_metadata?->toArray(), 'stored_video');
 
@@ -131,6 +143,7 @@ class StoreSermonVideoTest extends TestCase
             'video_file_path' => 'temp/sermon.mp4',
         ]);
         $sermon = Sermon::factory()->create();
+        $log->update(['sermon_id' => $sermon->id]);
         $nested = HistoricImportNestedJob::query()->create([
             'historic_import_operation_id' => $operation->id,
             'media_processing_log_id' => $log->id,
@@ -152,7 +165,7 @@ class StoreSermonVideoTest extends TestCase
         $this->expectExceptionMessage('S3 upload timed out');
 
         try {
-            (new StoreSermonVideo($log, $sermon->id))->handle($mockMetadataService);
+            (new StoreSermonVideo($log))->handle($mockMetadataService);
         } finally {
             $nested->refresh();
             $this->assertSame('retryable', $nested->state);
@@ -168,7 +181,6 @@ class StoreSermonVideoTest extends TestCase
     public function it_skips_all_work_when_processing_is_cancelled(): void
     {
         $log = MediaProcessingLog::factory()->livestream()->cancelled()->create();
-        $sermon = Sermon::factory()->create();
 
         $mockMetadataService = $this->createMock(SermonMetadataIntegrationService::class);
         $mockMetadataService->expects($this->never())->method('storeVideoForSermon');
@@ -176,7 +188,7 @@ class StoreSermonVideoTest extends TestCase
 
         Log::shouldReceive('info')->once()->withArgs(fn (string $message) => str_contains($message, 'cancelled'));
 
-        $job = new StoreSermonVideo($log, $sermon->id);
+        $job = new StoreSermonVideo($log);
         $job->handle($mockMetadataService);
     }
 
@@ -190,7 +202,7 @@ class StoreSermonVideoTest extends TestCase
 
         Log::shouldReceive('warning')->atLeast()->once();
 
-        $job = new StoreSermonVideo($log, 1);
+        $job = new StoreSermonVideo($log);
         $job->handle($mockMetadataService);
     }
 
@@ -213,7 +225,7 @@ class StoreSermonVideoTest extends TestCase
 
         Log::shouldReceive('error')->once()->withArgs(fn (string $message) => str_contains($message, 'StoreSermonVideo'));
 
-        $job = new StoreSermonVideo($log, 1);
+        $job = new StoreSermonVideo($log);
         $job->failed(new \Exception('S3 upload timed out'));
 
         $log->refresh();
@@ -233,11 +245,77 @@ class StoreSermonVideoTest extends TestCase
 
         Log::shouldReceive('error')->once()->withArgs(fn (string $message) => str_contains($message, 'StoreSermonVideo'));
 
-        $job = new StoreSermonVideo($log, 1);
+        $job = new StoreSermonVideo($log);
         $job->failed(new \Exception('S3 upload timed out'));
 
         $log->refresh();
 
         $this->assertSame('cancelled', $log->status->value);
+    }
+
+    #[Test]
+    public function storing_the_video_lets_a_later_retry_start_at_the_transcript(): void
+    {
+        $log = MediaProcessingLog::factory()->livestream()->processing()->create([
+            'sermon_id' => Sermon::factory()->create()->id,
+            'current_step' => 'sermon_submitted',
+        ]);
+
+        (new StoreSermonVideo($log))->handle($this->createStub(SermonMetadataIntegrationService::class));
+
+        $this->assertSame('transcription', $log->refresh()->current_step);
+    }
+
+    /** #1504: the video was stored beside the chain, which carried on and published without it. */
+    #[Test]
+    public function a_weekly_sermon_whose_video_cannot_be_stored_is_not_published_and_the_operator_is_told_once(): void
+    {
+        Mail::fake();
+        Storage::fake('local');
+        Storage::fake('public');
+        config(['media-processing.storage.sermon_disk' => 'public', 'media-processing.storage.temp_disk' => 'local']);
+        Storage::disk('local')->put('livestream/temp/service.mp4', 'recording');
+        Storage::disk('local')->put('temp/sermon.mp4', 'cut');
+        Storage::disk('public')->put('sermons/audio/weekly.mp3', 'audio');
+
+        $log = MediaProcessingLog::factory()->livestream()->create([
+            'status' => ProcessingStatus::Processing,
+            'current_step' => 'sermon_submitted',
+            'source_file_path' => 'livestream/temp/service.mp4',
+            'video_file_path' => 'temp/sermon.mp4',
+            'audio_file_path' => 'sermons/audio/weekly.mp3',
+        ]);
+        $sermon = Sermon::factory()->create([
+            'livestream_processing_id' => $log->processing_id,
+            ...app(WeeklyPublicationGate::class)->withholdingAttributes($log),
+        ]);
+        $log->update(['sermon_id' => $sermon->id]);
+
+        $storage = $this->createStub(SermonMetadataIntegrationService::class);
+        $storage->method('storeVideoForSermon')->willThrowException(new \RuntimeException('Spaces refused the upload'));
+        $this->instance(SermonMetadataIntegrationService::class, $storage);
+
+        // The rest of the run's chain, as a worker reaches it once the sermon record is made.
+        $jobs = app(ProcessingPipelineBuilder::class)->buildLivestreamChainJobs($log);
+        $submitted = array_search(SubmitToProcessing::class, array_map(static fn (object $job): string => $job::class, $jobs), true);
+        $processingId = $log->processing_id;
+
+        try {
+            Bus::chain(array_slice($jobs, (int) $submitted + 1))
+                ->catch(static fn (\Throwable $exception) => app(ProcessingRunFailureHandler::class)
+                    ->handle($processingId, $exception, ProcessingRunFailureHandler::PROFILE_LIVESTREAM))
+                ->dispatch();
+        } catch (\RuntimeException) {
+            // The sync queue rethrows once the chain's catch callback has run.
+        }
+
+        $log->refresh();
+        $this->assertSame(ProcessingStatus::Failed, $log->status);
+        $this->assertSame('sermon_submitted', $log->current_step);
+        $this->assertStringStartsWith('Sermon video upload failed', (string) $log->error_message);
+        $this->assertSame(SermonPublicationState::Quarantined, $sermon->refresh()->publication_state);
+        Storage::disk('local')->assertExists(['livestream/temp/service.mp4', 'temp/sermon.mp4']);
+        Mail::assertQueuedCount(1);
+        Mail::assertQueued(LivestreamProcessingFailed::class);
     }
 }
