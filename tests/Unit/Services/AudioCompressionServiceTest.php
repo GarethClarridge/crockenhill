@@ -96,7 +96,7 @@ class AudioCompressionServiceTest extends TestCase
                 // Simulate FFmpeg creating the file
                 Storage::disk('local')->put('temp/output.mp3', str_repeat('x', 1024));
 
-                return $this->createMock(Video::class);
+                return $this->createStub(Video::class);
             });
 
         // Create the input file so file_exists check passes
@@ -133,7 +133,7 @@ class AudioCompressionServiceTest extends TestCase
                 'use_temp_processing' => false,
             ]);
 
-        $video = $this->createMock(Video::class);
+        $video = $this->createStub(Video::class);
         $audio = $this->createMock(Audio::class);
 
         $this->ffmpeg->expects($this->exactly(2))
@@ -147,7 +147,7 @@ class AudioCompressionServiceTest extends TestCase
         $video->method('save')->willReturnCallback(function () use ($processingPath) {
             file_put_contents($processingPath, str_repeat('x', 1000)); // Exceeds 500 limit
 
-            return $this->createMock(Video::class);
+            return $this->createStub(Video::class);
         });
 
         $audio->expects($this->once())
@@ -156,7 +156,7 @@ class AudioCompressionServiceTest extends TestCase
             ->willReturnCallback(function () use ($compressedPath) {
                 file_put_contents($compressedPath, str_repeat('x', 400)); // Within 500 limit
 
-                return $this->createMock(Audio::class);
+                return $this->createStub(Audio::class);
             });
 
         file_put_contents($inputVideo, 'dummy content');
@@ -193,8 +193,8 @@ class AudioCompressionServiceTest extends TestCase
                 'use_temp_processing' => false,
             ]);
 
-        $video = $this->createMock(Video::class);
-        $audio = $this->createMock(Audio::class);
+        $video = $this->createStub(Video::class);
+        $audio = $this->createStub(Audio::class);
 
         $this->ffmpeg->method('open')->willReturnMap([
             [$inputVideo, $video],
@@ -205,13 +205,13 @@ class AudioCompressionServiceTest extends TestCase
         $video->method('save')->willReturnCallback(function () use ($processingPath) {
             file_put_contents($processingPath, str_repeat('x', 500));
 
-            return $this->createMock(Video::class);
+            return $this->createStub(Video::class);
         });
 
         $audio->method('save')->willReturnCallback(function () use ($compressedPath) {
             file_put_contents($compressedPath, str_repeat('x', 200)); // Still exceeds 100 limit
 
-            return $this->createMock(Audio::class);
+            return $this->createStub(Audio::class);
         });
 
         file_put_contents($inputVideo, 'dummy content');
@@ -243,8 +243,8 @@ class AudioCompressionServiceTest extends TestCase
                 'use_temp_processing' => false,
             ]);
 
-        $video = $this->createMock(Video::class);
-        $audio = $this->createMock(Audio::class);
+        $video = $this->createStub(Video::class);
+        $audio = $this->createStub(Audio::class);
 
         $this->ffmpeg->method('open')->willReturnMap([
             [$inputVideo, $video],
@@ -256,13 +256,13 @@ class AudioCompressionServiceTest extends TestCase
             // Simulate FFmpeg creating an empty file (0 bytes)
             Storage::disk('local')->put('temp/output.mp3', '');
 
-            return $this->createMock(Video::class);
+            return $this->createStub(Video::class);
         });
 
         $audio->method('save')->willReturnCallback(function () {
             Storage::disk('local')->put('temp/output_compressed.mp3', '');
 
-            return $this->createMock(Audio::class);
+            return $this->createStub(Audio::class);
         });
 
         file_put_contents($inputVideo, 'dummy content');

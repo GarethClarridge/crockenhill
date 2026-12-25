@@ -28,7 +28,7 @@ class ExtractAudioFromVideoTest extends TestCase
             'stored_file_path' => null,
         ]);
 
-        $mockExtractor = $this->createMock(VideoExtractionService::class);
+        $mockExtractor = $this->createStub(VideoExtractionService::class);
 
         Log::shouldReceive('info')->atLeast()->once();
         Log::shouldReceive('error')->once();
@@ -52,7 +52,7 @@ class ExtractAudioFromVideoTest extends TestCase
             'stored_file_path' => 'temp/nonexistent-video.mp4',
         ]);
 
-        $mockExtractor = $this->createMock(VideoExtractionService::class);
+        $mockExtractor = $this->createStub(VideoExtractionService::class);
 
         Log::shouldReceive('info')->atLeast()->once();
         Log::shouldReceive('error')->once();

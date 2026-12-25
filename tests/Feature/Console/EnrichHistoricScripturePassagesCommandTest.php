@@ -204,7 +204,7 @@ class EnrichHistoricScripturePassagesCommandTest extends TestCase
         $client->method('searchPassage')->willReturn(null);
         $this->app->instance(ApiBibleClient::class, $client);
 
-        $scripture = $this->createMock(ScriptureOperatorService::class);
+        $scripture = $this->createStub(ScriptureOperatorService::class);
         $scripture->method('ensurePassage')->willReturnCallback(
             function (string $bibleId, string $reference): array {
                 if ($reference === 'Hesitations 4:2') {
