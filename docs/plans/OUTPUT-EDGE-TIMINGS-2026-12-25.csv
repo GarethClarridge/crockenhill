@@ -1,0 +1,142 @@
+rule,primary_role,baseline_s,trial_s,outputs_reaching_rule,songs_changed,talks_changed,sermons_changed,outer_over_0.31s,outer_at_least_1s,outer_at_least_3s,max_outer_shift_s,missing_trial_evidence,lost_match,new_match,both_within,both_outside,source_under_app/Services/ChurchService,line_at_a3c65c7fe,proposed_check
+AgreedEdgeWords.AFTER_PAUSE,Word and boundary alignment,0.8,,,,,,,,,,,,,,,AgreedEdgeWords.php,27,Match words and cues by sequence and measured timing uncertainty
+AgreedEdgeWords.EDGE,Word and boundary alignment,1.0,,,,,,,,,,,,,,,AgreedEdgeWords.php,19,Match words and cues by sequence and measured timing uncertainty
+AgreedEdgeWords.TOLERANCE,Word and boundary alignment,0.4,0.8,1093,24,0,0,14,11,1,3.578,0,0,2,3,1,AgreedEdgeWords.php,21,Match words and cues by sequence and measured timing uncertainty
+AgreedEdgeWords.WORD_SECONDS,Duration used to infer content or allow a move,1.0,2,1136,11,0,0,5,0,0,0.83,0,1,0,1,1,AgreedEdgeWords.php,24,Recover actual spoken span from alignment and continuous speech
+OutputEdgeDecodeWindow.CAP_SECONDS,Sampling and evidence collection,15.0,,,,,,,,,,,,,,,OutputEdgeDecodeWindow.php,20,Cover the event with overlapping evidence or report incomplete coverage
+OutputEdgeDecodeWindow.PAUSE_SECONDS,Duration used to infer content or allow a move,0.8,,,,,,,,,,,,,,,OutputEdgeDecodeWindow.php,18,Cover the event with overlapping evidence or report incomplete coverage
+OutputEdgeWordTimings.GAP_REACH,Sampling and evidence collection,1.0,,,,,,,,,,,,,,,OutputEdgeWordTimings.php,55,Cover the event with overlapping evidence or report incomplete coverage
+OutputEdgeWordTimings.LEAD_IN_FORWARD,Sampling and evidence collection,8.0,,,,,,,,,,,,,,,OutputEdgeWordTimings.php,29,Cover the event with overlapping evidence or report incomplete coverage
+OutputEdgeWordTimings.LEAD_IN_FORWARD_CAP,Sampling and evidence collection,30.0,,,,,,,,,,,,,,,OutputEdgeWordTimings.php,31,Cover the event with overlapping evidence or report incomplete coverage
+OutputEdgeWordTimings.LEAD_IN_MARGIN,Sampling and evidence collection,1.0,,,,,,,,,,,,,,,OutputEdgeWordTimings.php,26,Cover the event with overlapping evidence or report incomplete coverage
+OutputEdgeWordTimings.LEAD_IN_REACH,Sampling and evidence collection,15.0,,,,,,,,,,,,,,,OutputEdgeWordTimings.php,23,Cover the event with overlapping evidence or report incomplete coverage
+DecodedWords.SMEARED_ANYWHERE,Duration used to infer content or allow a move,3.0,,,,,,,,,,,,,,,OutputEdges/DecodedWords.php,15,Recover actual spoken span from alignment and continuous speech
+DecodedWords.STACKED_WORDS_SECONDS,Duration used to infer content or allow a move,0.05,,,,,,,,,,,,,,,OutputEdges/DecodedWords.php,18,Recover actual spoken span from alignment and continuous speech
+EdgeTimings.AMEN_QUIET_SECONDS,Duration used to infer content or allow a move,1.0,0.5,257,0,2,5,3,2,2,7.78,0,0,0,1,3,OutputEdges/EdgeTimings.php,104,Identify complete thoughts and handovers using adjacent sentences and sound
+EdgeTimings.ANCHOR_REACH,Search extent,2.0,5,1514,48,7,8,45,26,13,11.68,0,7,4,4,3,OutputEdges/EdgeTimings.php,27,Match words and cues by sequence and measured timing uncertainty
+EdgeTimings.CUE_BOUNDARY_TOLERANCE,Word and boundary alignment,0.05,,,,,,,,,,,,,,,OutputEdges/EdgeTimings.php,11,Match words and cues by sequence and measured timing uncertainty
+EdgeTimings.DEAD_FEED_SECONDS,Duration used to infer content or allow a move,2.0,4,1558,16,1,4,19,18,9,4.73,0,1,0,0,0,OutputEdges/EdgeTimings.php,119,Locate feed loss and return from levels and intelligible speech
+EdgeTimings.DROPPED_WORD_QUIET,Acoustic measurement,0.15,,,,,,,,,,,,,,,OutputEdges/EdgeTimings.php,58,Trace the word to its acoustic boundary before another voice or note
+EdgeTimings.DROPPED_WORD_REACH,Search extent,1.0,3,77,0,0,0,0,0,0,0,0,0,0,0,0,OutputEdges/EdgeTimings.php,52,Trace the word to its acoustic boundary before another voice or note
+EdgeTimings.FIRST_WORD_LEAD,Edit margins and fades,0.5,,,,,,,,,,,,,,,OutputEdges/EdgeTimings.php,107,Apply an explicit edit preference within the verified safe interval
+EdgeTimings.FIRST_WORD_QUIET_REACH,Search extent,0.5,2,194,0,17,27,27,6,1,4.163,0,2,5,3,2,OutputEdges/EdgeTimings.php,113,Trace the word to its acoustic boundary before another voice or note
+EdgeTimings.LAST_WORD_REACH,Search extent,0.3,1.5,489,0,7,4,3,0,0,0.589,0,1,0,1,1,OutputEdges/EdgeTimings.php,61,Trace the word to its acoustic boundary before another voice or note
+EdgeTimings.LONGEST_HEARD_WORD,Duration used to infer content or allow a move,1.5,3,1156,21,0,2,12,10,3,11.6,0,2,1,2,4,OutputEdges/EdgeTimings.php,74,Recover actual spoken span from alignment and continuous speech
+EdgeTimings.LONGEST_SPOKEN_WORD,Duration used to infer content or allow a move,1.0,2,1413,18,9,30,25,14,2,10.44,0,1,0,2,5,OutputEdges/EdgeTimings.php,81,Recover actual spoken span from alignment and continuous speech
+EdgeTimings.OBSERVED_GAP,Duration used to infer content or allow a move,0.1,,,,,,,,,,,,,,,OutputEdges/EdgeTimings.php,91,Match words and cues by sequence and measured timing uncertainty
+EdgeTimings.OBSERVED_PAUSE,Duration used to infer content or allow a move,0.5,1,794,0,1,0,0,0,0,0.194,0,0,0,1,0,OutputEdges/EdgeTimings.php,98,Match words and cues by sequence and measured timing uncertainty
+EdgeTimings.SENTENCE_START_LONG_PAUSE,Duration used to infer content or allow a move,3.0,6,186,0,1,1,0,0,0,0.27,0,0,0,0,0,OutputEdges/EdgeTimings.php,101,Identify complete thoughts and handovers using adjacent sentences and sound
+EdgeTimings.SENTENCE_START_SLACK,Word and boundary alignment,0.05,,,,,,,,,,,,,,,OutputEdges/EdgeTimings.php,110,Identify complete thoughts and handovers using adjacent sentences and sound
+EdgeTimings.SMEARED_WORD_SECONDS,Duration used to infer content or allow a move,0.33,0.6,203,0,21,63,28,4,0,1.89,0,3,0,4,4,OutputEdges/EdgeTimings.php,88,Recover actual spoken span from alignment and continuous speech
+EdgeTimings.SONG_END_FADE_MIN,Edit margins and fades,1.5,,,,,,,,,,,,,,,OutputEdges/EdgeTimings.php,68,Apply an explicit edit preference within the verified safe interval
+EdgeTimings.SONG_END_LEAD,Search extent,0.5,1.5,1187,7,0,0,6,5,2,28.04,20,2,0,0,1,OutputEdges/EdgeTimings.php,39,Locate speech relative to singing using voice runs and corroborated words
+EdgeTimings.SONG_END_REACH,Search extent,30.0,,,,,,,,,,,,,,,OutputEdges/EdgeTimings.php,36,Follow the final note through rests and decay to the next attributable event
+EdgeTimings.SPOKEN_END_TAIL,Edit margins and fades,0.3,,,,,,,,,,,,,,,OutputEdges/EdgeTimings.php,46,Apply an explicit edit preference within the verified safe interval
+OutOfDeadFeed.DEAD_FEED_LEAD,Edit margins and fades,0.3,,,,,,,,,,,,,,,OutputEdges/OutputPasses/OutOfDeadFeed.php,26,Locate feed loss and return from levels and intelligible speech
+OutOfDeadFeed.DEAD_FEED_RUN_SECONDS,Acoustic measurement,0.5,,,,,,,,,,,,,,,OutputEdges/OutputPasses/OutOfDeadFeed.php,20,Locate feed loss and return from levels and intelligible speech
+OutOfDeadFeed.SONG_SILENCE_MAXIMUM_SAMPLE_GAP,Sampling and evidence collection,0.1,,,,,,,,,,,,,,,OutputEdges/OutputPasses/OutOfDeadFeed.php,29,Read actual frame spacing and flag missing samples
+PastTheSongsLastNote.SONG_TAIL_REACH,Search extent,10.0,,,,,,,,,,,,,,,OutputEdges/OutputPasses/PastTheSongsLastNote.php,17,Follow the final note through rests and decay to the next attributable event
+SentenceStarts.WINDOW_FIRST_WORD,Word and boundary alignment,0.2,,,,,,,,,,,,,,,OutputEdges/OutputPasses/SentenceStarts.php,23,Identify complete thoughts and handovers using adjacent sentences and sound
+SentenceTheRecordingJoins.RECORDING_OPENING,Duration used to infer content or allow a move,0.5,,,,,,,,,,,,,,,OutputEdges/OutputPasses/SentenceTheRecordingJoins.php,16,Identify complete thoughts and handovers using adjacent sentences and sound
+SongChangeDip.SONG_CHANGE_MOVE,Duration used to infer content or allow a move,5.0,,,,,,,,,,,,,,,OutputEdges/OutputPasses/SongChangeDip.php,43,Attribute the change to neighbouring songs using notes and lyric order
+SongChangeDip.SONG_CHANGE_SEARCH_AFTER,Search extent,15.0,,,,,,,,,,,,,,,OutputEdges/OutputPasses/SongChangeDip.php,35,Attribute the change to neighbouring songs using notes and lyric order
+SongChangeDip.SONG_CHANGE_SEARCH_BEFORE,Search extent,45.0,,,,,,,,,,,,,,,OutputEdges/OutputPasses/SongChangeDip.php,33,Attribute the change to neighbouring songs using notes and lyric order
+SongChangeDip.SONG_CHANGE_SONG_MINIMUM,Duration used to infer content or allow a move,30.0,,,,,,,,,,,,,,,OutputEdges/OutputPasses/SongChangeDip.php,37,Attribute the change to neighbouring songs using notes and lyric order
+SongChangeDip.SONG_CHANGE_STRETCHED_CUE,Duration used to infer content or allow a move,20.0,,,,,,,,,,,,,,,OutputEdges/OutputPasses/SongChangeDip.php,30,Attribute the change to neighbouring songs using notes and lyric order
+SongChangeDip.SONG_CHANGE_TRANSCRIPT_REACH,Search extent,30.0,,,,,,,,,,,,,,,OutputEdges/OutputPasses/SongChangeDip.php,28,Attribute the change to neighbouring songs using notes and lyric order
+UnresolvedIntervals.INTERVAL_REACH,Word and boundary alignment,0.5,,,,,,,,,,,,,,,OutputEdges/OutputPasses/UnresolvedIntervals.php,18,Match words and cues by sequence and measured timing uncertainty
+SentenceStart.SENTENCE_START_PAUSE,Duration used to infer content or allow a move,0.5,1,305,0,1,5,2,1,1,5.28,0,0,0,0,0,OutputEdges/SentenceStart.php,15,Identify complete thoughts and handovers using adjacent sentences and sound
+LastNote.LEAD,Edit margins and fades,0.1,,,,,,,,,,,,,,,OutputEdges/SongEnds/LastNote.php,51,Follow the final note through rests and decay to the next attributable event
+LastNote.LONGEST,Search extent,30.0,90,815,2,0,0,2,2,2,10.1,0,0,0,0,1,OutputEdges/SongEnds/LastNote.php,30,Follow the final note through rests and decay to the next attributable event
+LastNote.VOICE_HELD,Acoustic measurement,0.3,,,,,,,,,,,,,,,OutputEdges/SongEnds/LastNote.php,48,Follow the final note through rests and decay to the next attributable event
+SilenceOrSpeech.SONG_END_PAUSE_REACH,Search extent,1.0,,,,,,,,,,,,,,,OutputEdges/SongEnds/SilenceOrSpeech.php,27,Follow the final note through rests and decay to the next attributable event
+SongCutBefore.SONG_BEFORE_REACH,Search extent,2.0,,,,,,,,,,,,,,,OutputEdges/SongEnds/SongCutBefore.php,18,Follow the final note through rests and decay to the next attributable event
+SongFade.SONG_END_FADE_MAX,Edit margins and fades,4.0,,,,,,,,,,,,,,,OutputEdges/SongEnds/SongFade.php,12,Apply an explicit edit preference within the verified safe interval
+SungWords.SONG_END_INSIDE_REACH,Search extent,30.0,,,,,,,,,,,,,,,OutputEdges/SongEnds/SungWords.php,19,Follow the final note through rests and decay to the next attributable event
+SoundLevels.HEARD_SECONDS,Acoustic measurement,0.1,,,,,,,,,,,,,,,OutputEdges/SoundLevels.php,48,Trace the word to its acoustic boundary before another voice or note
+SoundLevels.ONSET_DIP_REACH,Search extent,0.25,,,,,,,,,,,,,,,OutputEdges/SoundLevels.php,34,Trace the word to its acoustic boundary before another voice or note
+SoundLevels.SAME_WORD_QUIET,Acoustic measurement,0.1,,,,,,,,,,,,,,,OutputEdges/SoundLevels.php,23,Trace the word to its acoustic boundary before another voice or note
+SoundLevels.SONG_END_QUIET_SECONDS,Acoustic measurement,0.25,,,,,,,,,,,,,,,OutputEdges/SoundLevels.php,40,Follow the final note through rests and decay to the next attributable event
+SoundLevels.SONG_END_SILENCE_SECONDS,Acoustic measurement,1.0,,,,,,,,,,,,,,,OutputEdges/SoundLevels.php,13,Follow the final note through rests and decay to the next attributable event
+SoundLevels.SONG_END_SILENCE_TAIL,Edit margins and fades,0.3,,,,,,,,,,,,,,,OutputEdges/SoundLevels.php,16,Apply an explicit edit preference within the verified safe interval
+LastWordSounds.LAST_WORD_LEVEL_SECONDS,Acoustic measurement,0.6,,,,,,,,,,,,,,,OutputEdges/SpokenEnds/LastWordSounds.php,14,Trace the word to its acoustic boundary before another voice or note
+LastWordSounds.LAST_WORD_LINGER,Edit margins and fades,0.05,,,,,,,,,,,,,,,OutputEdges/SpokenEnds/LastWordSounds.php,17,Apply an explicit edit preference within the verified safe interval
+LastWordSounds.LEVEL_FRAME,Sampling and evidence collection,0.02,,,,,,,,,,,,,,,OutputEdges/SpokenEnds/LastWordSounds.php,29,Read actual frame spacing and flag missing samples
+NextLine.CLIPPED_WORD_MARGIN,Word and boundary alignment,0.2,,,,,,,,,,,,,,,OutputEdges/SpokenEnds/NextLine.php,27,Trace the word to its acoustic boundary before another voice or note
+NextLine.KEPT_WORD_CUE_DRIFT,Word and boundary alignment,0.5,1.5,209,0,0,1,1,1,0,1.66,0,1,0,0,0,OutputEdges/SpokenEnds/NextLine.php,20,Trace the word to its acoustic boundary before another voice or note
+NextLine.NEXT_WORD_REACH,Search extent,3.0,9,0,0,0,0,0,0,0,0,0,0,0,0,0,OutputEdges/SpokenEnds/NextLine.php,30,Trace the word to its acoustic boundary before another voice or note
+SentenceStop.SENTENCE_STOP_AT_CUT,Word and boundary alignment,0.6,,,,,,,,,,,,,,,OutputEdges/SpokenEnds/SentenceStop.php,20,Identify complete thoughts and handovers using adjacent sentences and sound
+WordHeardElsewhere.SAME_WORD_GAP,Word and boundary alignment,0.1,,,,,,,,,,,,,,,OutputEdges/SpokenEnds/WordHeardElsewhere.php,19,Match words and cues by sequence and measured timing uncertainty
+ClosingAmen.AMEN_QUIET_REACH,Search extent,0.3,,,,,,,,,,,,,,,OutputEdges/WordEdges/ClosingAmen.php,16,Identify complete thoughts and handovers using adjacent sentences and sound
+HeardStart.MUSIC_MOVE_SECONDS,Duration used to infer content or allow a move,1.0,,,,,,,,,,,,,,,OutputEdges/WordEdges/HeardStart.php,15,Check the moved interval for music and speech belonging to either item
+OpeningInvitation.OPENING_MARGIN_PAUSE,Duration used to infer content or allow a move,0.5,,,,,,,,,,,,,,,OutputEdges/WordEdges/OpeningInvitation.php,15,Identify complete thoughts and handovers using adjacent sentences and sound
+SmearedStart.PAUSE,Duration used to infer content or allow a move,1.0,0.5,72,0,1,3,0,0,0,0.208,0,0,0,0,0,OutputEdges/WordEdges/SmearedStart.php,19,Recover actual spoken span from alignment and continuous speech
+SmearedStart.REACH,Search extent,5.0,12,76,0,0,0,0,0,0,0,0,0,0,0,0,OutputEdges/WordEdges/SmearedStart.php,25,Recover actual spoken span from alignment and continuous speech
+SmearedStart.SAME_SPEECH,Word and boundary alignment,1.0,3,5,0,1,0,1,1,1,5.013,0,0,0,0,0,OutputEdges/WordEdges/SmearedStart.php,22,Recover actual spoken span from alignment and continuous speech
+SmearedStart.SMEARED_START_SOUND_LEAD,Edit margins and fades,1.0,,,,,,,,,,,,,,,OutputEdges/WordEdges/SmearedStart.php,16,Recover actual spoken span from alignment and continuous speech
+SongOpeningSentence.SONG_START_SENTENCE_PAUSE,Duration used to infer content or allow a move,1.0,,,,,,,,,,,,,,,OutputEdges/WordEdges/SongOpeningSentence.php,16,Find first sustained or soft notes and the last sound of the introduction to the song
+SplitJoin.SPLIT_START_MARGIN,Edit margins and fades,1.0,,,,,,,,,,,,,,,OutputEdges/WordEdges/SplitJoin.php,20,Apply an explicit edit preference within the verified safe interval
+SongEndOutro.AUDIBLE_HELD,Acoustic measurement,0.5,,,,,,,,,,,,,,,SongEndOutro.php,124,Measure accompaniment against its local level and background noise
+SongEndOutro.BREATH_BEFORE,Search extent,1.5,4,1,0,0,0,0,0,0,0,0,0,0,0,0,SongEndOutro.php,73,Locate speech relative to singing using voice runs and corroborated words
+SongEndOutro.CLICK,Edit margins and fades,0.1,,,,,,,,,,,,,,,SongEndOutro.php,139,Apply an explicit edit preference within the verified safe interval
+SongEndOutro.DIRECTION_FADE,Edit margins and fades,0.8,,,,,,,,,,,,,,,SongEndOutro.php,141,Apply an explicit edit preference within the verified safe interval
+SongEndOutro.LEAD_IN,Edit margins and fades,4.0,,,,,,,,,,,,,,,SongEndOutro.php,136,Locate speech relative to singing using voice runs and corroborated words
+SongEndOutro.OUTRO_GONE_FOR,Acoustic measurement,1.0,0.5,475,108,0,0,26,9,1,4.2,0,3,0,24,13,SongEndOutro.php,100,Measure accompaniment against its local level and background noise
+SongEndOutro.OUTRO_REFERENCE,Acoustic measurement,3.0,,,,,,,,,,,,,,,SongEndOutro.php,94,Measure accompaniment against its local level and background noise
+SongEndOutro.PAUSE_SECONDS,Duration used to infer content or allow a move,0.3,0.15,918,108,0,0,33,24,5,5.0,0,5,2,4,5,SongEndOutro.php,63,Locate speech relative to singing using voice runs and corroborated words
+SongEndOutro.PAUSE_TO_SPEECH,Search extent,1.0,3,475,92,0,0,66,31,3,3.41,0,10,4,9,7,SongEndOutro.php,79,Locate speech relative to singing using voice runs and corroborated words
+SongEndOutro.RECORDING_CUT_FADE,Edit margins and fades,3.0,,,,,,,,,,,,,,,SongEndOutro.php,159,Apply an explicit edit preference within the verified safe interval
+SongEndOutro.SINGING_PAST_THE_CUT,Duration used to infer content or allow a move,3.0,6,7,0,0,0,0,0,0,0,0,0,0,0,0,SongEndOutro.php,185,Identify sustained singing and align the last lyric across decodes
+SongEndOutro.SONG_LEVEL_FROM,Acoustic measurement,8.0,,,,,,,,,,,,,,,SongEndOutro.php,168,Measure accompaniment against its local level and background noise
+SongEndOutro.SONG_LEVEL_TO,Acoustic measurement,1.5,,,,,,,,,,,,,,,SongEndOutro.php,171,Measure accompaniment against its local level and background noise
+SongEndOutro.SOUND_GONE_FADE,Edit margins and fades,0.5,,,,,,,,,,,,,,,SongEndOutro.php,133,Apply an explicit edit preference within the verified safe interval
+SongEndOutro.SOUND_GONE_MARGIN,Edit margins and fades,0.3,,,,,,,,,,,,,,,SongEndOutro.php,127,Apply an explicit edit preference within the verified safe interval
+SongEndOutro.SOUND_GONE_MOVE,Duration used to infer content or allow a move,0.3,,,,,,,,,,,,,,,SongEndOutro.php,130,Measure accompaniment against its local level and background noise
+SongEndOutro.SOUND_HELD,Acoustic measurement,0.6,,,,,,,,,,,,,,,SongEndOutro.php,119,Measure accompaniment against its local level and background noise
+SongEndOutro.SUNG_PHRASE_SECONDS,Acoustic measurement,0.5,0.25,758,7,0,0,3,1,0,1.0,0,0,0,1,2,SongEndOutro.php,88,Identify sustained singing and align the last lyric across decodes
+SongEndOutro.TALKING_BEFORE_REMOVAL,Search extent,3.0,60,191,3,0,0,2,2,2,6.8,0,1,0,0,0,SongEndOutro.php,70,Locate speech relative to singing using voice runs and corroborated words
+SongEndOutro.TALKING_HELD,Acoustic measurement,0.3,0.15,606,22,0,0,14,9,2,4.1,0,0,0,1,1,SongEndOutro.php,85,Locate speech relative to singing using voice runs and corroborated words
+SongEndOutro.TALKING_QUIET_BEFORE,Acoustic measurement,1.5,,,,,,,,,,,,,,,SongEndOutro.php,182,Locate speech relative to singing using voice runs and corroborated words
+SongEndOutro.TALKING_WINDOW,Search extent,2.5,,,,,,,,,,,,,,,SongEndOutro.php,177,Locate speech relative to singing using voice runs and corroborated words
+SongEndOutro.VOICED_SECONDS,Acoustic measurement,0.2,,,,,,,,,,,,,,,SongEndOutro.php,82,Locate speech relative to singing using voice runs and corroborated words
+SongEndOutro.WORDLESS_PAUSE,Duration used to infer content or allow a move,4.0,2,56,0,0,0,0,0,0,0,0,0,0,0,0,SongEndOutro.php,143,Locate speech relative to singing using voice runs and corroborated words
+SongEndSpeechOnset.BEFORE_CUT,Word and boundary alignment,0.5,,,,,,,,,,,,,,,SongEndSpeechOnset.php,47,Locate speech relative to singing using voice runs and corroborated words
+SongEndSpeechOnset.LEAD,Edit margins and fades,0.3,,,,,,,,,,,,,,,SongEndSpeechOnset.php,50,Locate speech relative to singing using voice runs and corroborated words
+SongEndSpeechOnset.MUSIC_AT,Word and boundary alignment,0.5,,,,,,,,,,,,,,,SongEndSpeechOnset.php,53,Locate speech relative to singing using voice runs and corroborated words
+SongEndSpeechOnset.RUN_GAP,Duration used to infer content or allow a move,1.5,,,,,,,,,,,,,,,SongEndSpeechOnset.php,44,Locate speech relative to singing using voice runs and corroborated words
+SongEndSpeechOnset.SLIDE_SECONDS,Sampling and evidence collection,12.0,,,,,,,,,,,,,,,SongEndSpeechOnset.php,40,Cover the event with overlapping evidence or report incomplete coverage
+SongEndStems.AFTER,Sampling and evidence collection,16.0,,,,,,,,,,,,,,,SongEndStems.php,38,Cover the event with overlapping evidence or report incomplete coverage
+SongEndStems.BEFORE,Sampling and evidence collection,8.0,,,,,,,,,,,,,,,SongEndStems.php,35,Cover the event with overlapping evidence or report incomplete coverage
+SongMusicEdges.BETWEEN_SONGS,Duration used to infer content or allow a move,10.0,0,550,7,0,0,7,7,7,20.64,0,1,0,0,0,SongMusicEdges.php,79,Attribute the change to neighbouring songs using notes and lyric order
+SongMusicEdges.KEPT_SILENCE,Duration used to infer content or allow a move,6.5,0,180,147,0,0,129,95,39,6.105,0,15,2,5,8,SongMusicEdges.php,51,Follow the final note through rests and decay to the next attributable event
+SongMusicEdges.KEPT_TALKING,Duration used to infer content or allow a move,1.0,0,446,2,0,0,2,0,0,0.9,0,0,0,0,0,SongMusicEdges.php,58,Find first sustained or soft notes and the last sound of the introduction to the song
+SongMusicEdges.KEPT_WAIT,Duration used to infer content or allow a move,5.0,0,308,258,0,0,233,196,46,4.989,0,36,1,1,7,SongMusicEdges.php,55,Find first sustained or soft notes and the last sound of the introduction to the song
+SongMusicEdges.LEAD,Edit margins and fades,0.2,,,,,,,,,,,,,,,SongMusicEdges.php,32,Apply an explicit edit preference within the verified safe interval
+SongMusicEdges.LONGEST_OUTRO,Search extent,30.0,90,73,0,0,0,0,0,0,0,0,0,0,0,0,SongMusicEdges.php,76,Follow the final note through rests and decay to the next attributable event
+SongMusicEdges.MISSED_ENDING,Duration used to infer content or allow a move,2.5,0,299,79,0,0,65,35,2,3.31,0,8,0,5,7,SongMusicEdges.php,49,Follow the final note through rests and decay to the next attributable event
+SongMusicEdges.MISSED_INTRODUCTION,Duration used to infer content or allow a move,3.5,0,781,30,0,0,30,25,3,3.37,0,0,0,1,1,SongMusicEdges.php,53,Find first sustained or soft notes and the last sound of the introduction to the song
+SongMusicEdges.MUSIC_CARRIES_ON,Acoustic measurement,3.0,1.5,1052,5,0,0,5,5,3,30.33,0,0,0,0,1,SongMusicEdges.php,88,Find first sustained or soft notes and the last sound of the introduction to the song
+SongMusicEdges.MUSIC_UNDER_LAST_WORDS,Duration used to infer content or allow a move,1.0,,,,,,,,,,,,,,,SongMusicEdges.php,91,Find first sustained or soft notes and the last sound of the introduction to the song
+SongMusicEdges.TAIL,Edit margins and fades,0.3,,,,,,,,,,,,,,,SongMusicEdges.php,29,Apply an explicit edit preference within the verified safe interval
+SongStartGap.AFTER_WORD,Edit margins and fades,0.3,,,,,,,,,,,,,,,SongStartGap.php,37,Find first sustained or soft notes and the last sound of the introduction to the song
+SongStartGap.FINISHES_WITHIN,Word and boundary alignment,0.25,0.6,1067,1,0,0,0,0,0,0.14,0,0,0,0,0,SongStartGap.php,40,Find first sustained or soft notes and the last sound of the introduction to the song
+SongStartGap.SOFT_OPENING,Edit margins and fades,1.3,2.6,1069,109,0,0,108,107,0,1.3,0,0,0,1,10,SongStartGap.php,34,Find first sustained or soft notes and the last sound of the introduction to the song
+SongTailLastLyric.AGREE,Word and boundary alignment,0.4,0.8,9,0,0,0,0,0,0,0,0,0,0,0,0,SongTailLastLyric.php,39,Identify sustained singing and align the last lyric across decodes
+SongTailLastLyric.EDGE,Word and boundary alignment,0.25,,,,,,,,,,,,,,,SongTailLastLyric.php,42,Identify sustained singing and align the last lyric across decodes
+SongTailSpeechOnset.AGREE,Word and boundary alignment,0.4,,,,,,,,,,,,,,,SongTailSpeechOnset.php,69,Locate speech relative to singing using voice runs and corroborated words
+SongTailSpeechOnset.AGREED_MARGIN,Edit margins and fades,1.5,,,,,,,,,,,,,,,SongTailSpeechOnset.php,64,Locate speech relative to singing using voice runs and corroborated words
+SongTailSpeechOnset.AGREED_RUN_GAP,Duration used to infer content or allow a move,1.5,,,,,,,,,,,,,,,SongTailSpeechOnset.php,47,Locate speech relative to singing using voice runs and corroborated words
+SongTailSpeechOnset.BEFORE_END,Word and boundary alignment,0.5,,,,,,,,,,,,,,,SongTailSpeechOnset.php,90,Locate speech relative to singing using voice runs and corroborated words
+SongTailSpeechOnset.GATE_SECONDS,Search extent,2.0,4,891,43,0,1,27,19,7,7.52,0,3,2,2,5,SongTailSpeechOnset.php,54,Locate speech relative to singing using voice runs and corroborated words
+SongTailSpeechOnset.JOIN_SECONDS,Duration used to infer content or allow a move,3.0,6,89,0,0,0,0,0,0,0,0,0,0,0,0,SongTailSpeechOnset.php,61,Locate speech relative to singing using voice runs and corroborated words
+SongTailSpeechOnset.LINE_DRIFT,Word and boundary alignment,1.0,,,,,,,,,,,,,,,SongTailSpeechOnset.php,72,Locate speech relative to singing using voice runs and corroborated words
+SongTailSpeechOnset.OUTRO_DECODE_SECONDS,Sampling and evidence collection,14.0,,,,,,,,,,,,,,,SongTailSpeechOnset.php,81,Cover the event with overlapping evidence or report incomplete coverage
+SongTailSpeechOnset.OUTRO_FADE,Edit margins and fades,1.5,,,,,,,,,,,,,,,SongTailSpeechOnset.php,78,Apply an explicit edit preference within the verified safe interval
+SongTailSpeechOnset.OUTRO_LOOKBACK,Search extent,15.0,,,,,,,,,,,,,,,SongTailSpeechOnset.php,75,Locate speech relative to singing using voice runs and corroborated words
+SongTailSpeechOnset.SLIDE_SECONDS,Sampling and evidence collection,12.0,,,,,,,,,,,,,,,SongTailSpeechOnset.php,35,Cover the event with overlapping evidence or report incomplete coverage
+SongTailSpeechOnset.WIDE_EDGE,Word and boundary alignment,0.25,,,,,,,,,,,,,,,SongTailSpeechOnset.php,49,Locate speech relative to singing using voice runs and corroborated words
+SongTailSpeechOnset.WIDE_FROM,Sampling and evidence collection,-22.0,,,,,,,,,,,,,,,SongTailSpeechOnset.php,38,Cover the event with overlapping evidence or report incomplete coverage
+SongTailSpeechOnset.WIDE_MARGIN,Edit margins and fades,0.5,,,,,,,,,,,,,,,SongTailSpeechOnset.php,66,Locate speech relative to singing using voice runs and corroborated words
+SongTailSpeechOnset.WIDE_RUN_GAP,Duration used to infer content or allow a move,1.0,,,,,,,,,,,,,,,SongTailSpeechOnset.php,51,Locate speech relative to singing using voice runs and corroborated words
+SongTailSpeechOnset.WIDE_TO,Sampling and evidence collection,6.0,,,,,,,,,,,,,,,SongTailSpeechOnset.php,40,Cover the event with overlapping evidence or report incomplete coverage
+SongTailSpeechOnset.WORD_SECONDS,Duration used to infer content or allow a move,1.0,2,1104,20,0,0,17,14,4,5.1,0,7,0,1,4,SongTailSpeechOnset.php,43,Locate speech relative to singing using voice runs and corroborated words
