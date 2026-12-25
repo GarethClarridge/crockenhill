@@ -142,6 +142,46 @@ class RederiveStructureReviewFlagsCommandTest extends TestCase
     }
 
     /**
+     * Saving a section in the admin can change its type and leave its times alone. Rules that
+     * depend on the type must then be asked of the row, not of what the run first called it.
+     */
+    #[Test]
+    public function it_judges_a_retyped_section_by_its_own_type(): void
+    {
+        $run = MediaProcessingLog::factory()->livestream()->create([
+            'church_service_id' => ChurchService::factory()->create()->id,
+            'duration' => 3600.0,
+            'processing_metadata' => ['service_structure' => ['sections' => [[
+                'type' => ServiceSectionType::ShortTalk->value,
+                'start_time' => 120.0,
+                'end_time' => 165.0,
+                'confidence' => 0.98,
+            ]]]],
+        ]);
+
+        $section = ServiceSection::factory()->create([
+            'media_processing_log_id' => $run->id,
+            'church_service_item_id' => null,
+            'section_type' => ServiceSectionType::Prayer,
+            'section_order' => 1,
+            'start_time' => 120.0,
+            'end_time' => 165.0,
+            'duration' => 45.0,
+            'confidence' => 0.98,
+            'needs_manual_review' => false,
+            'metadata' => ['classification_mode' => 'llm_structure', 'review_flags' => []],
+        ]);
+
+        $this->artisan('services:rederive-structure-review-flags', ['--execute' => true])
+            ->assertSuccessful();
+
+        $section->refresh();
+
+        $this->assertSame([], $section->metadata?->reviewFlags);
+        $this->assertFalse($section->needs_manual_review);
+    }
+
+    /**
      * Superseded runs are invisible to the operator, so re-deriving them would report work
      * nobody can see — the same filter the review dashboard already applies.
      */
