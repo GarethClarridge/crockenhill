@@ -49,7 +49,7 @@ def verdict(pair, answer, plan, edge):
             return "rejected"
         if answer["choice"] != "both":
             return "accepted" if pair[answer["choice"]] == version else "rejected"
-        if answer["preferred"] == "both":
+        if answer.get("preferred", answer.get("right")) == "both":
             return "accepted"
         preferred = "before" if answer["preferred"].startswith("today") else "after"
         return "preferred" if version == preferred else "acceptable alternative"
@@ -106,7 +106,8 @@ if __name__ == "__main__":
     args = parser.parse_args()
     storage = Path(__file__).resolve().parents[2] / "storage"
     pairs, answers = {}, {}
-    for source, prefix, count in [("edge-review-20261226", "pair", 33), ("edge-review-20261226b", "round2", 27)]:
+    for source, prefix, count in [("edge-review-20261226", "pair", 33), ("edge-review-20261226b", "round2", 27),
+                                  ("edge-review-20261226c", "round3", 15)]:
         folder = storage / "scratch" / source
         page = {item["id"]: item for item in json.loads((folder / "key.json").read_text())}
         replies = {item["id"]: item for item in json.loads((folder / "answers.json").read_text())["answers"]}

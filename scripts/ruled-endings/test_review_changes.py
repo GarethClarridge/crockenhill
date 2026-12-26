@@ -42,6 +42,8 @@ class ReviewChangesTest(unittest.TestCase):
         a = dict(segments=[dict(start_time=1, end_time=4)])
         b = dict(segments=[dict(start_time=1, end_time=6)])
         pair = {"before": a, "after": b}
+        for cut in (a, b):
+            self.assertEqual("accepted", verdict(pair, {"choice": "both", "right": "both"}, cut, "end"))
         answer = {"choice": "both", "preferred": "today (shorter)"}
         self.assertEqual("preferred", verdict(pair, answer, a, "end"))
         self.assertEqual("acceptable alternative", verdict(pair, answer, b, "end"))

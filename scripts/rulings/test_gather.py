@@ -54,6 +54,23 @@ class GatherReproducibilityTest(unittest.TestCase):
                 self.assertEqual('either', item['expect'])
                 self.assertEqual(2, len(item['points']))
 
+    def test_third_listening_accepts_only_the_heard_points_and_the_new_fade(self):
+        bank = json.loads(FIXTURE.read_text())['rulings']
+        page = [r for r in bank if r['source'] == 'edge-review-20261226c']
+        self.assertEqual(15, len(page))
+        self.assertTrue(all(not r['superseded'] and 'preferred_time' not in r for r in page))
+        self.assertFalse({952, 2702, 3032, 3173, 3379}.intersection(r['section_id'] for r in page))
+        both = [r for r in page if r['answer'] == 'both']
+        self.assertEqual(14, len(both))
+        self.assertEqual(6, sum(r['edge'] == 'start' for r in both))
+        self.assertTrue(all(r['expect'] == 'either' and len(set(r['points'])) == 2 for r in both))
+        current, = [r for r in page if r['section_id'] == 2261]
+        self.assertEqual(('keep', 1316.5), (current['expect'], current['heard']))
+        self.assertEqual({'audio_fade_out': 0.2, 'voice_removal_from': None}, current['required_mix'])
+        prior, = [r for r in bank if r['section_id'] == 2261 and r['source'] == 'edge-review-20261226b']
+        self.assertTrue(prior['superseded'])
+        self.assertEqual([1317.3, 1320.17], prior['rejected_points'])
+
     def test_december_25_decisions_include_approved_song_endings_and_the_later_breath_fix(self):
         bank = json.loads(FIXTURE.read_text())['rulings']
         day = [r for r in bank if r['ruled_on'] == '2026-12-25']

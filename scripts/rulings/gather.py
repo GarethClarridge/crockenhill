@@ -1682,13 +1682,14 @@ def gather_blind_pairs(source, prefix, count):
             raise ValueError(f'{question_id}: inconsistent cut times')
         extra = {'answer_source': 'operator', 'experiment': key['experiment']}
         choice = answer['choice']
+        preferred = answer.get('preferred', answer.get('right'))
         heard, expect, points = cuts['after'], 'keep', None
         if choice == 'both':
             points = list(cuts.values())
             # E40 is an expressed preference between two acceptable endings. Duration alone
             # cannot establish that the difference consisted only of room noise.
-            if answer['preferred'] != 'both':
-                version = {'new (shorter)': 'after', 'today (shorter)': 'before'}[answer['preferred']]
+            if preferred != 'both':
+                version = {'new (shorter)': 'after', 'today (shorter)': 'before'}[preferred]
                 if edge != 'end' or abs(key['delta']) < 1 or cuts[version] != min(points):
                     raise ValueError(f'{question_id}: inconsistent E40 preference')
                 extra.update(preferred_time=cuts[version], decision='E40')
@@ -1697,11 +1698,11 @@ def gather_blind_pairs(source, prefix, count):
             # establish that the speech is gone or the last note survived.
             heard, expect = min(cuts.values()), 'inward'
             extra.update(rejected_points=sorted(cuts.values()), requires_review=True)
-        elif choice in ('a', 'b') and key[choice] == 'after' and answer['preferred'] == 'new':
-            if cuts['before'] == cuts['after']:
+        elif choice in ('a', 'b') and key[choice] == 'after' and preferred == 'new':
+            if edge == 'end' and (cuts['before'] == cuts['after'] or 'right' in answer):
                 mix = key['after']
                 extra['required_mix'] = {'audio_fade_out': mix['audio_fade_out'],
-                                         'voice_removal_from': mix['audio_voice_removal']['from']}
+                                         'voice_removal_from': (mix['audio_voice_removal'] or {}).get('from')}
         else:
             raise ValueError(f'{question_id}: unexpected answer')
         add(source, {**answer, 'question_id': question_id, 'saved_at': page['answered_on']},
@@ -1712,6 +1713,7 @@ def gather_blind_pairs(source, prefix, count):
 
 gather_blind_pairs('edge-review-20261226', 'pair', 33)
 gather_blind_pairs('edge-review-20261226b', 'round2', 27)
+gather_blind_pairs('edge-review-20261226c', 'round3', 15)
 
 for record in records:
     if record['output'] == 'section' and record['section_id'] is None:
@@ -1731,8 +1733,8 @@ def edge_of(record):
 
 
 def chronology(record):
-    # Both blind pages have only a date. The second listening supersedes the first.
-    return record["ruled_at"], record["source"] == "edge-review-20261226b"
+    # The blind pages have only a date. Later rounds supersede earlier ones.
+    return record['ruled_at'], {'edge-review-20261226b': 2, 'edge-review-20261226c': 3}.get(record['source'], 1)
 
 
 latest = {}
