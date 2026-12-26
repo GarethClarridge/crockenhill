@@ -2,6 +2,8 @@
 
 25 December 2026 · Proposed delivery for [#1545](https://github.com/GarethClarridge/crockenhill/issues/1545) · Shared weekly and historic planner
 
+[Audio model pilot](../archived-plans/OUTPUT-EDGE-AUDIO-PILOT-2026-12-25.md) · One known service supported keeping the shared planner.
+
 **Goal.** A listener hears the whole intended item, including its quiet opening and final consonant
 or chord. A change in speaking pace, musical tempo or transcription drift should not make a clip
 lose content or acquire the next item's words. Replace **every arbitrary duration** with evidence

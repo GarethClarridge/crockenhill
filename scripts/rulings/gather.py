@@ -13,6 +13,8 @@ Expectations:
   outward  the cut heard clipped the item: a later cut should open earlier or end later;
   inward   the cut heard took in too much of the neighbouring item: open later or end earlier;
   at       the note names the right time (`ruled_time`).
+  either   the listed points were heard right. A preferred_time does not invalidate the other point.
+Mix requirements and outstanding reviews are separate from the timing check.
 A sermon start ruling means the video's opening; one with `part` ({section_id}) means the start of the later part of
 the video that opens on that section (plan §4.1a).
 Answers with no edge truth (can't tell, noise and loudness questions, joins) are left out and counted.
@@ -1287,7 +1289,7 @@ add('f11-song-exemption-20261204', answers['f-1277-end'], run=1277, edge='end', 
 # the old start, B the new. The six readings A won open their recordings mid-sentence; the repair no longer recovers that
 # fragment. Second-part sermon starts are bound to their part.
 OPENING_PARTS = {983: 163607, 1023: 1365, 1146: 2188, 1294: 3687, 1321: 4076}
-starts = json.load(open(f'{SCRATCH}/opening-rule-20261204/starts.json'))
+starts = load('opening-rule-20261204/starts.json')
 answers = saved('opening-rule-20261204/answers/rulings')
 if set(answers) != set(starts) - {'o-1206-section-2544'}:  # 1206 already matched its 3.22 s ruling and was not asked
     sys.exit('opening-repair-starts-20261204: answers do not match the listening page')
@@ -1626,6 +1628,90 @@ records.extend([
      'source': 'operator-20261225', 'ruled_on': '2026-12-25', 'ruled_at': '2026-12-25T21:50:00Z',
      'note': 'Closes on a bare song announcement, which a talk now ends before (E39).'}
     for run, section_id, heard in ((939, 636, 1290.41), (1020, 1342, 1245.04))])
+
+
+def index_page(rows, field='id'):
+    by_id = {row[field]: row for row in rows}
+    if len(by_id) != len(rows):
+        raise ValueError(f'Duplicate {field} in listening page')
+    return by_id
+
+
+# The decision register records these answers by day only. Keep that precision rather than
+# inventing a time. E36 approved the place of all 13 stops, including 504522 after remixing.
+notes = index_page(load('five-service-trial-20261225/questions-ends.json'), 'section')
+if set(notes) != {504522, 504523, 504642, 336104, 3639, 2002, 3779, 460281, 1999, 3656, 2573, 3024, 1818}:
+    raise ValueError('E36 listening page changed')
+for section, question in notes.items():
+    add('last-notes-20261225', {'question_id': question['id'], 'choice': 'right', 'saved_at': '2026-12-25'},
+        run=question['run'], edge='end', heard=question['clips'][-1]['offset'], output='section',
+        section_id=section, section_type='song')
+    records[-1].update(answer_source='operator', decision='E36')
+
+# E38's sixth recheck (216555) failed. Its subsequent approval is in Talk Endings Check above.
+for run, section in [(1007, 467525), (1177, 503429), (1227, 2794), (1236, 2930), (18434, 336237)]:
+    recheck = load(f'song-sample-20261225/new-{section}.json')
+    if (recheck['run'], recheck['section']) != (run, section):
+        raise ValueError(f'E38 recheck does not match {run}/{section}')
+    plan = recheck['plan']
+    add('song-endings-recheck-20261225', {'question_id': f'song-{section}-end', 'choice': 'right', 'saved_at': '2026-12-25'},
+        run=run, edge='end', heard=plan['segments'][-1]['end_time'], output='section', section_id=section, section_type='song')
+    records[-1].update(answer_source='operator', decision='E38',
+                       required_mix={'audio_fade_out': plan['audio_fade_out'], 'voice_removal_from': plan['audio_voice_removal']['from']})
+
+
+def gather_blind_pairs():
+    """Bind each operator answer to its blind key. Never export the clip or stem paths."""
+    source = 'edge-review-20261226'
+    page = load(f'{source}/answers.json')
+    answers = index_page(page['answers'])
+    questions = index_page(load(f'{source}/questions.json'))
+    keys = index_page(load(f'{source}/key.json'))
+    if page['answered_on'] != '2026-12-26' or len(answers) != 33 or answers.keys() != questions.keys() or answers.keys() != keys.keys():
+        raise ValueError(f'{source}: answers do not match the listening page')
+    for question_id, answer in answers.items():
+        question, key = questions[question_id], keys[question_id]
+        section, run = question['section'], question['run']
+        edge = question_id.split('-')[-1]
+        if (question_id != f'pair-{section}-{edge}' or edge not in ('start', 'end')
+                or run != answer['run'] or run != key['run'] or key['experiment'] != answer['experiment']
+                or {key['a'], key['b']} != {'before', 'after'}):
+            raise ValueError(f'{question_id}: inconsistent blind key')
+        cuts = {version: round(key[version]['segments'][0 if edge == 'start' else -1][f'{edge}_time'], 3)
+                for version in ('before', 'after')}
+        if round(cuts['after'] - cuts['before'], 3) != key['delta'] or key['delta'] != answer['delta']:
+            raise ValueError(f'{question_id}: inconsistent cut times')
+        extra = {'answer_source': 'operator', 'experiment': key['experiment']}
+        choice = answer['choice']
+        heard, expect, points = cuts['after'], 'keep', None
+        if choice == 'both':
+            points = list(cuts.values())
+            # E40 is an expressed preference between two acceptable endings. Duration alone
+            # cannot establish that the difference consisted only of room noise.
+            if answer['preferred'] != 'both':
+                version = {'new (shorter)': 'after', 'today (shorter)': 'before'}[answer['preferred']]
+                if edge != 'end' or abs(key['delta']) < 1 or cuts[version] != min(points):
+                    raise ValueError(f'{question_id}: inconsistent E40 preference')
+                extra.update(preferred_time=cuts[version], decision='E40')
+        elif choice == 'neither' and question_id == 'pair-3222-end':
+            # Both endings still include the next speaker. A timing change alone cannot
+            # establish that the speech is gone or the last note survived.
+            heard, expect = min(cuts.values()), 'inward'
+            extra.update(rejected_points=sorted(cuts.values()), requires_review=True)
+        elif choice in ('a', 'b') and key[choice] == 'after' and answer['preferred'] == 'new':
+            if cuts['before'] == cuts['after']:
+                mix = key['after']
+                extra['required_mix'] = {'audio_fade_out': mix['audio_fade_out'],
+                                         'voice_removal_from': mix['audio_voice_removal']['from']}
+        else:
+            raise ValueError(f'{question_id}: unexpected answer')
+        add(source, {**answer, 'question_id': question_id, 'saved_at': page['answered_on']},
+            run=run, edge=edge, output='section', section_id=section, section_type='song',
+            heard=heard, expect=expect, heard_range=points)
+        records[-1].update(extra)
+
+
+gather_blind_pairs()
 
 for record in records:
     if record['output'] == 'section' and record['section_id'] is None:

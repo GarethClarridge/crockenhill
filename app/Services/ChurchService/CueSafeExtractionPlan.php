@@ -77,6 +77,9 @@ class CueSafeExtractionPlan
             songLyrics: $section->section_type === ServiceSectionType::Song ? $evidence->lyricsOf($section) : null,
             talkEnd: array_last($sections)?->section_type === ServiceSectionType::ShortTalk,
         );
+        if ($section->section_type === ServiceSectionType::Song) {
+            return app(SongMusicEdit::class)->apply($evidence, $section, $plan);
+        }
         if (! in_array($section->section_type, [ServiceSectionType::Sermon, ServiceSectionType::ShortTalk], true)) {
             return $plan;
         }

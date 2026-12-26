@@ -23,6 +23,11 @@ use App\Presenters\PageImagePresenter;
 use App\Presenters\RelatedPagePresenter;
 use App\Seo\SermonArchiveSeoPresenter;
 use App\Seo\SermonItemListPresenter;
+use App\Services\ChurchService\OutputEdges\SongEnds\SpokenOutroRemoval;
+use App\Services\ChurchService\OutputEdges\SongEnds\SpokenOutroSearch;
+use App\Services\ChurchService\OutputEdges\SongEnds\VoiceLeftAtEnd;
+use App\Services\ChurchService\SongEndOutro;
+use App\Services\ChurchService\SongTailLastLyric;
 use App\Services\HistoricMedia\HistoricProcessingThroughput;
 use App\Services\HistoricMedia\HistoricStagingContextRegistry;
 use App\Services\HistoricMedia\HistoricStagingQueuePause;
@@ -80,6 +85,13 @@ class AppServiceProvider extends ServiceProvider
         $this->app->singleton(PublicMeetingReadModelCache::class);
         $this->app->singleton(SermonArchiveSeoPresenter::class);
         $this->app->singleton(BibleCanon::class);
+
+        $this->app->bind(SongEndOutro::class, static fn (): SongEndOutro => config('media-processing.evidence_song_edges', false)
+            ? new SpokenOutroSearch
+            : new SongEndOutro);
+        $this->app->bind(VoiceLeftAtEnd::class, static fn (): VoiceLeftAtEnd => config('media-processing.evidence_song_edges', false)
+            ? app(SpokenOutroRemoval::class)
+            : new VoiceLeftAtEnd(app(SongEndOutro::class), app(SongTailLastLyric::class)));
 
         /**
          * HIR7: every write to a public release destination goes through this

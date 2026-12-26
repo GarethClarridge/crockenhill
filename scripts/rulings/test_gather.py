@@ -14,6 +14,39 @@ SOURCE = ROOT / 'storage/scratch/end-listen-20261114/versions.json'
 
 
 class GatherReproducibilityTest(unittest.TestCase):
+    def test_blind_pairs_keep_acceptable_points_distinct_from_e40_preferences(self):
+        bank = json.loads(FIXTURE.read_text())['rulings']
+        review = [r for r in bank if r['source'] == 'edge-review-20261226']
+        self.assertEqual(33, len(review))
+        self.assertEqual(28, len({r['section_id'] for r in review}))
+        self.assertTrue(all(r['answer_source'] == 'operator' and not r['superseded'] for r in review))
+        either = [r for r in review if r['expect'] == 'either']
+        self.assertEqual(26, len(either))
+        self.assertTrue(all(len(set(r['points'])) == 2 and r['answer'] == 'both' for r in either))
+        preferred = {r['section_id']: r for r in review if 'preferred_time' in r}
+        self.assertEqual(13, len(preferred))
+        self.assertEqual(3143.53, preferred[3339]['preferred_time'])
+        self.assertTrue(all(r['edge'] == 'end' and r['preferred_time'] == min(r['points']) for r in preferred.values()))
+        self.assertEqual({1134, 3032, 4330, 2500, 503429, 3789}, {r['section_id'] for r in review if r['expect'] == 'keep'})
+        mix = next(r for r in review if r['section_id'] == 3789)
+        self.assertEqual({'audio_fade_out': 1, 'voice_removal_from': 4001.095}, mix['required_mix'])
+        rejected = next(r for r in review if r['section_id'] == 3222)
+        self.assertEqual([1373.6, 1374.2], rejected['rejected_points'])
+        self.assertTrue(rejected['requires_review'])
+        self.assertEqual(('inward', 1373.6), (rejected['expect'], rejected['heard']))
+        self.assertNotIn('storage/', json.dumps(review))
+        self.assertNotIn('https://', json.dumps(review))
+
+    def test_december_25_decisions_include_approved_song_endings_and_the_later_breath_fix(self):
+        bank = json.loads(FIXTURE.read_text())['rulings']
+        day = [r for r in bank if r['ruled_on'] == '2026-12-25']
+        self.assertEqual(39, len(day))
+        self.assertEqual(13, sum(r['source'] == 'last-notes-20261225' for r in day))
+        rechecks = [r for r in day if r['source'] == 'song-endings-recheck-20261225']
+        self.assertEqual(5, len(rechecks))
+        self.assertEqual({503429, 336237}, {r['section_id'] for r in rechecks if r['superseded']})
+        self.assertEqual(['talk-endings-20261225'], [r['source'] for r in day if r['section_id'] == 216555])
+
     @unittest.skipUnless(SOURCE.is_file(), 'Requires the operator’s saved listening pages')
     def test_plain_gather_reproduces_the_banked_fixture_without_writing_it(self):
         expected = FIXTURE.read_text()
