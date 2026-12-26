@@ -1660,20 +1660,19 @@ for run, section in [(1007, 467525), (1177, 503429), (1227, 2794), (1236, 2930),
                        required_mix={'audio_fade_out': plan['audio_fade_out'], 'voice_removal_from': plan['audio_voice_removal']['from']})
 
 
-def gather_blind_pairs():
+def gather_blind_pairs(source, prefix, count):
     """Bind each operator answer to its blind key. Never export the clip or stem paths."""
-    source = 'edge-review-20261226'
     page = load(f'{source}/answers.json')
     answers = index_page(page['answers'])
     questions = index_page(load(f'{source}/questions.json'))
     keys = index_page(load(f'{source}/key.json'))
-    if page['answered_on'] != '2026-12-26' or len(answers) != 33 or answers.keys() != questions.keys() or answers.keys() != keys.keys():
+    if page['answered_on'] != '2026-12-26' or len(answers) != count or answers.keys() != questions.keys() or answers.keys() != keys.keys():
         raise ValueError(f'{source}: answers do not match the listening page')
     for question_id, answer in answers.items():
         question, key = questions[question_id], keys[question_id]
         section, run = question['section'], question['run']
         edge = question_id.split('-')[-1]
-        if (question_id != f'pair-{section}-{edge}' or edge not in ('start', 'end')
+        if (question_id != f'{prefix}-{section}-{edge}' or edge not in ('start', 'end')
                 or run != answer['run'] or run != key['run'] or key['experiment'] != answer['experiment']
                 or {key['a'], key['b']} != {'before', 'after'}):
             raise ValueError(f'{question_id}: inconsistent blind key')
@@ -1693,7 +1692,7 @@ def gather_blind_pairs():
                 if edge != 'end' or abs(key['delta']) < 1 or cuts[version] != min(points):
                     raise ValueError(f'{question_id}: inconsistent E40 preference')
                 extra.update(preferred_time=cuts[version], decision='E40')
-        elif choice == 'neither' and question_id == 'pair-3222-end':
+        elif choice == 'neither' and edge == 'end':
             # Both endings still include the next speaker. A timing change alone cannot
             # establish that the speech is gone or the last note survived.
             heard, expect = min(cuts.values()), 'inward'
@@ -1711,7 +1710,8 @@ def gather_blind_pairs():
         records[-1].update(extra)
 
 
-gather_blind_pairs()
+gather_blind_pairs('edge-review-20261226', 'pair', 33)
+gather_blind_pairs('edge-review-20261226b', 'round2', 27)
 
 for record in records:
     if record['output'] == 'section' and record['section_id'] is None:
@@ -1730,11 +1730,16 @@ def edge_of(record):
             (record.get('part') or {}).get('section_id'))
 
 
+def chronology(record):
+    # Both blind pages have only a date. The second listening supersedes the first.
+    return record["ruled_at"], record["source"] == "edge-review-20261226b"
+
+
 latest = {}
-for record in sorted(records, key=lambda record: record['ruled_at']):
-    latest[edge_of(record)] = record['ruled_at']
+for record in sorted(records, key=chronology):
+    latest[edge_of(record)] = chronology(record)
 for record in records:
-    record['superseded'] = record['ruled_at'] < latest[edge_of(record)]
+    record['superseded'] = chronology(record) < latest[edge_of(record)]
 
 records.sort(key=lambda record: (record['run'], record['heard'], record['id']))
 summary = {

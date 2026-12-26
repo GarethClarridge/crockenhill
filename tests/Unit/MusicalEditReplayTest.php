@@ -19,7 +19,7 @@ final class MusicalEditReplayTest extends TestCase
             $row['types'][$key] = 'song';
             $row['baseline'][$key] = ['segments' => [['start_time' => $start, 'end_time' => $end]]];
             $row['ownership'][$key] = ['status' => 'attributed'];
-            $row['attributed'][$key] = ['status' => 'observed', 'attack' => $attack, 'decay' => $decay, 'safe_from' => $attack - 0.2, 'safe_until' => $decay + 0.3];
+            $row['attributed'][$key] = ['status' => 'observed', 'start_status' => 'observed', 'end_status' => 'observed', 'attack' => $attack, 'decay' => $decay, 'safe_from' => $attack - 0.2, 'safe_until' => $decay + 0.3];
         }
         $result = MusicalEditReplay::project($row);
         self::assertSame([], $result['comparison']['music']['listen']);
@@ -33,7 +33,7 @@ final class MusicalEditReplayTest extends TestCase
             'types' => ['section:5' => 'song'],
             'baseline' => ['section:5' => ['segments' => [['start_time' => 2.0, 'end_time' => 8.0]], 'audio_fade_out' => 1.5]],
             'ownership' => ['section:5' => ['status' => 'attributed']],
-            'attributed' => ['section:5' => ['status' => 'observed', 'attack' => 1.0, 'decay' => 8.2, 'safe_from' => 0.9, 'safe_until' => 8.3]],
+            'attributed' => ['section:5' => ['status' => 'observed', 'start_status' => 'observed', 'end_status' => 'observed', 'attack' => 1.0, 'decay' => 8.2, 'safe_from' => 0.9, 'safe_until' => 8.3]],
         ];
         $result = MusicalEditReplay::project($row);
         self::assertSame(['section:5'], $result['comparison']['music']['listen']);

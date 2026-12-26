@@ -58,14 +58,14 @@ final class SongMusicEditTest extends TestCase
     }
 
     #[Test]
-    public function a_decay_without_complete_attribution_cannot_displace_an_approved_ending(): void
+    public function an_uncertain_start_does_not_prevent_an_independently_observed_end(): void
     {
         $rule = new SongMusicEdit(true);
         $plan = $this->plan(102.0);
         $trace = [...self::TRACE, 'status' => 'possible_speech', 'start_status' => 'possible_speech', 'attack' => null, 'safe_from' => null];
         $edit = $rule->place($plan, $trace);
-        self::assertSame($plan, $edit, '3528 and 3659');
-        self::assertSame($plan, $rule->place($plan, [...$trace, 'status' => 'conflicting_music', 'start_status' => 'conflicting_music']));
+        self::assertSame([['start_time' => 10.0, 'end_time' => 100.1]], $edit['segments']);
+        self::assertSame($edit['segments'], $rule->place($plan, [...$trace, 'status' => 'conflicting_music', 'start_status' => 'conflicting_music'])['segments']);
         $shortGap = $this->plan(100.7);
         self::assertSame($shortGap, $rule->place($shortGap, $trace));
         foreach (['dropout', 'ambiguous_songs', 'incomplete_coverage'] as $reason) {

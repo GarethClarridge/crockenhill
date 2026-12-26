@@ -105,11 +105,16 @@ if __name__ == "__main__":
     parser.add_argument("reports", nargs="+", type=Path)
     args = parser.parse_args()
     storage = Path(__file__).resolve().parents[2] / "storage"
-    folder = storage / "scratch/edge-review-20261226"
-    pairs = {item["id"]: item for item in json.loads((folder / "key.json").read_text())}
-    answers = {item["id"]: item for item in json.loads((folder / "answers.json").read_text())["answers"]}
-    if len(pairs) != 33 or pairs.keys() != answers.keys():
-        parser.error("Incomplete listening key")
+    pairs, answers = {}, {}
+    for source, prefix, count in [("edge-review-20261226", "pair", 33), ("edge-review-20261226b", "round2", 27)]:
+        folder = storage / "scratch" / source
+        page = {item["id"]: item for item in json.loads((folder / "key.json").read_text())}
+        replies = {item["id"]: item for item in json.loads((folder / "answers.json").read_text())["answers"]}
+        if len(page) != count or page.keys() != replies.keys():
+            parser.error(f"Incomplete listening key for {source}")
+        for question, pair in page.items():
+            key = "pair-" + question.removeprefix(prefix + "-")
+            pairs[key], answers[key] = pair, replies[question]
     rows, _ = index_runs(read_reports(args.reports), "shared")
     writer = csv.writer(sys.stdout)
     writer.writerow(["Run", "Section", "Edge", "Before", "After", "Content", "Moved peak dBFS", "Affected from",

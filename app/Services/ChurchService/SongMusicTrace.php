@@ -26,7 +26,7 @@ class SongMusicTrace
      *
      * @return Trace
      */
-    public static function trace(?SustainedNotesTrack $notes, ?AudioTimeline $timeline, ?SoundLevels $levels, float $from, float $until): array
+    public static function trace(?SustainedNotesTrack $notes, ?AudioTimeline $timeline, ?SoundLevels $levels, float $from, float $until, bool $mixedSpeech = false): array
     {
         if ($notes === null || $timeline === null || $levels === null || $from < 0 || $until <= $from
             || $until > min($notes->audioSeconds, $timeline->audioSeconds, $timeline->end())) {
@@ -100,6 +100,18 @@ class SongMusicTrace
         if ($weak !== [] && $weak[array_key_last($weak)] > $last) {
             $right = ['status' => 'conflicting_music'];
         }
+        // Pitch can persist through the dip before the next speaker. Require
+        // quiet near the decoded onset and a fresh rise in the spoken line.
+        if ($mixedSpeech && $right['status'] === 'unconfirmed_gap') {
+            $gap = $levels->firstQuiet(max($last * $step, $until - SoundLevels::SONG_END_QUIET_SECONDS),
+                $until + SoundLevels::SONG_END_SILENCE_TAIL, SoundLevels::SONG_END_QUIET_SECONDS);
+            if ($gap !== null && ! array_any($levels->between($gap['start'], $gap['end']),
+                static fn (array $sample): bool => $levels->isDeadFeed($sample['rms']))
+                && array_any($levels->between($gap['end'], $gap['end'] + SoundLevels::SONG_END_SILENCE_SECONDS),
+                    static fn (array $sample): bool => $sample['rms'] >= $levels->threshold + SoundLevels::ONSET_HEARD_ABOVE)) {
+                $right = ['status' => 'observed', 'inner' => (int) ceil(round($gap['start'] / $step, 9)), 'outer' => (int) floor(round($gap['end'] / $step, 9)) - 1];
+            }
+        }
         $status = $multiple ? 'ambiguous_songs' : 'observed';
         foreach ($issues as $frame => $issue) {
             if ($frame < $first || $frame > $last) {
@@ -145,16 +157,16 @@ class SongMusicTrace
      * @param  Trace  $trace
      * @return array{start: float, end: float, fade: float}|null
      */
-    public static function edit(array $trace, float $lead, float $tail, float $fade): ?array
+    public static function edit(array $trace, float $lead, float $tail, float $fade, ?float $fixedStart = null): ?array
     {
-        if ($trace['status'] !== 'observed' || $trace['attack'] === null || $trace['decay'] === null
-            || $trace['safe_from'] === null || $trace['safe_until'] === null || min($lead, $tail, $fade) < 0) {
+        if (($fixedStart === null && ($trace['status'] !== 'observed' || $trace['attack'] === null || $trace['safe_from'] === null))
+            || $trace['end_status'] !== 'observed' || $trace['decay'] === null || $trace['safe_until'] === null || min($lead, $tail, $fade) < 0) {
             return null;
         }
         $end = min($trace['safe_until'], $trace['decay'] + $tail);
 
         return [
-            'start' => max($trace['safe_from'], $trace['attack'] - $lead),
+            'start' => $fixedStart ?? max($trace['safe_from'], $trace['attack'] - $lead),
             'end' => $end,
             'fade' => min($fade, $end - $trace['decay']),
         ];

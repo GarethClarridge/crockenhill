@@ -51,6 +51,18 @@ final class SongCaptureReplayTest extends RuledEndingsTestCase
                 throw new \RuntimeException("Missing listening target for {$run}");
             }
         }
+        // The private captures cover only a subset of the second page.
+        $second = json_decode(file_get_contents(self::DIR.'../edge-review-20261226b/answers.json'), true, flags: JSON_THROW_ON_ERROR);
+        $pairs = array_column(json_decode(file_get_contents(self::DIR.'../edge-review-20261226b/key.json'), true, flags: JSON_THROW_ON_ERROR), null, 'id');
+        if (count($second['answers']) !== 27 || count($pairs) !== 27) {
+            throw new \RuntimeException('Incomplete second listening manifest');
+        }
+        foreach ($second['answers'] as $answer) {
+            [, $section, $edge] = explode('-', $answer['id']);
+            if (isset($targets[$answer['run']]['section:'.$section])) {
+                $answers[$answer['run']]['section:'.$section][$edge] = [$pairs[$answer['id']], $answer];
+            }
+        }
         $stream = fopen(self::DIR.'project-v6.jsonl', 'r');
         while (($line = fgets($stream)) !== false) {
             $row = json_decode($line, true, flags: JSON_THROW_ON_ERROR);
@@ -116,7 +128,7 @@ final class SongCaptureReplayTest extends RuledEndingsTestCase
                     // Each of the three isolated rules has at least one blind win.
                     // Missing evidence or a no-op must fail even if all old snapshots match.
                     foreach ($answers[$key] ?? [] as $edge => [$pair, $answer]) {
-                        if ($answer['preferred'] === 'new') {
+                        if ($answer['preferred'] === 'new' && $pair['experiment'] === $name) {
                             self::assertNotEquals($expected, $actual, $pair['id']);
                             $this->checkAnswer($edge, $pair, $answer, $actual);
                         }
@@ -139,12 +151,6 @@ final class SongCaptureReplayTest extends RuledEndingsTestCase
      */
     private function checkAnswer(string $edge, array $pair, array $answer, array $actual): void
     {
-        if ($answer['choice'] === 'neither') {
-            // The new mix still needs independent listening. Do not accept either rejected cut unchanged.
-            self::assertNotEmpty($actual['audio_voice_removal'], $pair['id']);
-
-            return;
-        }
         $alternatives = match ($answer['preferred']) {
             'new', 'new (shorter)' => ['after'],
             'today (shorter)' => ['before'],

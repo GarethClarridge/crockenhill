@@ -60,8 +60,16 @@ final class SongOwnershipCandidateTest extends TestCase
         self::assertNull($result['until']);
     }
 
+    #[Test]
+    public function a_spoken_line_in_a_mixed_window_stops_ownership_but_a_sung_amen_does_not(): void
+    {
+        self::assertSame(12.0, $this->infer(10, line: 'Amen. Please sit down.')['until']);
+        self::assertSame(16.0, $this->infer(10, line: 'Amen')['until']);
+        self::assertSame(16.0, $this->infer(10, line: self::FIRST)['until']);
+    }
+
     /** @return array<string, mixed> */
-    private function infer(int $id, ?string $first = self::FIRST, bool $divider = true, bool $reversed = false, ?int $omitCue = null, bool $repeat = false): array
+    private function infer(int $id, ?string $first = self::FIRST, bool $divider = true, bool $reversed = false, ?int $omitCue = null, bool $repeat = false, ?string $line = null): array
     {
         $cues = [
             ['start' => 1.0, 'end' => 4.0, 'text' => 'Please stand and sing'],
@@ -70,6 +78,9 @@ final class SongOwnershipCandidateTest extends TestCase
             ['start' => 22.0, 'end' => 27.0, 'text' => $repeat ? self::FIRST : self::SECOND],
             ['start' => 31.0, 'end' => 33.0, 'text' => 'Please take a seat'],
         ];
+        if ($line !== null) {
+            array_splice($cues, 2, 0, [['start' => 12.0, 'end' => 16.0, 'text' => $line]]);
+        }
         if ($omitCue !== null) {
             array_splice($cues, $omitCue, 1);
         }
@@ -81,6 +92,10 @@ final class SongOwnershipCandidateTest extends TestCase
             for ($i = 0; $i < 50; $i++) {
                 $notes[] = $speaking ? 0.0 : ($i % 2 === 0 ? 15.0 : 40.0);
             }
+        }
+        if ($line !== null) {
+            $windows[2]['speech'] = 0.48;
+            $windows[2]['music'] = 0.47;
         }
         $timeline = AudioTimeline::fromArray(['model' => 'test', 'model_revision' => '1', 'window_seconds' => 5.0, 'audio_seconds' => 35.0, 'windows' => $windows]);
         $lyrics = [10 => $first, 11 => self::SECOND];

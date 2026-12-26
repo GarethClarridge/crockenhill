@@ -199,7 +199,7 @@ foreach (array_unique($ids) as $id) {
                     $ownership = SongOwnershipCandidate::window($evidence, $section);
                     $report['ownership'][$key] = $ownership;
                     if ($ownership['status'] === 'attributed') {
-                        $report['attributed'][$key] = MusicalBoundaryCandidate::trace($evidence->sustainedNotes(), $evidence->timeline(), $evidence->levels(), $ownership['from'], $ownership['until']);
+                        $report['attributed'][$key] = MusicalBoundaryCandidate::trace($evidence->sustainedNotes(), $evidence->timeline(), $evidence->levels(), $ownership['from'], $ownership['until'], isset($ownership['speech_onset']));
                     }
                     // Probe coverage only. Section bounds are not proof of musical ownership.
                     $report['music'][$key] = MusicalBoundaryCandidate::trace($evidence->sustainedNotes(), $evidence->timeline(), $evidence->levels(), (float) $section->start_time, (float) $section->end_time);

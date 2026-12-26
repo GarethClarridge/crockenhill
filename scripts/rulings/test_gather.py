@@ -19,7 +19,7 @@ class GatherReproducibilityTest(unittest.TestCase):
         review = [r for r in bank if r['source'] == 'edge-review-20261226']
         self.assertEqual(33, len(review))
         self.assertEqual(28, len({r['section_id'] for r in review}))
-        self.assertTrue(all(r['answer_source'] == 'operator' and not r['superseded'] for r in review))
+        self.assertTrue(all(r['answer_source'] == 'operator' and r['superseded'] == (r['section_id'] == 3222) for r in review))
         either = [r for r in review if r['expect'] == 'either']
         self.assertEqual(26, len(either))
         self.assertTrue(all(len(set(r['points'])) == 2 and r['answer'] == 'both' for r in either))
@@ -36,6 +36,23 @@ class GatherReproducibilityTest(unittest.TestCase):
         self.assertEqual(('inward', 1373.6), (rejected['expect'], rejected['heard']))
         self.assertNotIn('storage/', json.dumps(review))
         self.assertNotIn('https://', json.dumps(review))
+
+    def test_second_listening_supersedes_the_earlier_endings(self):
+        bank = json.loads(FIXTURE.read_text())['rulings']
+        page = {r['section_id']: r for r in bank if r['source'] == 'edge-review-20261226b'}
+        self.assertEqual(27, len(page))
+        self.assertEqual(20, sum(r.get('decision') == 'E40' for r in page.values()))
+        for section in (3222, 3528, 3659):
+            self.assertEqual([page[section]], [r for r in bank if r['section_id'] == section
+                                               and r['edge'] == 'end' and not r['superseded']])
+        self.assertEqual('keep', page[3222]['expect'])
+        self.assertEqual({'audio_fade_out': 1.6, 'voice_removal_from': 1372}, page[3222]['required_mix'])
+        self.assertTrue(page[2261]['requires_review'])
+        self.assertEqual([1317.3, 1320.17], page[2261]['rejected_points'])
+        for item in page.values():
+            if item['answer'] == 'both':
+                self.assertEqual('either', item['expect'])
+                self.assertEqual(2, len(item['points']))
 
     def test_december_25_decisions_include_approved_song_endings_and_the_later_breath_fix(self):
         bank = json.loads(FIXTURE.read_text())['rulings']

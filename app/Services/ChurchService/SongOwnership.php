@@ -14,8 +14,8 @@ use App\Services\Media\Audio\SustainedNotesTrack;
  * Bracket a lyric by spoken cues, without reading a proposed cut.
  * The returned window still needs SongMusicTrace to locate the notes.
  *
- * @phpstan-type Anchors array{list<array{float,float}>, list<array{float,float,int}>}
- * @phpstan-type Window array{status: string, from: ?float, until: ?float, lyrics_sha256: string, anchors: int}
+ * @phpstan-type Anchors array{list<array{float,float}>, list<array{float,float,int}>, list<array{float,float}>}
+ * @phpstan-type Window array{status: string, from: ?float, until: ?float, speech_onset?: float, lyrics_sha256: string, anchors: int}
  */
 class SongOwnership
 {
@@ -59,7 +59,7 @@ class SongOwnership
                 $owners[$pair][] = $key;
             }
         }
-        $speech = $sung = [];
+        $speech = $sung = $mixed = [];
         foreach ($cues as $cue) {
             $a = $cue['start'];
             $b = $cue['end'];
@@ -77,6 +77,11 @@ class SongOwnership
 
                 continue;
             }
+            $window = $timeline->windows[$timeline->windowAt($a) ?? -1] ?? null;
+            if ($window !== null && $window['speech'] > $window['music'] && $window['music'] >= AudioTimeline::MUSIC_CUTOFF
+                && count($pairs) >= 2 && array_intersect_key($pairs, $owners) === []) {
+                $mixed[] = [$a, $b];
+            }
             if ($music === 0.0 || $talk > 0.0 || $notes->shareHeard($a, $b) === 0.0) {
                 continue;
             }
@@ -92,7 +97,7 @@ class SongOwnership
             }
         }
 
-        return [$speech, $sung];
+        return [$speech, $sung, $mixed];
     }
 
     /**
@@ -111,7 +116,7 @@ class SongOwnership
         }
 
         $order = array_flip(array_keys($lyrics));
-        [$speech, $sung] = $anchors;
+        [$speech, $sung, $mixed] = $anchors;
         $own = array_values(array_filter($sung, static fn (array $line): bool => $line[2] === $id));
         if ($own === []) {
             return ['status' => 'no_unique_lyrics', ...$held];
@@ -141,6 +146,15 @@ class SongOwnership
             }
             if (($order[$other] < $order[$id]) !== ($b <= $from)) {
                 return ['status' => 'out_of_order', ...$held];
+            }
+        }
+
+        // A non-lyric phrase running straight into confirmed speech may begin
+        // in the preceding music window. It cannot supply a divider by itself.
+        foreach ($mixed as [$a, $b]) {
+            if ($a >= $last && $a < $until && $b === $until) {
+                $held['speech_onset'] = $until = $a;
+                break;
             }
         }
 

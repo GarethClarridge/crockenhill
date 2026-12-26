@@ -136,12 +136,26 @@ final class MusicalBoundaryCandidateTest extends TestCase
         }
     }
 
+    #[Test]
+    public function a_mixed_spoken_onset_needs_a_live_dip_and_a_fresh_rise_even_when_pitch_persists(): void
+    {
+        $notes = [...array_fill(0, 10, 0.0), ...array_merge(...array_fill(0, 30, [15.0, 40.0]))];
+        $dip = array_fill(49, 4, -48.0);
+        $trace = $this->trace($notes, 5.0, overrides: $dip, mixedSpeech: true);
+        self::assertSame('observed', $trace['end_status']);
+        self::assertEqualsWithDelta(5.2, $trace['safe_until'], 0.001);
+        self::assertSame('unconfirmed_gap', $this->trace($notes, 5.0, overrides: $dip)['end_status']);
+        foreach ([[], array_fill(49, 4, -100.0), array_fill(49, 21, -48.0)] as $levels) {
+            self::assertNotSame('observed', $this->trace($notes, 5.0, overrides: $levels, mixedSpeech: true)['end_status']);
+        }
+    }
+
     /**
      * @param  list<float>  $notes
      * @param  array<int, float|null>  $overrides
      * @return array<string, mixed>
      */
-    private function trace(array $notes, ?float $until = null, float $speech = 0.0, float $music = 0.9, array $overrides = [], ?int $speechWindow = null, ?int $weakWindow = null): array
+    private function trace(array $notes, ?float $until = null, float $speech = 0.0, float $music = 0.9, array $overrides = [], ?int $speechWindow = null, ?int $weakWindow = null, bool $mixedSpeech = false): array
     {
         $duration = count($notes) / 10;
         $samples = [];
@@ -159,6 +173,6 @@ final class MusicalBoundaryCandidateTest extends TestCase
             'audio_seconds' => $duration, 'windows' => $windows]);
 
         return MusicalBoundaryCandidate::trace(new SustainedNotesTrack(0.1, $duration, $notes),
-            $timeline, new SoundLevels($samples, -45.0), 0.0, $until ?? $duration);
+            $timeline, new SoundLevels($samples, -45.0), 0.0, $until ?? $duration, $mixedSpeech);
     }
 }

@@ -50,12 +50,12 @@ final class SongMusicEdit
             $ownership = SongOwnership::window($evidence, $section);
             $status = $ownership['status'];
             if ($ownership['from'] !== null && $ownership['until'] !== null) {
-                $trace = SongMusicTrace::trace($evidence->sustainedNotes(), $evidence->timeline(), $evidence->levels(), $ownership['from'], $ownership['until']);
+                $trace = SongMusicTrace::trace($evidence->sustainedNotes(), $evidence->timeline(), $evidence->levels(), $ownership['from'], $ownership['until'], isset($ownership['speech_onset']));
                 $status = $trace['status'];
-                // An isolated ending lost two accepted cuts (3528, 3659).
-                if ($status === 'observed') {
+                $endOnly = self::endOnly($trace);
+                if ($status === 'observed' || $endOnly) {
                     $edited = $this->place($plan, $trace, $evidence->levels());
-                    $status = $edited === $plan ? 'unchanged' : 'applied';
+                    $status = $edited === $plan ? 'unchanged' : ($endOnly ? 'applied_end' : 'applied');
                     if ($edited['segments'][0]['start_time'] < $plan['segments'][0]['start_time']
                         && $this->overlaps($evidence, $section, $edited['segments'][0]['start_time'], $plan['segments'][0]['start_time'])) {
                         $status = 'overlap';
@@ -69,6 +69,13 @@ final class SongMusicEdit
         }
 
         return $edited;
+    }
+
+    /** @param Trace $trace */
+    private static function endOnly(array $trace): bool
+    {
+        return $trace['end_status'] === 'observed' && $trace['status'] === $trace['start_status']
+            && in_array($trace['status'], ['possible_speech', 'conflicting_music'], true);
     }
 
     private function overlaps(OutputEdgeEvidence $evidence, ServiceSection $section, float $start, float $end): bool
@@ -113,12 +120,16 @@ final class SongMusicEdit
             return $plan;
         }
         $span = $plan['segments'][0];
-        $edit = SongMusicTrace::edit($trace, SongMusicEdges::LEAD, SongMusicEdges::TAIL, $plan['audio_fade_out'] ?? 0.0);
+        $endOnly = self::endOnly($trace);
+        $edit = SongMusicTrace::edit($trace, SongMusicEdges::LEAD, SongMusicEdges::TAIL, $plan['audio_fade_out'] ?? 0.0, $endOnly ? $span['start_time'] : null);
         if ($edit === null || $trace['decay'] === null || $span['start_time'] >= $trace['decay']
             || $span['end_time'] <= ($trace['attack'] ?? $trace['first']) || $edit['start'] >= $edit['end']) {
             return $plan;
         }
-        foreach (['start', 'end'] as $edge) {
+        if ($endOnly && $span['end_time'] - $edit['end'] < 1.0) {
+            return $plan;
+        }
+        foreach ($endOnly ? ['end'] : ['start', 'end'] as $edge) {
             $placed = $span[$edge.'_time'];
             $time = round($edit[$edge], 3);
             if ($time === $placed || ($edge === 'end' && $time > $placed)) {
