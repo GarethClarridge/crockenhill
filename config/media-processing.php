@@ -15,6 +15,7 @@ $historicLlmQueue = env('HISTORIC_MEDIA_QUEUE_LLM', 'historic-llm');
 $historicOrchestrationQueue = env('HISTORIC_MEDIA_QUEUE_ORCHESTRATION', 'historic-orchestration');
 
 return [
+    'evidence_spoken_edges' => env('EVIDENCE_SPOKEN_EDGES', false),
     'evidence_song_edges' => env('EVIDENCE_SONG_EDGES', false),
 
     'queues' => [

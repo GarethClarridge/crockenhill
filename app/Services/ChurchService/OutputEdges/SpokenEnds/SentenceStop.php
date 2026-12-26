@@ -52,7 +52,11 @@ class SentenceStop
         // Words heard over music past the cut are lyrics, not the speaker's sentence (982 §1060).
         $timeline = $evidence->timeline();
 
-        return $timeline !== null && $timeline->musicShare((float) $decision['time'], (float) $continued['time']) >= 0.5 ? $decision : $continued;
+        if ($continued['time'] !== $decision['time'] && $timeline !== null && $timeline->musicShare((float) $decision['time'], (float) $continued['time']) >= 0.5) {
+            return ($continued['continued_sentence']['source'] ?? null) === 'comma_continuation' ? $decision + ['comma_continuation' => 'music'] : $decision;
+        }
+
+        return $continued;
     }
 
     private function sermonStartsAt(OutputEdgeEvidence $evidence, float $time): bool
@@ -92,6 +96,10 @@ class SentenceStop
             }
         }
         if ($holding === null) {
+            if (config('media-processing.evidence_spoken_edges') && str_ends_with(trim((string) $before['word']), ',')) {
+                return $this->acrossComma($evidence, $spoken, $decision);
+            }
+
             return $decision;
         }
         // The sentence is the one the cues put the cut in: its stop is in the holding cue or, where that
@@ -172,6 +180,77 @@ class SentenceStop
 
         return ['time' => $last['end'], 'chosen_pause' => ['start' => $last['end'], 'end' => max($last['end'], $next['start'] ?? $bound)],
             'word_before' => $last, 'word_after' => $next, 'continued_sentence' => ['from' => $cut, 'source' => 'cue']];
+    }
+
+    /**
+     * A cue break after a comma is not a sentence boundary when another decode
+     * hears the whole continuation and the sound falls away at its stop.
+     *
+     * @param  list<array{start: float, end: float, text: string}>  $cues
+     * @param  array<string, mixed>  $decision
+     * @return array<string, mixed>
+     */
+    private function acrossComma(OutputEdgeEvidence $evidence, array $cues, array $decision): array
+    {
+        $cut = (float) $decision['time'];
+        $hold = static fn (string $reason): array => $decision + ['comma_continuation' => $reason];
+        $index = array_find_key($cues, static fn (array $cue): bool => $cue['start'] > $cut);
+        if ($index === null || $index === 0 || $cues[$index - 1]['end'] > $cut
+            || ! str_ends_with(trim($cues[$index - 1]['text']), ',')) {
+            return $hold('no_matching_comma');
+        }
+
+        $text = '';
+        for ($i = $index; isset($cues[$i]); $i++) {
+            $line = trim($cues[$i]['text']);
+            if (! preg_match('/^\p{Ll}/u', $line) || preg_match('/[.!?]\s+\S/u', $line)) {
+                return $hold('uncertain_sentence');
+            }
+            $text .= ' '.$line;
+            if (DecodedWords::endsSentence($line)) {
+                break;
+            }
+        }
+        if (! isset($cues[$i + 1]) || ! str_starts_with(DecodedWords::normalize($text).' ', DecodedWords::normalize($decision['word_after']['word']).' ')) {
+            return $hold('missing_or_conflicting_stop');
+        }
+        $stop = $cues[$i]['end'];
+        $next = $cues[$i + 1]['start'];
+        if ($evidence->sections()->contains(static fn (ServiceSection $section): bool => (float) $section->start_time >= $cut && (float) $section->start_time < $stop)) {
+            return $hold('another_item');
+        }
+        $levels = $evidence->levels();
+        if ($levels === null || ! $levels->quietBetween($stop, $next) || $levels->quietThroughout($cut, $stop)) {
+            return $hold('unconfirmed_sound');
+        }
+        $last = null;
+        foreach ($evidence->decodedWindows() as $window) {
+            if ($window['start'] > $cut || $window['end'] < $stop) {
+                continue;
+            }
+            $words = array_filter($window['words'], static fn (array $word): bool => $word['start'] >= $cut && $word['start'] < $stop);
+            $heard = implode(' ', array_column($words, 'word'));
+            if ($words === [] || DecodedWords::normalize($heard) !== DecodedWords::normalize($text)
+                || preg_match('/[.!?]\s+\S/u', $heard)) {
+                return $hold('conflicting_decode');
+            }
+            if (DecodedWords::endsSentence($heard)) {
+                $candidate = $words[array_key_last($words)];
+                if ($last === null || $candidate['end'] > $last['end']) {
+                    $last = $candidate;
+                }
+            }
+        }
+        if ($last === null) {
+            return $hold('no_confirming_decode');
+        }
+        $end = max($stop, $last['end']);
+        if ($end >= $next || ! $levels->quietBetween($end, $next)) {
+            return $hold('no_closing_pause');
+        }
+
+        return ['time' => $end, 'chosen_pause' => ['start' => $end, 'end' => $next],
+            'word_before' => $last, 'word_after' => null, 'continued_sentence' => ['from' => $cut, 'source' => 'comma_continuation']];
     }
 
     /**

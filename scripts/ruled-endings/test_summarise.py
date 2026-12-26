@@ -11,7 +11,7 @@ class SummaryTest(unittest.TestCase):
         self.row = dict(run=1, revision="a", candidates={"voice": "b"}, rows_sha256="c",
                         reads={"x": "y"}, seconds={"repeat": 1}, types={"section:986": "short_talk"},
                         baseline={"section:986": {"refused": "missing words"}},
-                        comparison={"voice": same, "speech": same})
+                        comparison={"voice": same, "search": same})
 
     def test_pre_attribution_answers_count_as_operator_and_superseded_answers_are_excluded(self):
         from summarise import prior_reviews

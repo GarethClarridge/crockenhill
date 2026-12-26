@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Services\ChurchService\OutputEdges\OutputPasses;
 
+use App\Enums\ServiceSectionType;
+use App\Models\ServiceSection;
 use App\Services\ChurchService\OutputEdges\DecodedWords;
 use App\Services\ChurchService\OutputEdges\EdgeReason;
 use App\Services\ChurchService\OutputEdges\EdgeTimings;
@@ -40,7 +42,7 @@ class AudibleCueOpenings
                 $lastStart[$entry['span_index']] = $entry;
             }
         }
-        foreach ($audit as $entry) {
+        foreach ($audit as $key => $entry) {
             if ($entry['edge'] !== 'start' || EdgeReason::of($entry) !== EdgeReason::WordPause || count($entry['cues']) !== 1) {
                 continue;
             }
@@ -63,8 +65,19 @@ class AudibleCueOpenings
             }
             $floor = max((float) $cue['start'], (float) ($spans[$index - 1]['end_time'] ?? 0.0), $this->songCutBefore->at($evidence, $cues, $original)['time'] ?? 0.0);
             $words = $evidence->decode($window)['spoken_words'];
-            $start = $this->audibleCueOpening($evidence, $cue, $words, $original, $cut, $floor, $lastStart[$index]);
-            if ($start === null || $start >= $cut - EdgeTimings::CUE_BOUNDARY_TOLERANCE) {
+            $reading = config('media-processing.evidence_spoken_edges')
+                && $original - $cue['start'] > EdgeTimings::FIRST_WORD_LEAD
+                && $cut >= $cue['end'] - EdgeTimings::CUE_BOUNDARY_TOLERANCE
+                && preg_match('/\b(?:reading|read|scripture|passage)\b/i', $cue['text']) === 1
+                && ! preg_match('/[.!?]\s+\S/', $cue['text'])
+                && $evidence->sections()->contains(static fn (ServiceSection $section): bool => $section->section_type === ServiceSectionType::BibleReading
+                    && abs((float) $section->start_time - $original) < 0.001);
+            $start = $this->audibleCueOpening($evidence, $cue, $words, $original, $cut, $floor, $lastStart[$index], $reading);
+            $held = $start === null || $start >= $cut - EdgeTimings::CUE_BOUNDARY_TOLERANCE;
+            if ($reading) {
+                $audit[$key]['reading_opening'] = $held ? 'unconfirmed_words_or_sound' : 'restored';
+            }
+            if ($held) {
                 continue;
             }
             $spans[$index] = [...$span, 'start_time' => $start];
@@ -80,7 +93,7 @@ class AudibleCueOpenings
      * @param  list<array{start: float, end: float, word: string}>  $words
      * @param  array<string, mixed>  $lastStart
      */
-    private function audibleCueOpening(OutputEdgeEvidence $evidence, array $cue, array $words, float $original, float $cut, float $floor, array $lastStart): ?float
+    private function audibleCueOpening(OutputEdgeEvidence $evidence, array $cue, array $words, float $original, float $cut, float $floor, array $lastStart, bool $reading): ?float
     {
         $text = DecodedWords::normalize($cue['text']);
         $tokens = explode(' ', $text);
@@ -94,7 +107,7 @@ class AudibleCueOpenings
             return null;
         }
         $wholeCue = count($tokens) >= EdgeTimings::ANCHOR_RUN && $cut >= $cue['end'] - EdgeTimings::CUE_BOUNDARY_TOLERANCE
-            && $original - $cue['start'] <= EdgeTimings::FIRST_WORD_LEAD;
+            && ($reading || $original - $cue['start'] <= EdgeTimings::FIRST_WORD_LEAD);
         $before = trim((string) ($lastStart['word_before']['word'] ?? ''));
         $after = DecodedWords::normalize((string) ($lastStart['word_after']['word'] ?? ''));
         $falseStop = ($lastStart['sentence_start'] ?? null) === 'sentence_stop' && DecodedWords::endsSentence($before)

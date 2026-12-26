@@ -14,6 +14,19 @@ SOURCE = ROOT / 'storage/scratch/end-listen-20261114/versions.json'
 
 
 class GatherReproducibilityTest(unittest.TestCase):
+    def test_spoken_pairs_record_only_the_chosen_cut_and_bind_both_reading_outputs(self):
+        bank = json.loads(FIXTURE.read_text())['rulings']
+        page = [r for r in bank if r['source'] == 'edge-review-20261226d']
+        self.assertCountEqual([
+            (971, 'section', 499802, 'end', 977.72, [970.23]),
+            (1020, 'section', 1342, 'end', 1259.92, [1242.92]),
+            (1244, 'section', 3042, 'start', 991.893, [997.096]),
+            (1244, 'sermon', None, 'start', 991.893, [997.096]),
+        ], [(r['run'], r['output'], r['section_id'], r['edge'], r['heard'], r['rejected_points']) for r in page])
+        self.assertTrue(all(r['expect'] == 'keep' and r['answer_source'] == 'operator'
+                            and not r['superseded'] for r in page))
+        self.assertTrue(next(r for r in bank if r['id'] == 'operator-20261225:1020-s1342-end')['superseded'])
+
     def test_blind_pairs_keep_acceptable_points_distinct_from_e40_preferences(self):
         bank = json.loads(FIXTURE.read_text())['rulings']
         review = [r for r in bank if r['source'] == 'edge-review-20261226']

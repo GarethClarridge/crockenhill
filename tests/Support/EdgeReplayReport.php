@@ -5,8 +5,6 @@ declare(strict_types=1);
 namespace Tests\Support;
 
 use App\Services\ChurchService\OutputEdges\SongEnds\VoiceLeftAtEnd;
-use App\Services\ChurchService\OutputEdges\SpokenEnds\SentenceStop;
-use App\Services\ChurchService\OutputEdges\WordEdges\SmearedStart;
 use App\Services\ChurchService\SongEndOutro;
 use App\Support\CodeRevision;
 use RuntimeException;
@@ -16,9 +14,7 @@ final class EdgeReplayReport
 {
     public const array VARIANTS = [
         'voice' => [VoiceLeftAtEnd::class, OutroVoiceCandidate::class],
-        'speech' => [SmearedStart::class, SpokenStartCandidate::class],
         'search' => [SongEndOutro::class, OutroSearchCandidate::class],
-        'ending' => [SentenceStop::class, SpokenEndCandidate::class],
     ];
 
     /** @param array<string, mixed>|null $plan */

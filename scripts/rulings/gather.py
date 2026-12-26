@@ -1711,6 +1711,44 @@ def gather_blind_pairs(source, prefix, count):
         records[-1].update(extra)
 
 
+def gather_spoken_pairs(source):
+    """The reading opens both outputs. Each blind choice applies to just the two cuts heard."""
+    page = load(f'{source}/answers.json')
+    answers = index_page(page['answers'])
+    questions = index_page(load(f'{source}/questions.json'))
+    keys = index_page(load(f'{source}/key.json'))
+    if len(answers) != 3 or answers.keys() != questions.keys() or answers.keys() != keys.keys():
+        raise ValueError(f'{source}: incomplete spoken page')
+    for qid, answer in answers.items():
+        key, question = keys[qid], questions[qid]
+        run, section = question['run'], question['section']
+        edge = qid.split('-')[-1]
+        choice = answer['choice']
+        if (qid != f'spoken1-{section}-{edge}' or edge not in ('start', 'end')
+                or run != key['run'] or run != answer['run'] or choice not in ('a', 'b')
+                or {key['a'], key['b']} != {'before', 'after'}
+                or key[choice] != {'new': 'after', 'before': 'before'}.get(answer['right'])
+                or answer['saved_at'][:10] != page['answered_on']):
+            raise ValueError(f'{qid}: inconsistent spoken answer')
+        index = 0 if edge == 'start' else 1
+        kept = key[key[choice]]
+        rejected = key[key['b' if choice == 'a' else 'a']]
+        if kept[1 - index] != rejected[1 - index] or kept[index] == rejected[index]:
+            raise ValueError(f'{qid}: expected one changed edge')
+        outputs = [('section', section, 'short_talk')]
+        if edge == 'start':
+            outputs = [('section', section, 'bible_reading'), ('sermon', None, 'sermon')]
+        for output, section_id, kind in outputs:
+            ruling = {**answer, 'question_id': qid if output == 'section' else f'{qid}-sermon'}
+            if qid == 'spoken1-1342-end':
+                ruling['note'] = ('Only these two cuts were compared. E39 is unchanged. Whether a clean cut '
+                                  'before the announcement would be acceptable remains open.')
+            add(source, ruling, run=run, edge=edge, output=output, section_id=section_id,
+                section_type=kind, heard=kept[index], expect='keep')
+            records[-1].update(answer_source='operator', rejected_points=[rejected[index]])
+
+
+gather_spoken_pairs('edge-review-20261226d')
 gather_blind_pairs('edge-review-20261226', 'pair', 33)
 gather_blind_pairs('edge-review-20261226b', 'round2', 27)
 gather_blind_pairs('edge-review-20261226c', 'round3', 15)

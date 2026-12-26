@@ -12,6 +12,8 @@ use App\Services\ChurchService\CueSafeExtractionPlan;
 use App\Services\ChurchService\DependentSongOpening;
 use App\Services\ChurchService\OutputEdgeDecodeWindow;
 use App\Services\ChurchService\OutputEdges\OutputEdgeEvidence;
+use App\Services\ChurchService\OutputEdges\OutputPasses\AudibleCueOpenings;
+use App\Services\ChurchService\OutputEdges\SpokenEnds\SentenceStop;
 use App\Services\ChurchService\OutputEdges\WordEdges\SongOpeningSentence;
 use App\Services\ChurchService\OutputEdges\WordEdges\WordPlacedEdge;
 use App\Services\ChurchService\OutputEdgeWordTimings;
@@ -27,6 +29,83 @@ use Tests\TestCase;
 class WideOutputEdgeWindowsTest extends TestCase
 {
     use DatabaseTransactions;
+
+    #[Test]
+    public function a_reading_detected_inside_its_announcement_keeps_the_whole_confirmed_opening(): void
+    {
+        $log = $this->runWithLevels();
+        $cue = ['start' => 96.0, 'end' => 100.0, 'text' => 'Our reading is from Romans'];
+        $timings = app(OutputEdgeWordTimings::class);
+        $identity = $timings->identity($log, $timings->timingWindow([$cue], 99.5, 500.0));
+        $words = [];
+        foreach (explode(' ', $cue['text']) as $i => $word) {
+            $words[] = ['word' => ' '.$word, 'start' => 96.0 + $i * 0.8, 'end' => 96.8 + $i * 0.8];
+        }
+        app(ServiceArtifactStorage::class)->putJson($log->processing_id, $timings->kind($identity), ['identity' => $identity, 'words' => $words]);
+        $place = static function (ServiceSectionType $type, bool $withoutLevels = false) use ($log, $cue): float {
+            $section = new ServiceSection(['section_type' => $type, 'start_time' => 99.5]);
+            $run = $log->fresh();
+            if ($withoutLevels) {
+                $run->rms_log_path = null;
+            }
+            $evidence = new OutputEdgeEvidence($run, sections: [$section]);
+            $audit = [['span_index' => 0, 'edge' => 'start', 'reason' => 'word_pause', 'original_time' => 99.5, 'cues' => [$cue]]];
+
+            $start = app(AudibleCueOpenings::class)->apply($evidence, [$cue], [['start_time' => 100.0, 'end_time' => 200.0]], $audit)[0]['start_time'];
+            if ($withoutLevels) {
+                self::assertSame('unconfirmed_words_or_sound', $audit[0]['reading_opening'] ?? null);
+            }
+
+            return $start;
+        };
+        config(['media-processing.evidence_spoken_edges' => false]);
+        $this->assertSame(100.0, $place(ServiceSectionType::BibleReading));
+        config(['media-processing.evidence_spoken_edges' => true]);
+        $this->assertSame(100.0, $place(ServiceSectionType::ShortTalk));
+        $this->assertSame(96.0, $place(ServiceSectionType::BibleReading));
+        $this->assertSame(100.0, $place(ServiceSectionType::BibleReading, true));
+    }
+
+    #[Test]
+    public function a_comma_between_cues_keeps_the_confirmed_continuation_until_its_spoken_stop(): void
+    {
+        $log = $this->runWithLevels();
+        $cues = [
+            ['start' => 95.0, 'end' => 99.0, 'text' => 'We know,'],
+            ['start' => 99.5, 'end' => 101.0, 'text' => 'that he lives,'],
+            ['start' => 101.0, 'end' => 103.0, 'text' => 'and reigns.'],
+            ['start' => 105.0, 'end' => 106.0, 'text' => 'Let us pray.'],
+        ];
+        $before = ['start' => 98.0, 'end' => 99.0, 'word' => ' know,'];
+        $after = ['start' => 99.5, 'end' => 100.0, 'word' => ' that'];
+        $decision = ['time' => 99.25, 'word_before' => $before, 'word_after' => $after];
+        $place = fn (): array => app(SentenceStop::class)->onTo(new OutputEdgeEvidence($log->fresh()), $cues, [$before, $after], 99.1, $decision);
+        config(['media-processing.evidence_spoken_edges' => true]);
+        $this->assertSame(99.25, $place()['time']);
+
+        $timings = app(OutputEdgeWordTimings::class);
+        $identity = $timings->identity($log, ['start' => 95.0, 'end' => 106.0]);
+        $words = [$before, $after,
+            ['start' => 100.0, 'end' => 100.4, 'word' => ' he'],
+            ['start' => 100.4, 'end' => 101.0, 'word' => ' lives,'],
+            ['start' => 101.0, 'end' => 101.4, 'word' => ' and'],
+            ['start' => 101.4, 'end' => 103.0, 'word' => ' reigns.'],
+        ];
+        app(ServiceArtifactStorage::class)->putJson($log->processing_id, $timings->kind($identity), ['identity' => $identity, 'words' => $words]);
+        $this->assertSame(99.25, $place()['time']);
+        $disk = Storage::disk('local');
+        $disk->put($log->rms_log_path, preg_replace('/(pts_time:10[34](?:[.]\d)?\n.*?=)-20.0/', '${1}-70.0', $disk->get($log->rms_log_path)));
+        config(['media-processing.evidence_spoken_edges' => false]);
+        $this->assertSame($decision, $place());
+        config(['media-processing.evidence_spoken_edges' => true]);
+        $this->assertSame(103.0, $place()['time']);
+
+        $identity = $timings->identity($log, ['start' => 94.0, 'end' => 107.0]);
+        $words[3]['word'] = ' lives.';
+        app(ServiceArtifactStorage::class)->putJson($log->processing_id, $timings->kind($identity), ['identity' => $identity, 'words' => $words]);
+        $this->assertSame(99.25, $place()['time']);
+        $this->assertSame('conflicting_decode', $place()['comma_continuation']);
+    }
 
     #[Test]
     #[DataProvider('followOnWindows')]

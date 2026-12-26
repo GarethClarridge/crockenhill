@@ -181,9 +181,7 @@ def summarise(rows, expected, records=(), *, controls=False):
                         **probe, "missing": [{field: window[field] for field in ("start", "end", "window_rule", "word_timing")
                                               if field in window} for window in probe["missing"]]
                     })
-        required = {"voice", "speech"}
-        if any(name.endswith("SpokenEndCandidate") for name in row["candidates"]):
-            required.update(("ending", "search"))
+        required = {"voice", "search"}
         if any(name.endswith("MusicalEditReplay") for name in row["candidates"]):
             required.add("music")
             if row["music_holds"]:

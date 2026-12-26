@@ -13,7 +13,7 @@ from pathlib import Path
 
 
 ACTIONS = {"voice": {"speech", "new_suppression", "seating_direction"}, "search": {"agreed_return"},
-           "music": {"applied", "applied_end"}, "speech": {"aligned_opening"}, "ending": {"aligned_ending"}}
+           "music": {"applied", "applied_end"}}
 
 
 def load(directory):
