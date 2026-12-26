@@ -43,11 +43,11 @@ abstract class RuledEndingsShardTestCase extends RuledEndingsTestCase
     {
         $this->variant = (string) getenv('EDGE_REPLAY_VARIANT');
         if ($this->variant !== '') {
-            config(['media-processing.evidence_song_edges' => false]);
+            UneditedSongPlan::bindBaseline();
             $this->assertNotSame('', (string) getenv('EDGE_REPLAY_RUN'));
             $this->assertContains($this->variant, [...array_keys(EdgeReplayReport::VARIANTS), 'music']);
             if ($this->variant === 'music') {
-                $this->app->instance(SongMusicEdit::class, new SongMusicEdit(true, function (int $section, string $status): void {
+                $this->app->instance(SongMusicEdit::class, new SongMusicEdit(function (int $section, string $status): void {
                     $this->music[] = ['section' => $section, 'status' => $status];
                 }));
             }

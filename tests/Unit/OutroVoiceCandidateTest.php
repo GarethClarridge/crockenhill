@@ -8,7 +8,9 @@ use App\Models\MediaProcessingLog;
 use App\Services\ChurchService\OutputEdges\OutputEdgeEvidence;
 use App\Services\ChurchService\OutputEdges\SongEnds\VoiceLeftAtEnd;
 use App\Services\ChurchService\OutputEdgeWordTimings;
+use App\Services\ChurchService\SongEndOutro;
 use App\Services\ChurchService\SongEndStems;
+use App\Services\ChurchService\SongTailLastLyric;
 use App\Support\ServiceArtifactDisk;
 use Illuminate\Support\Facades\Storage;
 use PHPUnit\Framework\Attributes\Test;
@@ -133,8 +135,8 @@ final class OutroVoiceCandidateTest extends TestCase
     #[TestWith([true, 5.0])]
     public function the_shared_planner_can_remove_the_entire_confirmed_return(bool $enabled, float $from): void
     {
-        config(['media-processing.evidence_song_edges' => $enabled]);
-        [, $result] = $this->replay('speech', 3.1, app(VoiceLeftAtEnd::class));
+        $rule = $enabled ? app(VoiceLeftAtEnd::class) : new VoiceLeftAtEnd(new SongEndOutro, app(SongTailLastLyric::class));
+        [, $result] = $this->replay('speech', 3.1, $rule);
         self::assertSame($from, $result['voice_removal']['from']);
         self::assertSame(12.0, $result['time']);
     }
@@ -149,7 +151,6 @@ final class OutroVoiceCandidateTest extends TestCase
     #[TestWith(['no_return'])]
     public function a_direction_over_the_last_note_uses_the_separation_at_the_replaced_cut(string $case): void
     {
-        config(['media-processing.evidence_song_edges' => true]);
         $log = new MediaProcessingLog;
         $log->audio_timeline_path = 'temp/3222.json';
         $windows = [];

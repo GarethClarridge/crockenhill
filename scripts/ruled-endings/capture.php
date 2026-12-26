@@ -64,6 +64,7 @@ use Illuminate\Support\Facades\Storage;
 use OpenAI\Laravel\Facades\OpenAI;
 use Tests\Support\RuledEndingsTestCase;
 use Tests\Support\SermonVideoPart;
+use Tests\Support\UneditedSongPlan;
 
 require __DIR__.'/../../vendor/autoload.php';
 $app = require __DIR__.'/../../bootstrap/app.php';
@@ -76,7 +77,8 @@ if ($songReplay) {
         || ! is_dir($argv[2]) || ! str_starts_with((string) realpath($argv[2]), storage_path('scratch/'))) {
         throw new RuntimeException('Song review requires --current and an existing private scratch directory.');
     }
-    config(['media-processing.evidence_song_edges' => false, 'cache.default' => 'array',
+    UneditedSongPlan::bindBaseline();
+    config(['cache.default' => 'array',
         'filesystems.disks' => array_filter(config('filesystems.disks'), static fn (array $disk): bool => $disk['driver'] === 'local')]);
 }
 guardEveryDisk();

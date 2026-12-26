@@ -10,6 +10,7 @@ use App\Services\ChurchService\SongMusicEdit;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\UneditedSongPlan;
 
 final class SongMusicEditTest extends TestCase
 {
@@ -24,11 +25,11 @@ final class SongMusicEditTest extends TestCase
     public function a_measured_decay_ends_the_song_regardless_of_the_remaining_room_noise(float $end): void
     {
         $plan = $this->plan($end);
-        $edit = (new SongMusicEdit(true))->place($plan, self::TRACE);
+        $edit = (new SongMusicEdit)->place($plan, self::TRACE);
         self::assertSame([['start_time' => 11.8, 'end_time' => 100.1]], $edit['segments']);
         self::assertEqualsWithDelta(0.1, $edit['audio_fade_out'], 0.00001);
         self::assertSame(100.1, $edit['cue_edge_widening'][1]['time']);
-        self::assertSame($plan, (new SongMusicEdit(false))->place($plan, self::TRACE));
+        self::assertSame($plan, (new UneditedSongPlan)->place($plan, self::TRACE));
     }
 
     #[Test]
@@ -37,7 +38,7 @@ final class SongMusicEditTest extends TestCase
         $plan = $this->plan(3143.53);
         $trace = [...self::TRACE, 'attack' => 3002.8, 'safe_from' => 3002.7, 'first' => 3003.0,
             'last' => 3144.1, 'decay' => 3144.5, 'safe_until' => 3144.6];
-        $edit = (new SongMusicEdit(true))->place($plan, $trace);
+        $edit = (new SongMusicEdit)->place($plan, $trace);
         self::assertSame(3143.53, $edit['segments'][0]['end_time'], '3339');
         self::assertSame($plan['audio_fade_out'], $edit['audio_fade_out']);
     }
@@ -45,7 +46,7 @@ final class SongMusicEditTest extends TestCase
     #[Test]
     public function an_operator_answer_or_complex_mix_cannot_be_replaced_by_a_music_trace(): void
     {
-        $rule = new SongMusicEdit(true);
+        $rule = new SongMusicEdit;
         $plan = $this->plan(110.0);
         foreach ([
             [...$plan, 'cue_edge_widening' => [['reason' => EdgeReason::OperatorSetEdge->value]]],
@@ -60,7 +61,7 @@ final class SongMusicEditTest extends TestCase
     #[Test]
     public function an_uncertain_start_does_not_prevent_an_independently_observed_end(): void
     {
-        $rule = new SongMusicEdit(true);
+        $rule = new SongMusicEdit;
         $plan = $this->plan(102.0);
         $trace = [...self::TRACE, 'status' => 'possible_speech', 'start_status' => 'possible_speech', 'attack' => null, 'safe_from' => null];
         $edit = $rule->place($plan, $trace);
@@ -82,13 +83,13 @@ final class SongMusicEditTest extends TestCase
         $plan['segments'][0]['start_time'] = $placed;
         $trace = [...self::TRACE, 'attack' => $attack, 'safe_from' => $expected, 'first' => $attack + 0.5,
             'last' => $end - 0.3, 'decay' => $end - 0.1, 'safe_until' => $end];
-        self::assertSame($expected, (new SongMusicEdit(true))->place($plan, $trace)['segments'][0]['start_time']);
+        self::assertSame($expected, (new SongMusicEdit)->place($plan, $trace)['segments'][0]['start_time']);
     }
 
     #[Test]
     public function an_existing_lyric_or_note_is_not_cut_or_faded_early(): void
     {
-        $rule = new SongMusicEdit(true);
+        $rule = new SongMusicEdit;
         foreach ([['last_note' => ['stops' => 100.5]], ['last_lyric' => ['end' => 100.05]]] as $evidence) {
             $plan = $this->plan(110.0);
             $plan['cue_edge_widening'] = [['span_index' => 0, 'edge' => 'end', 'original_time' => 110.0, ...$evidence]];
@@ -102,7 +103,7 @@ final class SongMusicEditTest extends TestCase
     public function a_quiet_lead_with_a_low_click_is_not_a_reason_to_move_an_approved_opening(): void
     {
         $levels = new SoundLevels([['time' => 10.5, 'rms' => -66.54], ['time' => 10.6, 'rms' => -53.06], ['time' => 10.7, 'rms' => -66.54]], -55.36);
-        $edit = (new SongMusicEdit(true))->place($this->plan(102.0), self::TRACE, $levels);
+        $edit = (new SongMusicEdit)->place($this->plan(102.0), self::TRACE, $levels);
         self::assertSame(10.0, $edit['segments'][0]['start_time'], '3379');
         self::assertSame(100.1, $edit['segments'][0]['end_time']);
     }

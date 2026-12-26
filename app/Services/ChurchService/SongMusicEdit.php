@@ -21,14 +21,12 @@ use Closure;
  *
  * @phpstan-type Plan array{segments:list<array{start_time:float,end_time:float}>,cue_edge_widening:list<array<string,mixed>>,audio_fade_out:?float,audio_segments?:list<array{start_time:float,end_time:float}>|null,audio_voice_removal?:array{from:float,instruments:array{disk:string,path:string},instruments_start:float}|null,...}
  */
-final class SongMusicEdit
+class SongMusicEdit
 {
-    public function __construct(private readonly ?bool $enabled = null, private readonly ?Closure $observe = null) {}
+    /** E40 prefers the shorter of two acceptable endings when at least a second of room noise separates them. */
+    private const float ROOM_NOISE_PREFERENCE = 1.0;
 
-    private function enabled(): bool
-    {
-        return $this->enabled ?? (bool) config('media-processing.evidence_song_edges', false);
-    }
+    public function __construct(private readonly ?Closure $observe = null) {}
 
     /**
      * @param  Plan  $plan
@@ -36,9 +34,6 @@ final class SongMusicEdit
      */
     public function apply(OutputEdgeEvidence $evidence, ServiceSection $section, array $plan): array
     {
-        if (! $this->enabled()) {
-            return $plan;
-        }
         $edited = $plan;
         if (OutputEdgeAnswers::recordsOf($section) !== []) {
             $status = 'operator_override';
@@ -116,7 +111,7 @@ final class SongMusicEdit
      */
     public function place(array $plan, array $trace, ?SoundLevels $levels = null): array
     {
-        if (! $this->enabled() || ! $this->simple($plan)) {
+        if (! $this->simple($plan)) {
             return $plan;
         }
         $span = $plan['segments'][0];
@@ -126,7 +121,7 @@ final class SongMusicEdit
             || $span['end_time'] <= ($trace['attack'] ?? $trace['first']) || $edit['start'] >= $edit['end']) {
             return $plan;
         }
-        if ($endOnly && $span['end_time'] - $edit['end'] < 1.0) {
+        if ($endOnly && $span['end_time'] - $edit['end'] < self::ROOM_NOISE_PREFERENCE) {
             return $plan;
         }
         foreach ($endOnly ? ['end'] : ['start', 'end'] as $edge) {

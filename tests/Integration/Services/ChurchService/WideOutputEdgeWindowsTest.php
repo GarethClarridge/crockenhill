@@ -58,9 +58,6 @@ class WideOutputEdgeWindowsTest extends TestCase
 
             return $start;
         };
-        config(['media-processing.evidence_spoken_edges' => false]);
-        $this->assertSame(100.0, $place(ServiceSectionType::BibleReading));
-        config(['media-processing.evidence_spoken_edges' => true]);
         $this->assertSame(100.0, $place(ServiceSectionType::ShortTalk));
         $this->assertSame(96.0, $place(ServiceSectionType::BibleReading));
         $this->assertSame(100.0, $place(ServiceSectionType::BibleReading, true));
@@ -80,7 +77,6 @@ class WideOutputEdgeWindowsTest extends TestCase
         $after = ['start' => 99.5, 'end' => 100.0, 'word' => ' that'];
         $decision = ['time' => 99.25, 'word_before' => $before, 'word_after' => $after];
         $place = fn (): array => app(SentenceStop::class)->onTo(new OutputEdgeEvidence($log->fresh()), $cues, [$before, $after], 99.1, $decision);
-        config(['media-processing.evidence_spoken_edges' => true]);
         $this->assertSame(99.25, $place()['time']);
 
         $timings = app(OutputEdgeWordTimings::class);
@@ -95,9 +91,6 @@ class WideOutputEdgeWindowsTest extends TestCase
         $this->assertSame(99.25, $place()['time']);
         $disk = Storage::disk('local');
         $disk->put($log->rms_log_path, preg_replace('/(pts_time:10[34](?:[.]\d)?\n.*?=)-20.0/', '${1}-70.0', $disk->get($log->rms_log_path)));
-        config(['media-processing.evidence_spoken_edges' => false]);
-        $this->assertSame($decision, $place());
-        config(['media-processing.evidence_spoken_edges' => true]);
         $this->assertSame(103.0, $place()['time']);
 
         $identity = $timings->identity($log, ['start' => 94.0, 'end' => 107.0]);

@@ -40,6 +40,7 @@ use Tests\Support\FrozenEdgeReads;
 use Tests\Support\MusicalBoundaryCandidate;
 use Tests\Support\RuledEndingPlanSnapshots;
 use Tests\Support\SongOwnershipCandidate;
+use Tests\Support\UneditedSongPlan;
 
 require __DIR__.'/../../vendor/autoload.php';
 $app = require __DIR__.'/../../bootstrap/app.php';
@@ -64,7 +65,7 @@ if (! $ids || array_any($ids, static fn (string $id): bool => ! preg_match('/^[1
     throw new InvalidArgumentException('Pass positive run IDs');
 }
 
-config(['cache.default' => 'array', 'media-processing.evidence_song_edges' => false]);
+config(['cache.default' => 'array']);
 Http::preventStrayRequests();
 OpenAI::fake([]);
 Process::preventStrayProcesses();
@@ -139,11 +140,10 @@ foreach (array_unique($ids) as $id) {
             $started = microtime(true);
             $app->forgetScopedInstances();
             $combined = $variant === 'shared';
-            config(['media-processing.evidence_song_edges' => $combined]);
             $music = [];
-            $app->instance(SongMusicEdit::class, new SongMusicEdit($combined, static function (int $section, string $status) use (&$music): void {
+            $app->instance(SongMusicEdit::class, $combined ? new SongMusicEdit(static function (int $section, string $status) use (&$music): void {
                 $music[] = ['section' => $section, 'status' => $status];
-            }));
+            }) : new UneditedSongPlan);
             foreach ($variants as $name => [$rule, $replacement]) {
                 $app->singleton($rule, $variant === $name || ($combined && in_array($name, ['voice', 'search'], true)) ? $replacement : $rule);
             }

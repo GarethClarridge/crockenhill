@@ -65,13 +65,12 @@ class AudibleCueOpenings
             }
             $floor = max((float) $cue['start'], (float) ($spans[$index - 1]['end_time'] ?? 0.0), $this->songCutBefore->at($evidence, $cues, $original)['time'] ?? 0.0);
             $words = $evidence->decode($window)['spoken_words'];
-            $reading = config('media-processing.evidence_spoken_edges')
-                && $original - $cue['start'] > EdgeTimings::FIRST_WORD_LEAD
+            $reading = $original - $cue['start'] > EdgeTimings::FIRST_WORD_LEAD
                 && $cut >= $cue['end'] - EdgeTimings::CUE_BOUNDARY_TOLERANCE
                 && preg_match('/\b(?:reading|read|scripture|passage)\b/i', $cue['text']) === 1
                 && ! preg_match('/[.!?]\s+\S/', $cue['text'])
                 && $evidence->sections()->contains(static fn (ServiceSection $section): bool => $section->section_type === ServiceSectionType::BibleReading
-                    && abs((float) $section->start_time - $original) < 0.001);
+                    && (float) $section->start_time === $original);
             $start = $this->audibleCueOpening($evidence, $cue, $words, $original, $cut, $floor, $lastStart[$index], $reading);
             $held = $start === null || $start >= $cut - EdgeTimings::CUE_BOUNDARY_TOLERANCE;
             if ($reading) {

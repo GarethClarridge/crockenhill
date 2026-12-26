@@ -91,9 +91,8 @@ final class OutroSearchCandidateTest extends TestCase
     #[TestWith([true, 5.0])]
     public function the_shared_planner_can_follow_the_agreed_phrase_to_the_measured_return(bool $enabled, float $speech): void
     {
-        config(['media-processing.evidence_song_edges' => $enabled]);
         [$stems, $ownership] = $this->evidence();
-        $ending = app(SongEndOutro::class)->ending($stems, 6.595, 4.8, $ownership);
+        $ending = ($enabled ? app(SongEndOutro::class) : new SongEndOutro)->ending($stems, 6.595, 4.8, $ownership);
         self::assertSame($speech, $ending['speech']);
     }
 

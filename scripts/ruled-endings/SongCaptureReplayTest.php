@@ -13,6 +13,7 @@ use PHPUnit\Framework\Attributes\Test;
 use Tests\Support\EdgeReplayReport;
 use Tests\Support\RuledEndingPlanSnapshots;
 use Tests\Support\RuledEndingsTestCase;
+use Tests\Support\UneditedSongPlan;
 
 /**
  * Private, explicitly invoked supplement to the historical shards. Capture one song per service
@@ -95,14 +96,13 @@ final class SongCaptureReplayTest extends RuledEndingsTestCase
         $changed = [];
         foreach (['baseline', ...array_unique(array_values($targets)), 'shared'] as $name) {
             $shared = $name === 'shared';
-            config(['media-processing.evidence_song_edges' => $shared]);
             foreach (EdgeReplayReport::VARIANTS as $variant => [$rule, $class]) {
                 $this->app->singleton($rule, $variant === $name || ($shared && in_array($variant, ['voice', 'search'], true)) ? $class : $rule);
             }
             $music = [];
-            $this->app->instance(SongMusicEdit::class, new SongMusicEdit($shared || $name === 'music', static function (int $id, string $status) use (&$music): void {
+            $this->app->instance(SongMusicEdit::class, ($shared || $name === 'music') ? new SongMusicEdit(static function (int $id, string $status) use (&$music): void {
                 $music[] = ['reason' => $status];
-            }));
+            }) : new UneditedSongPlan);
             $evidence = new OutputEdgeEvidence($log->fresh());
             $evidence->once('notes', static fn () => $notes);
             $planner = app(CueSafeExtractionPlan::class);

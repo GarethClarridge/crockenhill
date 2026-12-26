@@ -96,7 +96,7 @@ class SentenceStop
             }
         }
         if ($holding === null) {
-            if (config('media-processing.evidence_spoken_edges') && str_ends_with(trim((string) $before['word']), ',')) {
+            if (str_ends_with(trim((string) $before['word']), ',')) {
                 return $this->acrossComma($evidence, $spoken, $decision);
             }
 
