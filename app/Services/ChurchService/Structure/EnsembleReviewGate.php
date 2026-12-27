@@ -333,7 +333,7 @@ class EnsembleReviewGate
      * need no recorded counterpart. Ambiguous or missing matches need a draw.
      *
      * @param  array<string, mixed>  $evidence
-     * @param  list<array{id: int, position: int, type: string, title: ?string, song_id: ?int, projected_by_run: bool}>  $current
+     * @param  list<array{id: int, position: int, type: string, title: ?string, song_id: ?int, projected_by_run: bool, retitled_by_run_from: ?string}>  $current
      */
     private function onlyRecordedAdditions(MediaProcessingLog $log, array $evidence, mixed $banked, array $current): bool
     {
@@ -421,7 +421,7 @@ class EnsembleReviewGate
      * exactly, and carry no other evidence. The 19 December email replay changed 25 of 30
      * paused plans of unchanged length in this way alone.
      *
-     * @param  list<array{id: int, position: int, type: string, title: ?string, song_id: ?int, projected_by_run: bool}>  $current
+     * @param  list<array{id: int, position: int, type: string, title: ?string, song_id: ?int, projected_by_run: bool, retitled_by_run_from: ?string}>  $current
      */
     private function onlyJoinedToRecording(MediaProcessingLog $log, mixed $banked, array $current): bool
     {
@@ -518,7 +518,7 @@ class EnsembleReviewGate
      *
      * @param  list<array<string, mixed>>  $composition
      * @param  array<int, array<string, mixed>>  $prior
-     * @param  list<array{id: int, position: int, type: string, title: ?string, song_id: ?int, projected_by_run: bool}>  $current
+     * @param  list<array{id: int, position: int, type: string, title: ?string, song_id: ?int, projected_by_run: bool, retitled_by_run_from: ?string}>  $current
      */
     private function onlySpeechBeforeClip(ServiceSection $section, array $composition, array $prior, array $current): bool
     {
@@ -594,7 +594,7 @@ class EnsembleReviewGate
      * order the recording follows, after the bundle is banked. The input stays current when the
      * source items have the same identities and content, in any order (operator, 2026-10-07).
      *
-     * @param  list<array{id: int, position: int, type: string, title: ?string, song_id: ?int, projected_by_run: bool}>  $current
+     * @param  list<array{id: int, position: int, type: string, title: ?string, song_id: ?int, projected_by_run: bool, retitled_by_run_from: ?string}>  $current
      */
     private function oosItemsMatch(mixed $banked, array $current): bool
     {
@@ -618,7 +618,12 @@ class EnsembleReviewGate
                 unset($item['type'], $currentItem['type']);
             }
 
-            unset($currentItem['projected_by_run']);
+            // So is a title this run wrote over a planned one that has not changed since (32823).
+            if ($currentItem['retitled_by_run_from'] !== null && $currentItem['retitled_by_run_from'] === ($item['title'] ?? null)) {
+                unset($item['title'], $currentItem['title']);
+            }
+
+            unset($currentItem['projected_by_run'], $currentItem['retitled_by_run_from']);
 
             // The link says which song it is; processing may rename a linked item after the bundle is banked (32791).
             if (is_int($item['song_id'] ?? null) && $item['song_id'] === $currentItem['song_id']) {
@@ -634,10 +639,11 @@ class EnsembleReviewGate
     }
 
     /**
-     * Each item as the bundle read it, and whether its section type was projected onto it by this
-     * run's own structure write (its livestream projection names this run).
+     * Each item as the bundle read it, whether its section type was projected onto it by this
+     * run's own structure write (its livestream projection names this run), and the planned title
+     * that write replaced with the run's own.
      *
-     * @return list<array{id: int, position: int, type: string, title: ?string, song_id: ?int, projected_by_run: bool}>
+     * @return list<array{id: int, position: int, type: string, title: ?string, song_id: ?int, projected_by_run: bool, retitled_by_run_from: ?string}>
      */
     private function currentOosItems(MediaProcessingLog $log): array
     {
@@ -654,7 +660,7 @@ class EnsembleReviewGate
             ->filter(fn (ChurchServiceItem $item): bool => collect($item->provenanceSources())
                 ->contains(fn (ChurchServiceItemSource $source): bool => ! $source->isDetected())
                 && ! $this->restatesDetection($item, $detected))
-            ->map(static fn (ChurchServiceItem $item): array => [
+            ->map(fn (ChurchServiceItem $item): array => [
                 'id' => (int) $item->id,
                 'position' => (int) $item->position,
                 'type' => $item->semanticSectionType()->value,
@@ -663,8 +669,24 @@ class EnsembleReviewGate
                 'projected_by_run' => $item->section_type !== null
                     && $item->livestream_processing_id === $log->processing_id
                     && is_array($item->metadata['livestream_projection'] ?? null),
+                'retitled_by_run_from' => $this->wroteTitle($log, $item, $detected) ? $item->source_title : null,
             ])
             ->all() ?? []);
+    }
+
+    /**
+     * Whether the item's title is the one this run's own livestream assertion gave its section.
+     *
+     * @param  array<string, ChurchServiceItemAssertion>  $detected
+     */
+    private function wroteTitle(MediaProcessingLog $log, ChurchServiceItem $item, array $detected): bool
+    {
+        $sectionId = $item->metadata['livestream_service_section_id'] ?? null;
+        $assertion = is_int($sectionId) && $item->livestream_processing_id === $log->processing_id
+            ? $detected[strtolower($log->processing_id).':'.$sectionId] ?? null
+            : null;
+
+        return $assertion instanceof ChurchServiceItemAssertion && $assertion->title === $item->title;
     }
 
     /**
