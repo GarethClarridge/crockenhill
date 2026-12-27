@@ -1,11 +1,8 @@
 # Historic Video Defect Discovery and Acceptance Plan
 
-**22 December 2026: start at [§4.9](#49-edge-faults-better-sources-and-the-one-re-cut-batch-2026-12-22).** Every sermon and talk edge was listened to, the
-faults are fixed in code (live since 22 December, `9b9dc9cba`), and better source files are built for 54 services.
-Nothing has been re-cut or re-processed. A trial of six services comes before the batch; the operator said not yet.
-That trial is not the six services published on 21 December.
-**Next, from 25 December:** the cut-planner tidy-up is merged ([#1471](https://github.com/GarethClarridge/crockenhill/issues/1471), register G31; no cut moved). [#1505](https://github.com/GarethClarridge/crockenhill/issues/1505) is merged, and the five new services (R24) were
-processed and heard the same day, with nothing published. Results, and the next step, are in §4.9 part 6. Fixes go into the code weekly services use (register G30).
+**27 December 2026.** Start at [§4.9 part 8](#8-trial-of-six-and-decision-audit-2026-12-27).
+The local trial finished. One sermon passed automatically. Listening and batch approval remain open.
+[#1554](https://github.com/GarethClarridge/crockenhill/issues/1554) tracks the replay without hand decisions (G33). These six are separate from the production release below.
 
 **21 December 2026.** The local processing round closed on 9 December. Six automatic evening
 services are now published on production. Exact audit passed 6/6. Keep 703 out pending real
@@ -194,7 +191,7 @@ these 57 plus 60 outside historic operations. Do not add the two lists together.
 - [x] 1332 remains recorded as an extraction failure. **Superseded 12-22 (G24, G26):** a whole local
   recording was found, so 1332 gets a new run from it in the [§4.9](#49-edge-faults-better-sources-and-the-one-re-cut-batch-2026-12-22) batch. Keep the
   earlier cut until then and do not retry the old source.
-- [ ] Finish the [§4.9](#49-edge-faults-better-sources-and-the-one-re-cut-batch-2026-12-22) batch ([#1467](https://github.com/GarethClarridge/crockenhill/issues/1467)): trial of six, then the rest. Not authorised yet.
+- [ ] Finish the [§4.9](#49-edge-faults-better-sources-and-the-one-re-cut-batch-2026-12-22) batch ([#1467](https://github.com/GarethClarridge/crockenhill/issues/1467)): trial ran on 12-27. Repairs and listening remain open. The rest is on hold.
 - [ ] Work through current in-scope holds via §4.8, then W15 and §§4.3–4.6 for acceptance.
   Recheck the [service inventory](SERVICE-REVIEW-BACKLOG-2026-12-09.md) after each group.
   Do not repeat W14. The separate audio archive is deferred (register G21). The pipeline
@@ -3402,9 +3399,8 @@ of; 1332 (retry or accept the short source) and 1305 (single-run re-extract) are
 
 ### 4.9 Edge faults, better sources and the one re-cut batch (2026-12-22)
 
-**State.** Fixes live on production since 12-22 (`9b9dc9cba`). Source files built and checked. Nothing re-cut,
-re-processed or dispatched. **The operator was asked for the trial on 12-22 and said not yet.** Tracked as
-[#1467](https://github.com/GarethClarridge/crockenhill/issues/1467). Rulings: register G23–G26, G28, K24, K25, E34, E35, A7.
+**State, 12-27.** The trial ran locally. The remaining batch is on hold. Part 8 updates the earlier readiness review.
+Tracked as [#1467](https://github.com/GarethClarridge/crockenhill/issues/1467). Rulings: register G23–G26, G28, K24, K25, E34, E35, A7.
 
 **1. What the listening audit found.** Every start, end and join of the 648 finished sermons and talks was
 listened to by an audio model and flagged ones rechecked against the source. **62 recordings have words lost,
@@ -3451,7 +3447,7 @@ its finished file before cutting. Per-run detail is in
 - [x] Fix the faults; build and check the sources.
 - [x] **Merged 12-25.** Make clips for services with no sermon ([#1505](https://github.com/GarethClarridge/crockenhill/issues/1505)) before the batch, so that none is processed twice. Of the runs on this Mac, 978 and 1144
   have songs or talks and no sermon. Group F is a carol service, so it may be a third.
-- [ ] Operator's go for the trial and its spend.
+- [x] Initial local trial ran on 12-27. No further spend or dispatch authorised here.
 - [x] **Importer dry run on `manifest-draft.json`, on the operator's go (12-25).** Accepted: 55 entries, no errors, 79.8 GiB needed and 154.7 GiB free.
   Manifest hash `c556dead…`, plan hash `e9141448…` (`storage/scratch/importer-practice-20261225/`). It skips 53 entries whose old runs still stand; only
   2020-12-20 evening and 2021-03-14 morning would go. The joins were not tried, because those two are single files.
@@ -3459,15 +3455,15 @@ its finished file before cutting. Per-run detail is in
   the sermon and runs from before 2 December have none. It now also accepts the order of events (the run cut its sermon, then the row appeared, with no
   earlier run of that service). That proves 49, including 1132, 1187, 1185 and 1332. **Still refused, rightly:** 1380, 1381, 18430 and 18431 took over
   an older sermon row, and 18421 has an earlier run (919). They need a decision before the batch, not before the trial.
-- [ ] Prepare a new operation for this manifest. The old one is bound to the frozen manifest, so it can't dispatch these files.
+- [x] New operation prepared for the trial (part 8). Check its binding again before any further dispatch.
 - [ ] Save the old runs' titles, speaker names and review answers, **and build a way to put them back**.
   `historic-import:retire-run` deletes the old sermon record, and nothing carries over by itself. On 12-23 the 54 runs held
   20 structure answers (18 runs), 20 hand-set preachers, 18 sections with content holds and 1 operator edge. Built
-  25 December; 1187 proves it in the trial of six, because 1132 has no hand decisions.
+  25 December. Only a dry run of restoration was recorded for 1187. Under G33, compare the fresh result first.
 - [ ] Group F: check the right to publish it before release. Part of it shows a choir in another building, with subtitles, so it may be
   someone else's film. The email plan for that evening may say.
 - [ ] Check free space first. On 12-24: Sonnics 69 GiB (after the new recordings were copied), this Mac 28 GiB, Staging 176 GiB.
-- [ ] Trial of six, heard by the operator: 1132, 1187, 1185, 1332, 1049 and 1308. Put off to another session (operator, 25 December); it still needs a yes.
+- [ ] Operator listening and acceptance of the six after repairs (part 8).
 - [ ] Price the whole batch from the trial. Known so far: the five-service trial used about $0.06 in all, or 1.2 cents a service (64 calls, all on flex;
   prices of 12-02), so about $0.08 for the trial of six. The earlier figure here was about $0.10 a service for structure draws. The K16 votes
   (about 90 sermons) and other calls are not priced.
@@ -3513,7 +3509,7 @@ The old `HistoricWork/staging` and `HistoricWork/calibration-corpus` files (58 G
 copies of recordings still on Sonnics. The log is `storage/scratch/sonnics-space-20261224/deleted.jsonl`. Keep
 `HistoricWork/reclaimed-20260826`: it holds the 2003–13 audio, and most of it has only one other local copy that was found.
 
-**6. Readiness review (12-23).** Read-only: plans, code, the local database and the December audit files. No tests, dry run
+**6. Readiness review (12-23, before the trial).** Part 8 supersedes the proposed order below. Read-only: plans, code, the local database and the December audit files. No tests, dry run
 or listening. **Verdict: close to ready for the trial of six, not for the whole batch.**
 
 | Finding | Evidence | Where it goes |
@@ -3582,8 +3578,7 @@ The trial tested the cuts, not the weekly publishing step.
 **Carry-over ([#1467](https://github.com/GarethClarridge/crockenhill/issues/1467)), built 25 December.** `historic-import:apply-carried-decisions` puts saved decisions on the run that
 replaces an old one. It reports unless given `--apply`, never overwrites a later decision, and refuses anything it cannot match. The file is
 `storage/scratch/carry-over-20261225/decisions.json`: 34 of the 54 services, with 20 preachers, 8 edges, one talk speaker and 3 content holds, all timed on the new
-recording. The 20 structure answers are only shown for comparison. **1132 has no hand decisions, so 1187 proves the carry-over in the trial of six**
-(a preacher and a sermon start).
+recording. The 20 structure answers are only shown for comparison. 1187 was chosen to check a preacher and a sermon start. The trial checked the proposed restoration by dry run only (part 8).
 
 **Check on finished cuts ([#1469](https://github.com/GarethClarridge/crockenhill/issues/1469)): built, tested and taken out again, 25 December.** It held a
 finished sermon or talk whose start or end fell inside a sound. On old cuts it looked useful: 60 of 118 known faults found, 18 of 210 good cuts stopped. On cuts
@@ -3601,7 +3596,7 @@ December audit.
 **The five faults that page found:**
 
 - **1306:** opens on the song's end and "Good. Please be seated". Known (E35): set by hand.
-- **1308:** leaves out the reading's announcement. Known (K19). It is in the trial of six, from a better source.
+- **1308:** leaves out the reading's announcement. Known (K19). The trial used the existing run. See K25 and part 8 for the later decision.
 - **1059:** opens inside "Bibles". The recording is silent until that moment, so its first sound is the middle of a word.
 - **981 and 1348:** end on a song announcement. Three more endings were accepted with "ideally wouldn't have" the same thing (1038, 1064, 1327), and four that
   announce a song were accepted without comment (1229, 1287, 1300, 18433). Of 278 talks, roughly a third end on one. E34 lets a finished talk do that, but does not say
@@ -3669,12 +3664,184 @@ measured was compared with the operator's saved answers and with the recording. 
 These are group D in `BATCH-PLAN.md`: 34 songs and 3 other edges, whose times are the rule's test, not settings. Evidence for
 [#1470](https://github.com/GarethClarridge/crockenhill/issues/1470) and [#1469](https://github.com/GarethClarridge/crockenhill/issues/1469).
 
+#### 8. Trial of six and decision audit (2026-12-27)
+
+**Batch held.** About 1¾ hours locally. Four of the 55 items were dispatched, leaving 51 pending. Three completed and
+one stopped. The other two trial services used existing runs. No operator listening page yet. The one automatic pass
+below is a timing comparison. It does not establish acceptance of the finished files. The earlier cost estimate is
+still an estimate. [#1467](https://github.com/GarethClarridge/crockenhill/issues/1467) owns listening, pricing and the batch.
+
+| Service | Run | First result and what survives |
+|---|---|---|
+| 14 Mar 2021 | 1332 → 32826 | End 3329.96 s against 3330.233 s on the new clock. Two played recordings correctly have no song clip. |
+| 5 Sep 2021 | 1308 | Automatic start 1516.9 s includes Colossians 4. Re-cut by hand at 1557.7 s for Matthew 5 (K25). Score the original plan. |
+| 9 Nov 2025 | 1049 | Dry run moves the sermon after the reading from 2039.2 to 2034.5 s, restoring “Will you please sit down?” Existing sermon kept. Cause unknown. |
+| 4 Feb 2024 | 1185 → 32824 | About 14 s of silence at the join. “Your Word” held because singing may continue about 4 s beyond the cut. |
+| 28 Jan 2024 | 1187 → 32825 | About 9 s of silence at the join. The model named the same preacher as the old decision. |
+| 13 Oct 2024 | 1132 → 32823 | All four drafts agreed on the Zimbabwe update. Validation rejected a talk against a prayer item before cutting. The order lists it twice and the slide filename affected the match. One similar prior case found. |
+
+Local evidence under `storage/scratch/trial-of-six-20261227/` includes `operation.txt`, `dispatch.txt`, `progress.txt`,
+`before-recut.ser`, `dry-1049.txt`, `dry-1308.txt` and `recut-1308.txt`. Both `carry-2103.txt` and `carry-2401.txt`
+are dry runs. Keep `storage/scratch/carry-over-20261225/decisions.json` for comparisons on the replacement recordings.
+Songs and talks still need listening (#1470), alongside the finished-cut checks (#1469).
+
+**First decision audit (G33, [#1554](https://github.com/GarethClarridge/crockenhill/issues/1554)).** On this Mac, 466 whole-service runs without a superseding run
+(408 completed, 58 failed), 4,920 sections and 648 linked sermon or talk records. This snapshot excludes replaced
+runs and does not cover every earlier listening decision. The 734 evaluation rows overlap.
+
+| Evidence | Rows | Interpretation |
+|---|---:|---|
+| Structure answers | 315 | 195 choices, 100 acceptances, 8 removals, 6 corrections and 6 deferrals |
+| Sermon speakers | 125 | Identification skipped after 89 hand confirmations and disabled for 36. No independent prediction from those runs. |
+| Talk speakers | 17 | 13 overrides, two free-text names and two proposal confirmations. Excludes 273 automatic acceptances. |
+| Composition and section reviews | 18 + 33 | Compare selected passages and classifications before using answers. |
+| Content holds on sections | 195 | 39 open, 82 released, 74 cleared. Includes machine findings. Check the original fault and the reason for release separately. |
+| Cut times | 27 | 21 song, five sermon and one talk boundary |
+| Damaged reading examples | 4 | K24 (1352, 1327, 1323) and K25 (1308) |
+
+**Replay limits.** In `storage/scratch/decision-audit-20261227/`, start with `cases.csv` and `comparison.csv`.
+`detail.json` feeds `export.py`. Use only the control column from `edges.json` because the first attempt retained cached
+answers. `stripped.php` removed the cut answers in memory and `replayed.json` contains the two matching passes.
+`compare.py` checks the pairing and repeat. Other decisions and previously prepared evidence remained in place.
+Five cuts were within 0.5 s, 20 differed by more and two were inconclusive (1140 no segments, 1309 missing word timings).
+A difference alone does not prove a fault. Check 1148 (+84.8 s) and 1042 (+79.24 s) for hymn announcements and song
+starts for lost music against the current policy in part 7. No media rendered or changes written to the database by this audit.
+
+**Where to resume.** Start with the January and February joins. The raw feed contains room noise. Noise reduction
+turns it into silence and stretched first-word timings start the cut early. The muted-feed check correctly stayed out.
+Compare actual speech onset before and after processing on the roughly 25 candidates with gaps of at least 8 s and
+on good joins, including quiet speech and deliberate pauses. Evaluate damaged readings separately. K25 lost the first
+31 s almost entirely before the volume jumped mid-verse. Test retaining the next intact reading against K24 and intact
+multiple readings before generalising. For October, replay the four drafts, the earlier example and real contradictions
+before relaxing the check. Trace 1049 through the planner. Use shared weekly logic (G30).
+
+The target is six correct automatic results. Keep saved decisions as evidence, preserve holds and withhold uncertain
+outputs. A full replay without hand decisions, independent speaker evaluation and checks on unseen services (#1468)
+remain outstanding. This record grants no further dispatch, paid calls, release or restart of weekly processing.
+
+**27 December, next local replay.** The batch remains held. The following are development results in the
+shared planner. No new media was made. Keep the earlier results above as the baseline.
+
+| Service | Without cut or composition answers, on saved sections | From four saved drafts without rulings |
+|---|---|---|
+| February | 2106.88 → 2119.85, one second before the denoised onset | Valid, no disputes. K16 answer unavailable for this projection. |
+| January | 1233.79 → 1244.42, same margin | Valid, no disputes. Same join. |
+| November | 2034.54 → 2038.69, after the seating request | Same join. Two filler questions before checking their effect on cuts. |
+| September | 1516.90 → 1557.66, Matthew 5 after a fragment of Colossians | One filler question. K16 answer unavailable for this projection. |
+| March | 3329.82 end before rendering | Valid, no disputes. K16 answer unavailable for this projection. |
+| October | No completed sections | Four invalid drafts now valid. No disputes. Word times unavailable at 1227.60–1235.44. |
+
+October and the previous example both name a partner update with initials matching a prayer focus. A distinct prayer
+follows. Resolve the link to the prayer without relaxing the validator. In 47 stored incompatible-item examples,
+five conflicts cleared, 36 persisted and six could not be reproduced from the current item records including retired
+ones. The separate four-draft test used each run's input snapshot. The read-only projection uses derived rows and
+synthetic IDs. It cannot establish the production cut where the question differs from the one banked.
+No new K16 answers have been requested. Review the title, timing and prompt identities before paying for any.
+
+The old seating check required music. A complete direction followed by a measured pause can now go after the
+music has stopped. Do not split mixed directions from the same line. For detached joins the measurement must
+match both cuts and the evidence identity. Keep the original measurement point on repeat. A complete earlier
+line or an earlier denoised sound run vetoes the move. The first archive screen (before adding the single-span
+seating case and whole-reading dropout test) saw nine denoised moves, one seating move and one partial reading
+move in 408 completed runs. 281 returned segments without review, 26 with review and 101 no segments. Those
+are planner outcomes with existing section decisions, not accepted files. None of the five December 25 controls
+(32788–32792) moved in that screen. These are previously heard controls, not a new blind sample.
+
+K24 omitted the reading on 1323 and 1352. On 1327 the current structure has no reading between the prayer and
+sermon. The transcript announces readings in that gap and 61% of measured samples are at or below −80 dB.
+The prayer is no longer treated as adjacent. All three still have review gates in the resulting plans.
+The additional candidate 1322 loses an invitation to turn to Genesis 48 with no recorded reading following it.
+Check its new start by ear. The rule counts only continuous dropouts of at least 15 seconds covering a majority
+of the interval. This is a candidate policy, not an operator ruling. The 523-reading screen concerns completed
+runs with join evidence and does not include failed K24 runs.
+
+**Local evidence** in `storage/scratch/decision-audit-20261227/` (private, ignored by git):
+
+- `baseline.txt`, `automatic.txt`, `project-time.ndjson` distinguish edge-only, composition plus edge, and
+  new projection. Discard `project.ndjson`, whose synthetic columns sorted times as text. `structure.php` and
+  `shard.php` run the saved four-draw replay without rulings or cut-neutrality suppression. `score.py` generates
+  `audit-scored.csv`, `answer-free.csv` and `listening.csv`. A changed ID, span or disputed item is not a wrong answer by itself.
+- 734 records cover 317 runs. `replaced.csv` adds 22 observations from 46 replaced runs. The separate 34-service
+  carry-over file holds eight edges, 20 preachers, one talk speaker, 20 structure answers and three holds.
+  Do not add these counts. The 22 December `rulings-review.csv` reopens 13 of 37. `earlier-song-answers.csv`
+  has 64 answers on 61 distinct edges, including starts heard before the change of policy.
+- `voices-clean.php` strips the subject's name, filters references before counting or ranking, excludes the entire
+  date and identical audio hashes and uses the shared naming rule. Identical verdicts with and without the extra
+  hash exclusion. 120/125 sermon identities and 9/17 talk identities matched, 13 abstentions and no wrong names.
+  Written mentions, linked service, talk type and the current alias list remain. This does not prove a new speaker.
+- `composed-after.ndjson` removes the composition answers. Of 18 reviews, six matched section IDs (three still held),
+  twelve differed (eight held). Reconcile replaced section IDs before scoring. Of 33 section reviews, 16 concern talk
+  type alone, five include speaker, two placement and ten lack a specific answer key. Of 39 open holds, 26 concern
+  source audio and eight boundaries. Keep all holds. Cleared and released states do not by themselves validate the cut.
+- `compared.ndjson` has source levels around all 27 saved times, 25 proposals and 20 finished edges. Seven recorded
+  finished paths were unavailable. `notes.ndjson` adds unbound scratch note tracks for diagnosis only, never publication.
+  13/19 song starts land within half a second. Section 2918 still loses 16.82 seconds with 65% held notes. Investigate
+  the music and speech classification. 1148 and 1042 end on unresolved K16 answers with no last line. Both retain
+  hymn introductions after Amen and are withheld. 1140 lacks K16 and 1309 lacks word times. With supplementary
+  tracks and K25 the timing count is 16 close, nine different, two missing. Content review remains necessary.
+- `trial-listening.csv` locates the 21 song and talk sections. 17 quarantine files decoded, matching planned duration
+  to about 1 ms. Three have no candidate, and the old non-applicable 1573 path is missing. Your Word ends at
+  2104.30 with −31.1 dBFS in its last quarter second. This does not distinguish a held note from continued singing.
+  Keep the existing warning. No listening acceptance or independent verification of all cuts yet.
+- `cost.txt` uses the 2 December snapshot and local usage log. 31 attributable chat calls cost an estimated $0.05354,
+  three unassigned $0.00334. At four attempts per 103 minutes, 51 more take about 22 hours and $0.73 including
+  those unassigned calls. At three completions per window, about 29 hours and $0.97. Neither scenario includes
+  extra retries, unlogged calls or a different provider. This is not a spending approval.
+
+**Claude handover, 27 December 2026, #1554 and #1467 still open.** Read AGENTS.md first and preserve the entire
+dirty checkout, including the original four plan edits and the new untracked
+`app/Services/ChurchService/OutputEdges/OutputPasses/SpokenOpening.php`. Committed to master later that day, after the review below.
+Do not dispatch, spend, overwrite media, remove overrides, lift holds, publish or restart processing. Check
+active passes and the testing database before tests. The full suite in `full3.log` passed (14,207 tests,
+one skipped, 11 PHPUnit notices), PHPStan passed (`stan3.log`), Pint ran on changed PHP paths because Git
+ownership blocked dirty-mode discovery. The deliberately changed snapshots cover 1308, 1352 and 1322.
+Earlier failed suite logs are retained. See the 27 December comments on both GitHub issues.
+
+The structure replay finished. Combine `structure.ndjson` (first 76) and `replay-0.ndjson` through
+`replay-4.ndjson` (110 more) using `score.py`. All 315 structure questions are accounted for across 181
+runs plus five additional trial runs. 20 exact type and span matches, 117 same type with overlapping
+but different spans, 25 absences as ruled, 107 disputed, 13 on invalid results, 19 possible omissions
+or reclassifications, seven possible inclusions, six deferrals and one acceptance with no target.
+These are overlap screens, not confirmed false-positive or false-negative counts. All five December 25
+controls validated, with two talk disputes on 32788 and a song dispute on 32791. No truly unseen run.
+Of 19 reviewed talk types, the original proposals matched 11, conflicted on four and abstained on four.
+See `talk-types.csv`, `holds.csv` and the 734-row `audit-scored.csv`. Keep all review mechanisms.
+
+**Review of the handover, 27 December, evening (Claude).** The complete archive was replayed on the final code against the
+committed code: 1,340 runs, 360 with cuts, with and without the saved edge answers. **16 services change with the answers in
+place, and 1308 as well without them.** This replaces the earlier screen, which ran before the last code change and missed 962 and 1211.
+
+| Rule | Services whose cut moves | Check |
+|---|---|---|
+| Silence before the second part | 962, 1045, 1109, 1112, 1211, 1212, 1216, 1255, 1257, 32824, 32825 | Local Whisper on each removed stretch (6 to 19 s) found no speech, and each new start opens on the first word. 962 and 1112 were already held. |
+| Request to sit | 1049 | Removes only "Will you please sit down?" |
+| Lost reading | 1322, 1323, 1327, 1352 | The last three are K24's and stay held. 1322 is new: about 22 s of its 5-minute reading is left, and that is only the invitation to turn to Genesis 48. The general rule leaves it out, with no ruling of its own (K24, 12-27). |
+
+One fault found and fixed, failing test first: the new opening rule could move a start the operator had already answered. No
+archive cut depended on it. Scripts and results: `storage/scratch/spoken-opening-review-20261227/`.
+
+This closes the join, archive and answer-bypass checks in step 2 below. Still open there: 1148 and 1042, both held.
+
+Continue in this order:
+
+1. Trace K16 prompt identity on the fresh projected structures in `project-time.php` against the recorded
+   sections. Preserve identity checks. Use read-only SQL and no provider calls. October needs audio timing
+   evidence that was never banked. The normal cut probe writes temporary rows even though it rolls back.
+   The scratch projection avoids those writes. Prove the effect of the three filler disputes independently.
+2. Recheck the nine moved joins against sound, especially quiet openings, and 1322 before accepting the new
+   dropout policy. Re-run the complete archive screen on the final code. Verify that no explicit edge answer
+   or safety gate is bypassed. Resolve 1148 and 1042 from complete thought and prayer endings.
+3. Review 2918 and the six other numerical song discrepancies in `listening.csv`, bind music measurements
+   to their sources, and check the trial clips in `trial-listening.csv`. Keep Your Word held. No audio was
+   rendered. Finish semantic reconciliation of the structure, composition and hold discrepancies, evaluate
+   real unseen services only when authorised, and retest before any release decision.
+
 ## 5. Go/no-go
 
 | Decision | Recorded status / next evidence |
 |---|---|
 | Last-round readiness | Superseded by the 9 December closure. Use §4.0 for remaining work. |
-| Processing | **12-09: the last round is finished and closed (166 completed, 48 held, 1332 failed); no further corpus-wide dispatch. Held runs are answered through the routine review pages (§4.8); repairs on named runs only (§4.6).** **12-22: the named repairs are the [§4.9](#49-edge-faults-better-sources-and-the-one-re-cut-batch-2026-12-22) batch; its trial, spend and dispatch are not authorised.** Earlier: November round and named repairs closed. K19 reach-back built and ruled 11-06, not yet applied; it and the other later built fixes need the measured routes and output checks above. No new dispatch authority. |
+| Processing | **12-09: the last round is finished and closed (166 completed, 48 held, 1332 failed); no further corpus-wide dispatch. Held runs are answered through the routine review pages (§4.8); repairs on named runs only (§4.6).** **12-27: the §4.9 trial ran locally. Acceptance failed. Further dispatch and spend remain on hold.** Earlier: November round and named repairs closed. K19 reach-back built and ruled 11-06, not yet applied; it and the other later built fixes need the measured routes and output checks above. No new dispatch authority. |
 | Content acceptance | Incomplete. Recheck the earlier ten stale main generations against current hashes; other coverage, content and editorial obligations are in the audit ledger. The old 21-container-path incident is resolved, not an outstanding loss. |
 | Production convergence and delivery | Fresh programme census, rehearsal and destination verification still required. |
 | Public release | No batch authorised; programme §8 owns the separate act. |

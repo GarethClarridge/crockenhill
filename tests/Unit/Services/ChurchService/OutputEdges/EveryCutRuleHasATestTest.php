@@ -18,6 +18,7 @@ use App\Services\ChurchService\OutputEdges\OutputPasses\SentenceStarts;
 use App\Services\ChurchService\OutputEdges\OutputPasses\SentenceTheRecordingJoins;
 use App\Services\ChurchService\OutputEdges\OutputPasses\SongChangeDip;
 use App\Services\ChurchService\OutputEdges\OutputPasses\SongsMusic;
+use App\Services\ChurchService\OutputEdges\OutputPasses\SpokenOpening;
 use App\Services\ChurchService\OutputEdges\OutputPasses\UnresolvedIntervals;
 use App\Services\ChurchService\OutputEdges\SongEnds\AgreedSpeech;
 use App\Services\ChurchService\OutputEdges\SongEnds\LastNote;
@@ -101,6 +102,7 @@ class EveryCutRuleHasATestTest extends TestCase
         OperatorEdges::class => [OperatorOutputEdgeTest::class, 'an_end_set_by_ear_is_not_moved_by_word_timings'],
         OutOfDeadFeed::class => [SongEndEdgesCandidateTest::class, 'only_a_verified_zero_prefix_moves_the_song_start'],
         PastTheSongsLastNote::class => [WordTimedOutputEdgesTest::class, 'a_spoken_start_waits_for_the_songs_last_note_to_die_away'],
+        SpokenOpening::class => [WordTimedOutputEdgesTest::class, 'a_detached_opening_uses_verified_denoised_speech_when_the_first_line_is_stretched'],
         RecordingEnd::class => [SongEndEdgesTest::class, 'a_section_ending_just_past_the_source_is_planned_to_the_source_end'],
         SentenceStarts::class => [WordTimedOutputEdgesTest::class, 'a_spoken_start_does_not_open_on_the_item_before_it'],
         SentenceTheRecordingJoins::class => [RuledEndingsRegressionTest::class, 'a_start_at_the_recordings_opening_is_not_moved_into_the_sentence_it_joins'],

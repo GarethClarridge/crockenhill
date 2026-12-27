@@ -26,10 +26,9 @@ touched `.env` or production data. It is a running list, not a complete audit.
 The observation passed on 22 December and the deployment hold is lifted.
 Weekly processing remains paused. No further whole-video pass.
 
-**Edge faults and better sources, 22 December.** [Video plan §4.9](HISTORIC-VIDEO-DEFECT-DISCOVERY-AND-ACCEPTANCE-2026-08-29.md#49-edge-faults-better-sources-and-the-one-re-cut-batch-2026-12-22)
-owns the one re-cut batch ([#1467](https://github.com/GarethClarridge/crockenhill/issues/1467)): fixes live, new source files ready for 55 services, nothing
-re-processed. The trial of six waits for the operator's go. Part 6 holds the 23 December readiness review and its order.
-**Next, 25 December:** the recordings made since 30 August are on Sonnics and checked. The cut-planner tidy-up, AM15 ([#1471](https://github.com/GarethClarridge/crockenhill/issues/1471), register G31), and clips for services with no sermon ([#1505](https://github.com/GarethClarridge/crockenhill/issues/1505)) were merged on 25 December. Five of the new recordings were then processed and heard with nothing published (R24), and the faults they showed are fixed. Next: replay the closing-prayer fix ([#1541](https://github.com/GarethClarridge/crockenhill/issues/1541)), listen to a sample of songs ([#1470](https://github.com/GarethClarridge/crockenhill/issues/1470)) and check finished cuts automatically ([#1469](https://github.com/GarethClarridge/crockenhill/issues/1469)), then the trial of six on the operator's go.
+**27 December.** The [re-cut trial](https://github.com/GarethClarridge/crockenhill/issues/1467) ran locally. Only one of six sermons came out right automatically.
+The batch is on hold. Start at [video plan §4.9 part 8](HISTORIC-VIDEO-DEFECT-DISCOVERY-AND-ACCEPTANCE-2026-08-29.md#8-trial-of-six-and-decision-audit-2026-12-27) for the results, local evidence and next replay.
+[#1554](https://github.com/GarethClarridge/crockenhill/issues/1554) tracks reproducing decisions without hand answers, including editorial ones (register G33).
 
 **The import only orchestrates the weekly logic (operator, 24 December, register G30).** There should be as little separate logic as
 possible, so a fix goes into the code both use. [#1503](https://github.com/GarethClarridge/crockenhill/issues/1503) lists where the code falls short: [#1504](https://github.com/GarethClarridge/crockenhill/issues/1504) (done 25 December) was needed before weekly

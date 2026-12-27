@@ -19,6 +19,7 @@ use App\Services\ChurchService\OutputEdges\OutputPasses\SentenceStarts;
 use App\Services\ChurchService\OutputEdges\OutputPasses\SentenceTheRecordingJoins;
 use App\Services\ChurchService\OutputEdges\OutputPasses\SongChangeDip;
 use App\Services\ChurchService\OutputEdges\OutputPasses\SongsMusic;
+use App\Services\ChurchService\OutputEdges\OutputPasses\SpokenOpening;
 use App\Services\ChurchService\OutputEdges\OutputPasses\UnresolvedIntervals;
 
 /**
@@ -46,6 +47,7 @@ use App\Services\ChurchService\OutputEdges\OutputPasses\UnresolvedIntervals;
 class OutputPasses
 {
     public function __construct(
+        private readonly SpokenOpening $spokenOpening,
         private readonly AfterSongSound $afterSongSound,
         private readonly AnsweredEdges $answeredEdges,
         private readonly AnswerIdentity $answerIdentity,
@@ -91,6 +93,9 @@ class OutputPasses
         $audit = $this->answerIdentity->apply($evidence, $output->composedSpans, $output->songEnds, $output->sermonEnd, $cues, $output->levels, $output->timeline, $audit);
         $spans = $this->answeredEdges->apply($evidence, $spans, $audit);
         $spans = $output->songEnds ? $spans : $this->unresolvedIntervals->apply($evidence, $detected, $spans, $audit);
+        if (! $output->songEnds) {
+            $spans = $this->spokenOpening->apply($evidence, $cues, $spans, $audit);
+        }
         $spans = $this->operatorEdges->apply($evidence, $detected, $spans, $audit, $edgeAnswers);
 
         return $this->recordingEnd->apply($output, $spans, $audit);

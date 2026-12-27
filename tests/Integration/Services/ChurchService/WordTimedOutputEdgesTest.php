@@ -15,9 +15,12 @@ use App\Models\ServiceSection;
 use App\Models\Song;
 use App\Services\ChurchService\CueSafeExtractionPlan;
 use App\Services\ChurchService\DependentSongOpening;
+use App\Services\ChurchService\JoinSpeechEvidence;
 use App\Services\ChurchService\OutputEdgeAnswers;
+use App\Services\ChurchService\OutputEdges\EdgeDecision;
 use App\Services\ChurchService\OutputEdges\EdgeReason;
 use App\Services\ChurchService\OutputEdges\OutputEdgeEvidence;
+use App\Services\ChurchService\OutputEdges\OutputPasses\SpokenOpening;
 use App\Services\ChurchService\OutputEdges\SongEnds\SpeechAfterSong;
 use App\Services\ChurchService\OutputEdges\WordEdges\WordPlacedEdge;
 use App\Services\ChurchService\OutputEdgeWordTimings;
@@ -2498,5 +2501,63 @@ class WordTimedOutputEdgesTest extends TestCase
         $identity = app(OutputEdgeWordTimings::class)->identity($log, ['start' => max(0.0, $cue['start'] - 1), 'end' => $cue['end'] + 1]);
         $key = hash('sha256', json_encode($identity, JSON_THROW_ON_ERROR | JSON_PRESERVE_ZERO_FRACTION));
         app(ServiceArtifactStorage::class)->putJson($log->processing_id, 'edge-words-'.$key, ['identity' => $identity, 'words' => $words, 'compute_seconds' => 1.0]);
+    }
+
+    #[Test]
+    public function a_detached_opening_uses_verified_denoised_speech_when_the_first_line_is_stretched(): void
+    {
+        $log = $this->logWithCues([['start' => 3000.0, 'end' => 3016.0, 'text' => 'Please open your Bibles.']]);
+        $this->withLevels($log, []);
+        $this->bankStart($log, 3000.0, []);
+        $check = app(JoinSpeechEvidence::class);
+        $join = ['end' => 2500.0, 'start' => 3000.0, 'touching' => false, 'dead_start' => 14.0, 'dead_end' => 0.0, 'dead_speech' => 14.0, 'evidence' => 'complete', 'start_cuts_in' => false, 'evidence_identity' => $check->evidenceIdentity($log, 2500.0, 3000.0)];
+        $log->writeProcessingMetadata(static fn (array $m): array => [...$m, 'join_check' => ['rule' => $check::RULE, 'joins' => [$join]]]);
+        $plan = app(CueSafeExtractionPlan::class)->forSpans($log->fresh(), [['start_time' => 2100.0, 'end_time' => 2500.0], ['start_time' => 3000.0, 'end_time' => 4200.0]]);
+        self::assertSame(3013.0, $plan['segments'][1]['start_time']);
+        foreach ([['dead_speech' => 1.0], ['start_cuts_in' => true], ['evidence_identity' => 'stale'], ['end' => 2499.0]] as $change) {
+            $log->writeProcessingMetadata(static fn (array $m): array => [...$m, 'join_check' => ['rule' => $check::RULE, 'joins' => [[...$join, ...$change]]]]);
+            $kept = app(CueSafeExtractionPlan::class)->forSpans($log->fresh(), [['start_time' => 2100.0, 'end_time' => 2500.0], ['start_time' => 3000.0, 'end_time' => 4200.0]]);
+            self::assertSame(3000.0, $kept['segments'][1]['start_time']);
+        }
+    }
+
+    #[Test]
+    public function a_reading_that_returns_mid_verse_after_signal_loss_keeps_the_next_reading(): void
+    {
+        $log = $this->logWithCues([['start' => 3000.0, 'end' => 3028.0, 'text' => '...and peace.'], ['start' => 3029.0, 'end' => 3033.0, 'text' => 'And then Luke chapter 6 and verse 1.']]);
+        $this->withLevels($log, [[3000, 3025, -70], [3028, 3029, -65]]);
+        $this->bankStart($log, 3000.0, []);
+        $unconfirmed = app(CueSafeExtractionPlan::class)->forSpans($log->fresh(), [['start_time' => 3000.0, 'end_time' => 3100.0], ['start_time' => 3100.0, 'end_time' => 4200.0]]);
+        self::assertSame(3000.0, $unconfirmed['segments'][0]['start_time']);
+        ServiceSection::factory()->create(['media_processing_log_id' => $log->id, 'section_type' => ServiceSectionType::BibleReading, 'start_time' => 3000.0, 'end_time' => 3100.0]);
+        $plan = app(CueSafeExtractionPlan::class)->forSpans($log->fresh(), [['start_time' => 3000.0, 'end_time' => 3100.0], ['start_time' => 3100.0, 'end_time' => 4200.0]]);
+        self::assertEqualsWithDelta(3028.5, $plan['segments'][0]['start_time'], 0.11);
+    }
+
+    #[Test]
+    public function a_standalone_seating_request_goes_even_when_the_music_has_already_stopped(): void
+    {
+        $log = $this->logWithCues([['start' => 3000.0, 'end' => 3002.0, 'text' => 'Will you please sit down?'], ['start' => 3005.0, 'end' => 3010.0, 'text' => 'Can I invite you to turn to Romans?']]);
+        $this->withLevels($log, [[3002, 3005, -65]]);
+        $this->bankStart($log, 3000.0, []);
+        $plan = app(CueSafeExtractionPlan::class)->forSpans($log->fresh(), [['start_time' => 2100.0, 'end_time' => 2500.0], ['start_time' => 3000.0, 'end_time' => 4200.0]]);
+        self::assertEqualsWithDelta(3004.5, $plan['segments'][1]['start_time'], 0.11);
+        $single = app(CueSafeExtractionPlan::class)->forSpans($log->fresh(), [['start_time' => 3000.0, 'end_time' => 4200.0]]);
+        self::assertEqualsWithDelta(3004.5, $single['segments'][0]['start_time'], 0.11);
+    }
+
+    #[Test]
+    public function a_start_the_operator_answered_is_not_moved_past_a_seating_request(): void
+    {
+        $log = $this->logWithCues([['start' => 3000.0, 'end' => 3002.0, 'text' => 'Will you please sit down?'], ['start' => 3005.0, 'end' => 3010.0, 'text' => 'Can I invite you to turn to Romans?']]);
+        $this->withLevels($log, [[3002, 3005, -65]]);
+        $evidence = new OutputEdgeEvidence($log->fresh());
+        $spans = [['start_time' => 3000.0, 'end_time' => 4200.0]];
+        $unanswered = [];
+        self::assertEqualsWithDelta(3004.5, app(SpokenOpening::class)->apply($evidence, $evidence->cues(), $spans, $unanswered)[0]['start_time'], 0.11);
+
+        $answered = [EdgeDecision::placed(0, 'start', 2998.0, 3000.0, EdgeReason::OperatorAnsweredEdge)->toArray()];
+        self::assertSame($spans, app(SpokenOpening::class)->apply($evidence, $evidence->cues(), $spans, $answered));
+        self::assertCount(1, $answered);
     }
 }

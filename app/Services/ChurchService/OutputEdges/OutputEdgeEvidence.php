@@ -366,6 +366,16 @@ final class OutputEdgeEvidence
     }
 
     /**
+     * The join check's measures where two parts were cut apart, or null when it was made on other cuts or evidence.
+     *
+     * @return array<string, mixed>|null
+     */
+    public function detachedJoin(float $end, float $start): ?array
+    {
+        return app(JoinSpeechEvidence::class)->recordedJoinAt($this->run, $start, $end);
+    }
+
+    /**
      * The join recorded at a cut ({@see JoinSpeechEvidence::recordedJoinAt()}).
      *
      * @return array<string, mixed>|null

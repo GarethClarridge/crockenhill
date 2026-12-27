@@ -24,6 +24,15 @@ enum EdgeReason: string
     /** The edge sits in a pause between two decoded words. */
     case WordPause = 'word_pause';
 
+    /** A part's first line was stretched over a gap with no voice, so it starts just before the first denoised speech. */
+    case DenoisedOpening = 'denoised_opening';
+
+    /** A line that only tells people to sit is left out, and the part starts in the pause after it. */
+    case AfterSeating = 'after_seating';
+
+    /** The opening reading lost its start to the feed, so the part starts at the next whole reading. */
+    case IntactReading = 'intact_reading';
+
     /** No word was decoded at the edge, so every transcript line it falls inside is kept whole. */
     case NoWordsWholeCue = 'no_words_whole_cue';
 

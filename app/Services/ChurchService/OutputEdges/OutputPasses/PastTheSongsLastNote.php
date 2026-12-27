@@ -20,7 +20,7 @@ class PastTheSongsLastNote
     private const SONG_TAIL_MUSIC = 0.7;
 
     /** A whole line that only tells people to sit: an arrangement, no part of the item it comes before (operator, 12-22). */
-    private const SEATING_LINE = '/^((good|thank you|do|can|could|will|would|you|please|now)[\s,.]+)*(be seated|sit down|sit|take (your|a) seats?|have a seat)([\s,.]+(please|everyone|now))?[\s.,!?]*$/i';
+    public const SEATING_LINE = '/^((good|thank you|do|can|could|will|would|you|please|now)[\s,.]+)*(be seated|sit down|sit|take (your|a) seats?|have a seat)([\s,.]+(please|everyone|now))?[\s.,!?]*$/i';
 
     /**
      * A spoken start left on a song's last note, which then dies into a second or more of quiet with nobody speaking: the

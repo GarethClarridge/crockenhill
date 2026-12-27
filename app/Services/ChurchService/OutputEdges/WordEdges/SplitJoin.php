@@ -17,7 +17,7 @@ use App\Services\ChurchService\OutputEdges\OutputEdgeEvidence;
 class SplitJoin
 {
     /** How far before the denoised stretch's first speech a split join's start may be cut. */
-    private const SPLIT_START_MARGIN = 1.0;
+    public const SPLIT_START_MARGIN = 1.0;
 
     /**
      * Where one edge of a split join (J4) goes: in the pause around the cut that the join check's banked words show,

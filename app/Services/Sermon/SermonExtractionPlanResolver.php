@@ -14,8 +14,11 @@ use App\Models\ServiceSection;
 use App\Services\ChurchService\CueSafeExtractionPlan;
 use App\Services\ChurchService\DeadFeedExcision;
 use App\Services\ChurchService\OutputEdgeAnswers;
+use App\Services\ChurchService\OutputEdges\EdgeTimings;
+use App\Services\ChurchService\OutputEdges\OutputEdgeEvidence;
 use App\Services\ChurchService\PublicationPlanValidator;
 use App\Services\ChurchService\ServiceSectionSyncService;
+use App\Services\ChurchService\Structure\DeadFeedInsideSection;
 use App\Services\ChurchService\Structure\SermonContinuationScreen;
 use App\Services\ChurchService\Structure\ServiceStructureValidator;
 use App\Services\Media\Audio\AudioTimeline;
@@ -96,6 +99,36 @@ class SermonExtractionPlanResolver
         return $this->composed($log, $transcript)['composition'];
     }
 
+    /** Require continuous measurements. Only prolonged dropouts count towards the lost majority. */
+    private function mostlyLost(OutputEdgeEvidence $evidence, float $from, float $to): bool
+    {
+        if ($to - $from < DeadFeedInsideSection::MINIMUM_SECONDS) {
+            return false;
+        }
+        $previous = $from;
+        $since = null;
+        $lost = 0.0;
+        foreach ($evidence->levels()?->between($from, $to) ?? [] as $sample) {
+            if (EdgeTimings::OBSERVED_GAP + 0.001 < $sample['time'] - $previous) {
+                return false;
+            }
+            if ($sample['rms'] <= DeadFeedInsideSection::DROPOUT_LEVEL_DB) {
+                $since ??= $sample['time'];
+            } elseif ($since !== null) {
+                if ($previous - $since >= DeadFeedInsideSection::MINIMUM_SECONDS) {
+                    $lost += $previous - $since;
+                }
+                $since = null;
+            }
+            $previous = $sample['time'];
+        }
+        if ($since !== null && $previous - $since >= DeadFeedInsideSection::MINIMUM_SECONDS) {
+            $lost += $previous - $since;
+        }
+
+        return $to - $previous <= EdgeTimings::OBSERVED_GAP + 0.001 && $lost > ($to - $from) / 2;
+    }
+
     /**
      * Recompute composition after detection or review, and record it on the run and its sermon section.
      *
@@ -161,9 +194,15 @@ class SermonExtractionPlanResolver
             // Amended D1 (operator, 2026-10-11): the prayer directly before the sermon is part of
             // it, whatever comes before that prayer (936's song between reading and prayer).
             $preceding = array_values(array_filter($sections, static fn (ServiceSection $section): bool => $section->start_time < $first->start_time && ! in_array($section, $selected, true)));
+            $sound = new OutputEdgeEvidence($log);
             $prayerBefore = $preceding === [] ? null : $preceding[count($preceding) - 1];
             if ($prayerBefore?->section_type === ServiceSectionType::Prayer && $prayerBefore->end_time <= $first->start_time + 0.001) {
-                $selected[] = $prayerBefore;
+                // A missing reading can leave the prayer before it looking adjacent to the sermon.
+                $from = (float) $prayerBefore->end_time;
+                $to = (float) $first->start_time;
+                if (! $this->mostlyLost($sound, $from, $to) || ! array_any($sound->cues(), static fn (array $cue): bool => $cue['start'] >= $from && $cue['end'] <= $to && preg_match('/\b(?:bible reading|readings|read from the bible)\b/i', $cue['text']) === 1)) {
+                    $selected[] = $prayerBefore;
+                }
             }
             $reference = $sermon->metadata?->raw['sermon_reference'] ?? null;
             $readings = array_values(array_filter($sections, static fn (ServiceSection $section): bool => $section->section_type === ServiceSectionType::BibleReading && $section->start_time < $first->start_time));
@@ -199,7 +238,11 @@ class SermonExtractionPlanResolver
             $membership['could_be_cut'] = array_values(array_filter($membership['could_be_cut'], static fn (int $index): bool => ! in_array($readings[$index], $readTogether, true) || in_array($readings[$index], $selectedReadings, true)));
             if ($selectedReadings !== [] && ! array_any($selectedReadings, $overlapsSelected)) {
                 // One reading holding the passage, or several reading it in parts (1250).
-                array_push($selected, ...$selectedReadings);
+                foreach ($selectedReadings as $reading) {
+                    if (! $this->mostlyLost($sound, (float) $reading->start_time, (float) $reading->end_time)) {
+                        $selected[] = $reading;
+                    }
+                }
             } elseif ($membership['review'] || $selectedReadings !== []) {
                 // A reading sharing verses without holding the sermon's passage is a sermon reading
                 // past it, or one part of a reference no set of readings covers: plausible, so

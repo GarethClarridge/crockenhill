@@ -5,8 +5,8 @@
 > verified and sermon 689 is back online. The observation passed on 22 December and the deployment
 > hold is lifted. Weekly processing remains paused.
 >
-> **22 December.** The edge listening audit is done and better source files are built for 54 morning
-> services. The re-cut batch is waiting for the operator: [video plan §4.9](HISTORIC-VIDEO-DEFECT-DISCOVERY-AND-ACCEPTANCE-2026-08-29.md#49-edge-faults-better-sources-and-the-one-re-cut-batch-2026-12-22).
+> **27 December.** The local trial of six finished with one correct automatic sermon. The re-cut batch remains on hold. The next read-only replay repairs four openings on the existing structures and validates the October drafts. Missing evidence still blocks an independent six-service pass.
+> See [video plan §4.9 part 8](HISTORIC-VIDEO-DEFECT-DISCOVERY-AND-ACCEPTANCE-2026-08-29.md#8-trial-of-six-and-decision-audit-2026-12-27) and [#1554](https://github.com/GarethClarridge/crockenhill/issues/1554) for the decision audit (G33).
 >
 > **24 December.** The operator ruled that the import is only an orchestration of the weekly logic (register G30). A review of
 > the processing code found that it has drifted from that: [§0.3](#03-design-rule-bulk-is-only-orchestration) and [#1503](https://github.com/GarethClarridge/crockenhill/issues/1503).

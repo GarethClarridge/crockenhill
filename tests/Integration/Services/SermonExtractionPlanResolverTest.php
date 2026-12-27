@@ -3693,4 +3693,42 @@ class SermonExtractionPlanResolverTest extends TestCase
 
         return [$log, $sermon];
     }
+
+    #[Test]
+    public function a_reading_lost_to_a_feed_dropout_is_omitted_but_quiet_or_unmeasured_readings_stay(): void
+    {
+        Storage::fake('local');
+        foreach (['-inf', '-56', null] as $floor) {
+            $log = MediaProcessingLog::factory()->livestream()->create(['duration' => 400, 'rms_log_path' => 'temp/'.$floor.'reading.rms']);
+            $reading = $this->reading($log, 1, 0, 100, reference: 'Luke 5:1-5');
+            $sermon = $this->sermon($log, 2, 100, 400, 'Luke 5:1-5');
+            if ($floor !== null) {
+                $this->lostFeed($log, $floor);
+            }
+            $ids = $this->resolver->compose($log)['selected_section_ids'];
+            self::assertSame($floor === '-inf' ? [$sermon->id] : [$reading->id, $sermon->id], $ids);
+        }
+    }
+
+    #[Test]
+    public function a_prayer_separated_by_a_lost_reading_is_not_the_prayer_immediately_before_the_sermon(): void
+    {
+        Storage::fake('local');
+        $log = $this->logWithTranscript([['start' => 11.0, 'end' => 15.0, 'text' => 'We are going to have our Bible reading now.']]);
+        $log->update(['rms_log_path' => 'temp/gap.rms']);
+        $this->section($log, ServiceSectionType::Prayer, 1, 0, 10);
+        $sermon = $this->sermon($log, 2, 100, 400, 'Luke 5:1-5');
+        $this->lostFeed($log, '-inf');
+        self::assertSame([$sermon->id], $this->resolver->compose($log)['selected_section_ids']);
+    }
+
+    private function lostFeed(MediaProcessingLog $log, string $floor): void
+    {
+        $lines = [];
+        for ($i = 0; $i <= 4000; $i++) {
+            $level = $i >= 200 && $i < 990 ? $floor : '-25';
+            $lines[] = "frame:$i pts:0 pts_time:".($i / 10)."\nlavfi.astats.Overall.RMS_level=$level";
+        }
+        Storage::disk('local')->put((string) $log->rms_log_path, implode("\n", $lines)."\n");
+    }
 }
