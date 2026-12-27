@@ -18,7 +18,7 @@ use League\Flysystem\FilesystemAdapter;
 
 final class RefusingWritesAdapter implements FilesystemAdapter
 {
-    public function __construct(private readonly FilesystemAdapter $inner, private readonly string $disk) {}
+    public function __construct(private readonly FilesystemAdapter $inner, private readonly string $disk, private readonly ?Closure $snapshot = null) {}
 
     private function refuse(string $operation, string $path): never
     {
@@ -37,11 +37,24 @@ final class RefusingWritesAdapter implements FilesystemAdapter
 
     public function read(string $path): string
     {
+        if ($this->snapshot !== null) {
+            return ($this->snapshot)($this->disk, $path, fn (): string => $this->inner->read($path));
+        }
+
         return $this->inner->read($path);
     }
 
     public function readStream(string $path)
     {
+        if ($this->snapshot !== null) {
+            $contents = $this->read($path);
+            $stream = fopen('php://memory', 'w+b');
+            fwrite($stream, $contents);
+            rewind($stream);
+
+            return $stream;
+        }
+
         return $this->inner->readStream($path);
     }
 
@@ -112,7 +125,7 @@ final class RefusingWritesAdapter implements FilesystemAdapter
 }
 
 /** Replace every configured disk with its write-refusing copy; returns the disks guarded. */
-function guardEveryDisk(): array
+function guardEveryDisk(?Closure $snapshot = null): array
 {
     $guarded = [];
     foreach (array_keys(config('filesystems.disks')) as $name) {
@@ -125,7 +138,7 @@ function guardEveryDisk(): array
             continue;
         }
         $config = config("filesystems.disks.{$name}");
-        $adapter = new RefusingWritesAdapter($disk->getAdapter(), $name);
+        $adapter = new RefusingWritesAdapter($disk->getAdapter(), $name, $snapshot);
         Storage::set($name, new IlluminateDisk(new Filesystem($adapter, $config), $adapter, $config));
         $guarded[] = $name;
     }

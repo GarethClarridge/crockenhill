@@ -29,7 +29,7 @@ final class SongMusicEdges
     public const float TAIL = 0.3;
 
     /** What a song keeps before its first note. */
-    private const float LEAD = 0.2;
+    public const float LEAD = 0.2;
 
     /** A window with less speech than this is music alone. */
     private const float NO_SPEECH = 0.1;

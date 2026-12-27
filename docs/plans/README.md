@@ -185,6 +185,10 @@ owns the restructuring of the code that places each talk's and song's cut. It ch
 ([#1471](https://github.com/GarethClarridge/crockenhill/issues/1471)) was merged before the re-cut batch, so that the batch tests it (G31). Outputs may still
 overlap (E27, E28).
 
+**Song and speech boundaries (25 December).** [Place cuts from evidence in the recording](OUTPUT-EDGE-EVIDENCE-2026-12-25.md)
+records the duration experiments and how to replace arbitrary limits in the shared planner
+([#1545](https://github.com/GarethClarridge/crockenhill/issues/1545)). The video plan still owns the re-cut batch and its acceptance.
+
 The [post-round audit work package](HISTORIC-VIDEO-POST-ROUND-AUDIT-2026-10-22.md)
 records discovery stopped at 45 services on 11-05, supplemental review stopped after 100 services
 on 11-06, and a completed 2,127-file decode. Old October and November unfinished review batches

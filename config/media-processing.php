@@ -15,6 +15,7 @@ $historicLlmQueue = env('HISTORIC_MEDIA_QUEUE_LLM', 'historic-llm');
 $historicOrchestrationQueue = env('HISTORIC_MEDIA_QUEUE_ORCHESTRATION', 'historic-orchestration');
 
 return [
+
     'queues' => [
         'default' => $defaultQueue,
         'audio' => $audioQueue,

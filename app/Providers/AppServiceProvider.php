@@ -23,6 +23,10 @@ use App\Presenters\PageImagePresenter;
 use App\Presenters\RelatedPagePresenter;
 use App\Seo\SermonArchiveSeoPresenter;
 use App\Seo\SermonItemListPresenter;
+use App\Services\ChurchService\OutputEdges\SongEnds\SpokenOutroRemoval;
+use App\Services\ChurchService\OutputEdges\SongEnds\SpokenOutroSearch;
+use App\Services\ChurchService\OutputEdges\SongEnds\VoiceLeftAtEnd;
+use App\Services\ChurchService\SongEndOutro;
 use App\Services\HistoricMedia\HistoricProcessingThroughput;
 use App\Services\HistoricMedia\HistoricStagingContextRegistry;
 use App\Services\HistoricMedia\HistoricStagingQueuePause;
@@ -80,6 +84,9 @@ class AppServiceProvider extends ServiceProvider
         $this->app->singleton(PublicMeetingReadModelCache::class);
         $this->app->singleton(SermonArchiveSeoPresenter::class);
         $this->app->singleton(BibleCanon::class);
+
+        $this->app->bind(SongEndOutro::class, SpokenOutroSearch::class);
+        $this->app->bind(VoiceLeftAtEnd::class, SpokenOutroRemoval::class);
 
         /**
          * HIR7: every write to a public release destination goes through this

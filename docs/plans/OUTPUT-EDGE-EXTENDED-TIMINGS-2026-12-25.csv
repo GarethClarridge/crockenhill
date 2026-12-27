@@ -1,0 +1,170 @@
+kind,path,line,name,value,unit,proposed check
+constant,app/Services/ChurchService/AudioSpanPair.php,19,TOLERANCE,0.001,seconds,Prove no owned words across seam and compare audio and video spans
+constant,app/Services/ChurchService/ContentHoldRechecker.php,65,SPAN_TOLERANCE_SECONDS,0.5,seconds,Keep review context and evidence identity separate from cut placement
+constant,app/Services/ChurchService/DependentSongOpening.php,24,MINIMUM_REMAINING_SECONDS,30.0,seconds,Trace note continuity and attribute words against the neighbouring items
+constant,app/Services/ChurchService/JoinDenoisedLevels.php,28,FRAME_SECONDS,1024 / 48000,seconds,Prove no owned words across seam and compare audio and video spans
+constant,app/Services/ChurchService/JoinDenoisedLevels.php,30,WARM_UP_FRAMES,235,count,Prove no owned words across seam and compare audio and video spans
+constant,app/Services/ChurchService/JoinDenoisedLevels.php,37,TAIL,0.5,seconds,Prove no owned words across seam and compare audio and video spans
+constant,app/Services/ChurchService/JoinSpeechEvidence.php,41,REACH,35.0,seconds,Prove no owned words across seam and compare audio and video spans
+constant,app/Services/ChurchService/JoinSpeechMeasure.php,28,MINIMUM_RUN,0.3,seconds,Prove no owned words across seam and compare audio and video spans
+constant,app/Services/ChurchService/JoinSpeechMeasure.php,31,CARRY,0.15,seconds,Prove no owned words across seam and compare audio and video spans
+constant,app/Services/ChurchService/JoinSpeechMeasure.php,33,WORD_PADDING,0.25,seconds,Prove no owned words across seam and compare audio and video spans
+constant,app/Services/ChurchService/JoinSpeechMeasure.php,40,END_INSIDE,0.05,seconds,Prove no owned words across seam and compare audio and video spans
+constant,app/Services/ChurchService/JoinSpeechMeasure.php,47,START_INSIDE,0.08,seconds,Prove no owned words across seam and compare audio and video spans
+constant,app/Services/ChurchService/JoinSpeechMeasure.php,50,FAR_SIDE,0.02,seconds,Prove no owned words across seam and compare audio and video spans
+constant,app/Services/ChurchService/JoinSpeechMeasure.php,53,REACH,30.0,seconds,Prove no owned words across seam and compare audio and video spans
+constant,app/Services/ChurchService/JoinSplit.php,25,MINIMUM_GAP,6.0,seconds,Prove no owned words across seam and compare audio and video spans
+constant,app/Services/ChurchService/SectionPublication/ShortTalkBoundaryEvidenceService.php,27,TAIL_EVIDENCE_WINDOW_SECONDS,180.0,seconds,Check the rendered boundary for lost or adjacent content before release
+constant,app/Services/ChurchService/SectionPublication/SongLyricsOutsideSection.php,48,WINDOW_SECONDS,90.0,seconds,Check the rendered boundary for lost or adjacent content before release
+constant,app/Services/ChurchService/SectionPublication/SongLyricsOutsideSection.php,55,LINE_SECONDS,6.0,seconds,Check the rendered boundary for lost or adjacent content before release
+constant,app/Services/ChurchService/SectionPublication/SongLyricsOutsideSection.php,58,INTRODUCTION_SECONDS,5.0,seconds,Check the rendered boundary for lost or adjacent content before release
+constant,app/Services/ChurchService/SectionPublication/SongLyricsOutsideSection.php,61,OPENING_REACH_SECONDS,5.0,seconds,Check the rendered boundary for lost or adjacent content before release
+constant,app/Services/ChurchService/SectionPublication/SongLyricsOutsideSection.php,64,OPENING_LINE_GAP_SECONDS,8.0,seconds,Check the rendered boundary for lost or adjacent content before release
+constant,app/Services/ChurchService/SectionPublication/SongOpeningAndClosing.php,54,EDGE_ROOM_SECONDS,20.0,seconds,Check the rendered boundary for lost or adjacent content before release
+constant,app/Services/ChurchService/SectionPublication/SongOpeningAndClosing.php,56,SOUND_SECONDS,10.0,seconds,Check the rendered boundary for lost or adjacent content before release
+constant,app/Services/ChurchService/SectionPublication/SongPublicationBoundaryEvidenceService.php,138,LEADING_CUE_WINDOW_SECONDS,5.0,seconds,Check the rendered boundary for lost or adjacent content before release
+constant,app/Services/ChurchService/SectionPublication/SongPublicationBoundaryEvidenceService.php,140,STORED_END_REACH_TOLERANCE_SECONDS,5.0,seconds,Check the rendered boundary for lost or adjacent content before release
+constant,app/Services/ChurchService/SectionPublication/SongPublicationReviewPolicy.php,57,SWALLOWING_MINIMUM_SECONDS,360.0,seconds,Check the rendered boundary for lost or adjacent content before release
+constant,app/Services/ChurchService/SectionPublication/SongQuietIntroduction.php,32,OPENING_ON_WORDS_SECONDS,3.0,seconds,Check the rendered boundary for lost or adjacent content before release
+constant,app/Services/ChurchService/SectionPublication/SongQuietIntroduction.php,34,MINIMUM_WORDLESS_SECONDS,15.0,seconds,Check the rendered boundary for lost or adjacent content before release
+constant,app/Services/ChurchService/SectionPublication/SongQuietIntroduction.php,36,MINIMUM_MUSIC_WINDOWS,2,count,Check the rendered boundary for lost or adjacent content before release
+constant,app/Services/ChurchService/SectionPublication/SongSectionWithoutSong.php,38,MAXIMUM_SECONDS,60.0,seconds,Check the rendered boundary for lost or adjacent content before release
+constant,app/Services/ChurchService/SectionPublication/SongSpeechUnderLoop.php,34,MINIMUM_SECONDS,30.0,seconds,Check the rendered boundary for lost or adjacent content before release
+constant,app/Services/ChurchService/SectionPublication/UnrecordedSong.php,31,RECORDING_END_SECONDS,10.0,seconds,Check the rendered boundary for lost or adjacent content before release
+constant,app/Services/ChurchService/SectionPublication/UnrecordedSong.php,34,EDGE_TOLERANCE_SECONDS,1.0,seconds,Check the rendered boundary for lost or adjacent content before release
+constant,app/Services/ChurchService/SectionStructureFlagRederiver.php,45,TIMING_TOLERANCE_SECONDS,0.5,seconds,Keep review context and evidence identity separate from cut placement
+constant,app/Services/ChurchService/SermonSongIntroductionCheck.php,64,SONG_REACH,150.0,seconds,Trace note continuity and attribute words against the neighbouring items
+constant,app/Services/ChurchService/SermonSongIntroductionCheck.php,67,SERMON_CONTEXT_SECONDS,75.0,seconds,Trace note continuity and attribute words against the neighbouring items
+constant,app/Services/ChurchService/SermonSongIntroductionCheck.php,70,MUSIC_LEAD,5.0,seconds,Trace note continuity and attribute words against the neighbouring items
+constant,app/Services/ChurchService/SermonSongIntroductionCheck.php,73,PAST_SONG_START,30.0,seconds,Trace note continuity and attribute words against the neighbouring items
+constant,app/Services/ChurchService/SermonSongIntroductionCheck.php,96,LINE_PAUSE_SECONDS,1.5,seconds,Trace note continuity and attribute words against the neighbouring items
+constant,app/Services/ChurchService/SpokenEdgeSentenceCheck.php,58,NEIGHBOUR_TOLERANCE,2.0,seconds,Use content and handover evidence to identify items and verify coverage
+constant,app/Services/ChurchService/SpokenEdgeSentenceCheck.php,61,CONTEXT_SECONDS,20.0,seconds,Use content and handover evidence to identify items and verify coverage
+constant,app/Services/ChurchService/Structure/DeadFeedInsideSection.php,49,MINIMUM_SECONDS,15.0,seconds,Distinguish actual feed loss from a deliberate pause or quiet speech
+constant,app/Services/ChurchService/Structure/DeadFeedInsideSection.php,55,EDGE_TOLERANCE_SECONDS,1.0,seconds,Distinguish actual feed loss from a deliberate pause or quiet speech
+constant,app/Services/ChurchService/Structure/EnsembleQuestionFocus.php,41,CONTEXT_SECONDS,10.0,seconds,Keep review context and evidence identity separate from cut placement
+constant,app/Services/ChurchService/Structure/EnsembleQuestionFocus.php,44,SEPARATE_PREVIEW_SECONDS,60.0,seconds,Keep review context and evidence identity separate from cut placement
+constant,app/Services/ChurchService/Structure/EnsembleQuestionFocus.php,47,MORE_CONTEXT_SECONDS,30.0,seconds,Keep review context and evidence identity separate from cut placement
+constant,app/Services/ChurchService/Structure/EnsembleQuestionFocus.php,50,WHOLE_SPAN_SECONDS,180.0,seconds,Keep review context and evidence identity separate from cut placement
+constant,app/Services/ChurchService/Structure/EnsembleQuestionFocus.php,53,OPENING_SECONDS,45.0,seconds,Keep review context and evidence identity separate from cut placement
+constant,app/Services/ChurchService/Structure/EnsembleQuestionFocus.php,56,EDGE_TOLERANCE,1.0,seconds,Keep review context and evidence identity separate from cut placement
+constant,app/Services/ChurchService/Structure/EnsembleQuestionFocus.php,65,STRETCH_TOLERANCE,2.0,seconds,Keep review context and evidence identity separate from cut placement
+constant,app/Services/ChurchService/Structure/EnsembleReviewExport.php,25,WHOLE_PASSAGE_SECONDS,900.0,seconds,Keep review context and evidence identity separate from cut placement
+constant,app/Services/ChurchService/Structure/EnsembleReviewExport.php,28,PADDING_SECONDS,15.0,seconds,Keep review context and evidence identity separate from cut placement
+constant,app/Services/ChurchService/Structure/EnsembleReviewExport.php,31,EDGE_CONTEXT_SECONDS,60.0,seconds,Keep review context and evidence identity separate from cut placement
+constant,app/Services/ChurchService/Structure/InteriorSpeechCoverage.php,28,MINIMUM_SECONDS,1.0,seconds,Use aligned phrase coverage and observe return of intelligible sound
+constant,app/Services/ChurchService/Structure/InteriorSpeechCoverage.php,31,JOIN_SECONDS,0.5,seconds,Use aligned phrase coverage and observe return of intelligible sound
+constant,app/Services/ChurchService/Structure/LoopedSegmentChecks.php,36,OPENING_SECONDS,30.0,seconds,Use content and handover evidence to identify items and verify coverage
+constant,app/Services/ChurchService/Structure/LoopedSegmentChecks.php,39,SEARCH_SECONDS,60.0,seconds,Use content and handover evidence to identify items and verify coverage
+constant,app/Services/ChurchService/Structure/LoopedSegmentChecks.php,42,EDGE_SECONDS,5.0,seconds,Use content and handover evidence to identify items and verify coverage
+constant,app/Services/ChurchService/Structure/MistypedSungSections.php,51,MINIMUM_SECONDS,45.0,seconds,Trace note continuity and attribute words against the neighbouring items
+constant,app/Services/ChurchService/Structure/MovedIntroductionTranscript.php,27,PRIOR_SECONDS,20.0,seconds,Use aligned phrase coverage and observe return of intelligible sound
+constant,app/Services/ChurchService/Structure/MovedIntroductionTranscript.php,33,MINIMUM_LINE_SECONDS,0.05,seconds,Use aligned phrase coverage and observe return of intelligible sound
+constant,app/Services/ChurchService/Structure/MovedIntroductionTranscript.php,48,TOLERANCE,0.3,seconds,Use aligned phrase coverage and observe return of intelligible sound
+constant,app/Services/ChurchService/Structure/OpenAiServiceStructureService.php,128,MINIMUM_MUSIC_SPAN_SECONDS,15.0,seconds,Trace note continuity and attribute words against the neighbouring items
+constant,app/Services/ChurchService/Structure/SectionCheckFocus.php,28,INTRODUCTION_LEAD_SECONDS,20.0,seconds,Keep review context and evidence identity separate from cut placement
+constant,app/Services/ChurchService/Structure/SectionCheckFocus.php,31,OPENING_SECONDS,45.0,seconds,Keep review context and evidence identity separate from cut placement
+constant,app/Services/ChurchService/Structure/SectionCheckFocus.php,34,LYRIC_WINDOW_SECONDS,25.0,seconds,Keep review context and evidence identity separate from cut placement
+constant,app/Services/ChurchService/Structure/ServiceStructureEnsembleComposer.php,38,PRE_SERMON_MARGIN_SECONDS,120.0,seconds,Use content and handover evidence to identify items and verify coverage
+constant,app/Services/ChurchService/Structure/ServiceStructureEnsembleComposer.php,44,SONG_INTRODUCTION_SECONDS,30.0,seconds,Use content and handover evidence to identify items and verify coverage
+constant,app/Services/ChurchService/Structure/ServiceStructureEnsembleComposer.php,47,EDGE_OVERLAP_SECONDS,5.0,seconds,Use content and handover evidence to identify items and verify coverage
+constant,app/Services/ChurchService/Structure/ServiceStructureEnsembleComposer.php,68,SHORT_READING_SECONDS,25.0,seconds,Use content and handover evidence to identify items and verify coverage
+constant,app/Services/ChurchService/Structure/ServiceStructureEnsembleComposer.php,87,READING_INTRODUCTION_SECONDS,60.0,seconds,Use content and handover evidence to identify items and verify coverage
+constant,app/Services/ChurchService/Structure/ServiceStructureEnsembleRulingApplier.php,35,RULING_EDGE_TOLERANCE,1.0,seconds,Keep review context and evidence identity separate from cut placement
+constant,app/Services/ChurchService/Structure/ServiceStructureValidator.php,154,TALK_FRAGMENT_SECONDS,60.0,seconds,Use content and handover evidence to identify items and verify coverage
+constant,app/Services/ChurchService/Structure/ServiceStructureValidator.php,395,END_TOLERANCE_SECONDS,1.0,seconds,Use content and handover evidence to identify items and verify coverage
+constant,app/Services/ChurchService/Structure/ServiceStructureValidator.php,420,GROSS_CONTAINMENT_MINIMUM_SECONDS,60.0,seconds,Use content and handover evidence to identify items and verify coverage
+constant,app/Services/ChurchService/Structure/ServiceStructureValidator.php,426,BENEDICTION_END_WINDOW_SECONDS,120.0,seconds,Use content and handover evidence to identify items and verify coverage
+constant,app/Services/ChurchService/Structure/SilenceSnapService.php,25,BOUNDARY_ROUNDING_OVERLAP_SECONDS,2.0,seconds,Use content and handover evidence to identify items and verify coverage
+constant,app/Services/ChurchService/Structure/SongLyricEdgeExtension.php,74,WINDOW_SECONDS,90.0,seconds,Trace note continuity and attribute words against the neighbouring items
+constant,app/Services/ChurchService/Structure/SongLyricEdgeExtension.php,80,MAXIMUM_PAUSE_SECONDS,15.0,seconds,Trace note continuity and attribute words against the neighbouring items
+constant,app/Services/ChurchService/Structure/SongLyricEdgeExtension.php,82,NUDGE_SECONDS,3.0,seconds,Trace note continuity and attribute words against the neighbouring items
+constant,app/Services/ChurchService/Structure/SongMusicalIntroduction.php,53,MINIMUM_WINDOWS,2,count,Trace note continuity and attribute words against the neighbouring items
+constant,app/Services/ChurchService/Structure/SongMusicalIntroduction.php,62,DROPOUT_LEAD,0.3,seconds,Trace note continuity and attribute words against the neighbouring items
+constant,app/Services/ChurchService/Structure/SongMusicalIntroduction.php,87,TOLERANCE_SECONDS,0.01,seconds,Trace note continuity and attribute words against the neighbouring items
+constant,app/Services/ChurchService/Structure/SongSpeechEdges.php,47,MINIMUM_LEAD_SECONDS,25.0,seconds,Trace note continuity and attribute words against the neighbouring items
+constant,app/Services/ChurchService/Structure/SongSpeechEdges.php,53,MINIMUM_TAIL_SECONDS,20.0,seconds,Trace note continuity and attribute words against the neighbouring items
+constant,app/Services/ChurchService/Structure/SongSpeechEdges.php,55,START_MARGIN_SECONDS,2 * SustainedSound::BIN_SECONDS,seconds,Trace note continuity and attribute words against the neighbouring items
+constant,app/Services/ChurchService/Structure/SongSpeechEdges.php,57,END_MARGIN_SECONDS,SustainedSound::BIN_SECONDS,seconds,Trace note continuity and attribute words against the neighbouring items
+constant,app/Services/ChurchService/Structure/SongSpeechEdges.php,70,MINIMUM_REMAINING_SECONDS,30.0,seconds,Trace note continuity and attribute words against the neighbouring items
+constant,app/Services/ChurchService/Structure/SungSpanInsideSermon.php,38,MINIMUM_SPAN_SECONDS,30.0,seconds,Trace note continuity and attribute words against the neighbouring items
+constant,app/Services/ChurchService/Structure/SustainedSoundSongSections.php,53,MINIMUM_WIDENING_SECONDS,30.0,seconds,Trace note continuity and attribute words against the neighbouring items
+constant,app/Services/ChurchService/Structure/SustainedSoundSongSections.php,61,REVIEWED_WIDENING_SECONDS,90.0,seconds,Trace note continuity and attribute words against the neighbouring items
+constant,app/Services/ChurchService/Structure/SustainedSoundSongSections.php,70,INTRODUCTION_BINS,2,count,Trace note continuity and attribute words against the neighbouring items
+constant,app/Services/ChurchService/Structure/SustainedSoundSongSections.php,72,MINIMUM_PROPOSAL_SECONDS,45.0,seconds,Trace note continuity and attribute words against the neighbouring items
+constant,app/Services/ChurchService/Structure/SustainedSoundSongSections.php,80,MINIMUM_MUSIC_WIDENING_SECONDS,10.0,seconds,Trace note continuity and attribute words against the neighbouring items
+constant,app/Services/ChurchService/Structure/SustainedSoundSongSections.php,87,NEGLIGIBLE_REMAINDER_SECONDS,1.0,seconds,Trace note continuity and attribute words against the neighbouring items
+constant,app/Services/ChurchService/Structure/UntranscribedSpeechBeforeSection.php,48,MINIMUM_STRETCH_SECONDS,10.0,seconds,Use aligned phrase coverage and observe return of intelligible sound
+constant,app/Services/ChurchService/Structure/UntranscribedSpeechBeforeSection.php,54,SAME_UTTERANCE_GAP_SECONDS,1.0,seconds,Use aligned phrase coverage and observe return of intelligible sound
+constant,app/Services/ChurchService/TalkReadingPairing.php,30,GAP_SECONDS,15.0,seconds,Use content and handover evidence to identify items and verify coverage
+constant,app/Services/ChurchService/TranscriptCueEvidence.php,28,LONGEST_LINE_SECONDS,15.0,seconds,Use aligned phrase coverage and observe return of intelligible sound
+constant,app/Services/Media/Audio/AudioChunkingService.php,21,CHUNK_DURATION_MINUTES,6,minutes,Derive sample support from the source clock and expose missing coverage
+constant,app/Services/Media/Audio/AudioChunkingService.php,23,CHUNK_OVERLAP_SECONDS,15,seconds,Derive sample support from the source clock and expose missing coverage
+constant,app/Services/Media/Audio/AudioChunkingService.php,25,MIN_DURATION_FOR_CHUNKING,420,seconds,Derive sample support from the source clock and expose missing coverage
+constant,app/Services/Media/Audio/AudioChunkingService.php,28,DERIVED_AUDIO_SHORTFALL_SECONDS,2.0,seconds,Derive sample support from the source clock and expose missing coverage
+constant,app/Services/Media/Audio/AudioClassifier.php,35,WINDOW_SECONDS,5.0,seconds,Derive sample support from the source clock and expose missing coverage
+constant,app/Services/Media/Audio/AudioTimeline.php,31,TOLERANCE_SECONDS,0.01,seconds,Derive sample support from the source clock and expose missing coverage
+constant,app/Services/Media/Audio/PathologicalWindowSoundSpans.php,37,MAX_INTERNAL_GAP_SECONDS,5.0,seconds,Use content and handover evidence to identify items and verify coverage
+constant,app/Services/Media/Audio/PathologicalWindowSoundSpans.php,40,MIN_SPAN_SECONDS,4.0,seconds,Use content and handover evidence to identify items and verify coverage
+constant,app/Services/Media/Audio/PathologicalWindowSoundSpans.php,46,MARGIN_SECONDS,2.0,seconds,Use content and handover evidence to identify items and verify coverage
+constant,app/Services/Media/Audio/PlayedRecordingMatcher.php,30,MAX_SPREAD_SECONDS,1.0,seconds,Use content and handover evidence to identify items and verify coverage
+constant,app/Services/Media/Audio/RmsAnalysisService.php,24,DEFAULT_MIN_SECTION_DURATION,30.0,seconds,Derive sample support from the source clock and expose missing coverage
+constant,app/Services/Media/Audio/SharedAudioMatcher.php,29,MAX_SPREAD_SECONDS,8.0,seconds,Use content and handover evidence to identify items and verify coverage
+constant,app/Services/Media/Audio/SustainedNotesTrack.php,20,STEADIED_BY,2,count,Trace note continuity and attribute words against the neighbouring items
+constant,app/Services/Media/Audio/SustainedNotesTrack.php,23,LONGEST_REST,1.0,seconds,Trace note continuity and attribute words against the neighbouring items
+constant,app/Services/Media/Audio/SustainedNotesTrack.php,26,LONGEST_BREAK,0.3,seconds,Trace note continuity and attribute words against the neighbouring items
+constant,app/Services/Media/Audio/SustainedNotesTrack.php,29,HUM_SECONDS,5.0,seconds,Trace note continuity and attribute words against the neighbouring items
+constant,app/Services/Media/Audio/SustainedSound.php,25,BIN_SECONDS,5.0,seconds,Trace note continuity and attribute words against the neighbouring items
+constant,app/Services/Media/Audio/SustainedSound.php,30,WINDOW_BINS,6,count,Trace note continuity and attribute words against the neighbouring items
+constant,app/Services/Media/Audio/SustainedSound.php,37,EDGE_WINDOW_BINS,2,count,Trace note continuity and attribute words against the neighbouring items
+constant,app/Services/Media/Audio/SustainedSound.php,43,MINIMUM_PAUSE_SECONDS,0.3,seconds,Trace note continuity and attribute words against the neighbouring items
+constant,app/Services/Media/Audio/TranscriptRedecodeReport.php,32,WINDOW_SECONDS,30.0,seconds,Use aligned phrase coverage and observe return of intelligible sound
+constant,app/Services/Media/Audio/UntranscribedSpeechRecovery.php,50,MINIMUM_STRETCH_SECONDS,10.0,seconds,Use aligned phrase coverage and observe return of intelligible sound
+constant,app/Services/Media/Audio/UntranscribedSpeechRecovery.php,53,DECODE_MARGIN_SECONDS,1.0,seconds,Use aligned phrase coverage and observe return of intelligible sound
+constant,app/Services/Media/Audio/WordTimedCues.php,20,CUE_BREAK_SECONDS,1.0,seconds,Use aligned phrase coverage and observe return of intelligible sound
+constant,app/Services/Media/Audio/WordTimedCues.php,23,LONGEST_CUE_SECONDS,10.0,seconds,Use aligned phrase coverage and observe return of intelligible sound
+constant,app/Services/Media/Video/SourceAwareMediaTimingChecker.php,20,WINDOW_SECONDS,2.0,seconds,Derive sample support from the source clock and expose missing coverage
+constant,app/Services/Media/Video/SourceAwareMediaTimingChecker.php,23,COVERAGE_SLACK_SECONDS,0.5,seconds,Derive sample support from the source clock and expose missing coverage
+constant,app/Services/Media/Video/VideoExtractionService.php,36,STEM_WINDOW_RESOLUTION,0.001,seconds,Derive sample support from the source clock and expose missing coverage
+constant,app/Services/Sermon/SermonCandidateConfidenceService.php,40,WholeServiceMinimumDuration,1200.0,seconds,Use content and handover evidence to identify items and verify coverage
+constant,app/Services/Sermon/SermonExtractionPlanResolver.php,43,READING_AFTER_HANDOVER_SECONDS,30.0,seconds,Use content and handover evidence to identify items and verify coverage
+constant,app/Services/Sermon/SermonExtractionPlanResolver.php,46,SILENT_GAP_SECONDS,15.0,seconds,Prove no owned words across seam and compare audio and video spans
+constant,app/Services/Sermon/SermonExtractionPlanResolver.php,49,SOURCE_END_OVERRUN_SECONDS,1.0,seconds,Use content and handover evidence to identify items and verify coverage
+constant,app/Services/Sermon/SermonExtractionPlanResolver.php,52,RECORDING_OPENS_WITH_SECTION_SECONDS,5.0,seconds,Use content and handover evidence to identify items and verify coverage
+constant,app/Services/Sermon/SermonExtractionPlanResolver.php,55,BETWEEN_READINGS_SECONDS,90.0,seconds,Use content and handover evidence to identify items and verify coverage
+constant,app/Services/Sermon/SermonExtractionPlanResolver.php,58,UNACCOUNTED_GAP_SECONDS,30.0,seconds,Prove no owned words across seam and compare audio and video spans
+config default,config/media-processing.php,563,min_section_duration,60.0,seconds,Use content and handover evidence to identify items and verify coverage
+config default,config/media-processing.php,564,min_sermon_duration,300.0,seconds,Use content and handover evidence to identify items and verify coverage
+config default,config/media-processing.php,576,adjacent_merge_max_gap_seconds,2,seconds,Use aligned phrase coverage and observe return of intelligible sound
+config default,config/media-processing.php,586,song_minimum_automatic_duration_seconds,55,seconds,Check the rendered boundary for lost or adjacent content before release
+config default,config/media-processing.php,597,benediction_max_duration_seconds,60,seconds,Use content and handover evidence to identify items and verify coverage
+config default,config/media-processing.php,665,snap_window_seconds,30,seconds,Use aligned phrase coverage and observe return of intelligible sound
+config default,config/media-processing.php,666,min_section_seconds,15,seconds,Use content and handover evidence to identify items and verify coverage
+config default,config/media-processing.php,673,min_window_seconds,120,seconds,Use aligned phrase coverage and observe return of intelligible sound
+config default,config/media-processing.php,675,max_gap_seconds,60,seconds,Use aligned phrase coverage and observe return of intelligible sound
+config default,config/media-processing.php,698,window_seconds,60,seconds,Use aligned phrase coverage and observe return of intelligible sound
+config default,config/media-processing.php,707,min_gap_seconds,90,seconds,Use aligned phrase coverage and observe return of intelligible sound
+config default,config/media-processing.php,719,density_window_seconds,30,seconds,Use aligned phrase coverage and observe return of intelligible sound
+config default,config/media-processing.php,722,cadence_interval_seconds,30,seconds,Use aligned phrase coverage and observe return of intelligible sound
+config default,config/media-processing.php,723,cadence_tolerance_seconds,0.6,seconds,Use aligned phrase coverage and observe return of intelligible sound
+config default,config/media-processing.php,724,cadence_flank_seconds,30,seconds,Use aligned phrase coverage and observe return of intelligible sound
+config default,config/media-processing.php,730,recovery_padding_seconds,30,seconds,Use aligned phrase coverage and observe return of intelligible sound
+config default,config/media-processing.php,743,max_duration_seconds,15,seconds,Use content and handover evidence to identify items and verify coverage
+config default,config/media-processing.php,772,max_pairing_gap_seconds,900,seconds,Use aligned phrase coverage and observe return of intelligible sound
+config default,config/media-processing.php,776,max_sermon_duration_seconds,2700,seconds,Use content and handover evidence to identify items and verify coverage
+config default,config/media-processing.php,796,morning,1500,seconds,Use content and handover evidence to identify items and verify coverage
+config default,config/media-processing.php,797,evening,900,seconds,Use content and handover evidence to identify items and verify coverage
+config default,config/media-processing.php,817,freeze_min_seconds,20.0,seconds,Derive sample support from the source clock and expose missing coverage
+config default,config/media-processing.php,818,black_min_seconds,5.0,seconds,Derive sample support from the source clock and expose missing coverage
+config default,config/media-processing.php,846,seconds,120,seconds,Keep review context and evidence identity separate from cut placement
+config default,config/media-processing.php,860,min_seconds,15.0,seconds,Verify last intelligible word and distinguish padding from a lost feed
+config default,config/media-processing.php,861,runs_into_seconds,5.0,seconds,Verify last intelligible word and distinguish padding from a lost feed
+config default,config/media-processing.php,862,trim_margin_seconds,0.5,seconds,Verify last intelligible word and distinguish padding from a lost feed
+config default,config/media-processing.php,864,last_words_within_seconds,10.0,seconds,Verify last intelligible word and distinguish padding from a lost feed
+config default,config/media-processing.php,877,max_lead_seconds,3.0,seconds,Locate first attributable voice and protect quiet syllables
+config default,config/media-processing.php,878,keep_before_seconds,1.0,seconds,Locate first attributable voice and protect quiet syllables
+config default,config/media-processing.php,879,speech_window_seconds,300.0,seconds,Locate first attributable voice and protect quiet syllables
+config default,config/media-processing.php,899,min_spoken_framing_seconds,3,seconds,Check the rendered boundary for lost or adjacent content before release
+config default,config/media-processing.php,900,minimum_wordless_gap_seconds,3,seconds,Check the rendered boundary for lost or adjacent content before release
+config default,config/media-processing.php,909,trailing_evidence_window_seconds,60,seconds,Check the rendered boundary for lost or adjacent content before release
+config default,config/media-processing.php,913,minimum_trailing_content_seconds,10,seconds,Check the rendered boundary for lost or adjacent content before release
