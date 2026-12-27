@@ -3860,7 +3860,12 @@ the held "Your Word". Four of six sermons are right: 32823, 32824, 32825 and 104
 - 32826 (sermon) opens mid-sentence. The recording is silent until then, in both saved copies; #1561.
 - 1308 (sermon): "I think (as he says 'and then') that we should have included a previous reading." This
   conflicts with K25, which left Colossians 4 out because its start is nearly silent and then jumps to full
-  volume mid-verse. The page did not say so. K25 stands until the operator decides.
+  volume mid-verse. The page did not say so. Told why, the operator agreed to keep it out, so this start is
+  accepted and the score is 16 of 18.
+
+Rules for the two remaining faults already exist and stop short of them: the move to the first heard word needs
+quiet before it (504914 has a song), and `OpeningSentenceTail` acts only at the start of a recording (32826 is 21
+minutes in). #1561 widens both; not built.
 
 ## 5. Go/no-go
 
