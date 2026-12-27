@@ -3853,6 +3853,15 @@ the page is <https://claude.ai/artifact/HvRb3HZxTSij7hUFbRxzBX> (private; answer
   check), and October's talk 504914 seems to open on five seconds of the song before it (asked on the page).
 - "Your Word" (504840) stays held.
 
+**Listening answers, 27 December (18 of 18): 15 right, 3 starts wrong.** All eleven songs are right, including
+the held "Your Word". Four of six sermons are right: 32823, 32824, 32825 and 1049.
+
+- 504914 (talk) opens on about nine seconds of the song before it. Stretched word timing; #1561.
+- 32826 (sermon) opens mid-sentence. The recording is silent until then, in both saved copies; #1561.
+- 1308 (sermon): "I think (as he says 'and then') that we should have included a previous reading." This
+  conflicts with K25, which left Colossians 4 out because its start is nearly silent and then jumps to full
+  volume mid-verse. The page did not say so. K25 stands until the operator decides.
+
 ## 5. Go/no-go
 
 | Decision | Recorded status / next evidence |
