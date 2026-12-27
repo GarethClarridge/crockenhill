@@ -7,6 +7,7 @@ namespace App\Jobs;
 use App\Data\SermonCreationOptions;
 use App\Data\ServiceSermonAbsence;
 use App\Enums\ProcessingStep;
+use App\Enums\TalkType;
 use App\Models\HistoricImportNestedJob;
 use App\Models\MediaProcessingLog;
 use App\Models\Sermon;
@@ -329,6 +330,7 @@ class SubmitToProcessing implements ShouldQueue
         return $sermon->fresh() ?? $sermon;
     }
 
+    /** The sermon this run already made. Its talks are saved as sermons too, and may come first (32823). */
     private function resolveExistingLivestreamSermon(): ?Sermon
     {
         $existingSermon = $this->processingLog->sermon;
@@ -339,6 +341,7 @@ class SubmitToProcessing implements ShouldQueue
 
         return Sermon::query()
             ->where('livestream_processing_id', $this->processingLog->processing_id)
+            ->where('content_type', TalkType::Sermon)
             ->latest('id')
             ->first();
     }

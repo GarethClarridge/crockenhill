@@ -232,6 +232,41 @@ class SubmitToProcessingTest extends TestCase
         $this->assertStoresTheVideoNext($job);
     }
 
+    /**
+     * 32823 (2026-12-27): the run stopped for review before its sermon was cut, but its talks were
+     * published. The sermon, cut later, was written over the last talk's record.
+     */
+    #[Test]
+    public function a_sermon_is_not_written_over_a_talk_the_run_published_first(): void
+    {
+        Storage::fake('public');
+        Storage::disk('public')->put('sermons/audio/sermon.mp3', 'fake-audio-content');
+        config(['media-processing.storage.sermon_disk' => 'public']);
+
+        $log = MediaProcessingLog::factory()->livestream()->processing()->create([
+            'sermon_id' => null,
+            'audio_file_path' => 'sermons/audio/sermon.mp3',
+            'original_filename' => '2024-10-13-livestream.mp4',
+            'sermon_start_time' => 1229.33,
+            'sermon_end_time' => 2971.41,
+        ]);
+        $talk = Sermon::factory()->create([
+            'content_type' => TalkType::PartnerUpdate,
+            'title' => 'Zimbabwe Partnership Trust update',
+            'audio_file_path' => 'sermons/audio/talk.mp3',
+            'livestream_processing_id' => $log->processing_id,
+        ]);
+        $sermon = Sermon::factory()->create(['livestream_processing_id' => null]);
+
+        $creation = $this->createMock(SermonCreationService::class);
+        $creation->expects($this->once())->method('createSermon')->willReturn($sermon);
+
+        (new SubmitToProcessing($log))->handle($creation);
+
+        $this->assertSame($sermon->id, $log->fresh()?->sermon_id);
+        $this->assertSame('sermons/audio/talk.mp3', $talk->fresh()?->audio_file_path);
+    }
+
     #[Test]
     public function a_sermon_cut_as_audio_stores_no_video_and_records_its_service_audio_source(): void
     {
