@@ -76,6 +76,15 @@
     </div>
   </div>
 
+  {{-- One-off notice for 27 December 2026. It hides itself after that day, UK time; delete it and HomeNoEveningServiceNoticeTest then. --}}
+  @if (now('Europe/London')->toDateString() === '2026-12-27')
+    {{-- -mt-16 cancels the hero's bottom margin so the notice sits flush against it. --}}
+    <section data-seasonal class="-mt-16 bg-cbc-teal-dark px-6 py-6 text-white" aria-labelledby="no-evening-service-heading">
+      <h2 id="no-evening-service-heading" class="font-display text-2xl">No evening service tonight</h2>
+      <p class="mt-2 text-base">There is no 6:00pm service today, Sunday 27 December.</p>
+    </section>
+  @endif
+
   @php $upcomingChristmasEvents = \App\Support\ChristmasEvents::upcoming(); @endphp
   @if ($upcomingChristmasEvents !== [])
     {{-- -mt-16 cancels the hero's bottom margin so the banner sits flush against it. --}}
