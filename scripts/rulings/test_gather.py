@@ -28,6 +28,16 @@ class GatherReproducibilityTest(unittest.TestCase):
         prior = next(r for r in bank if r['id'] == 'moved-edges-listening-20261201:s1091-sermon')
         self.assertEqual(('keep', 16.05), (prior['expect'], prior['heard']))
 
+    def test_unheard_song_pairs_accept_both_points_and_prefer_the_shorter_song(self):
+        bank = json.loads(FIXTURE.read_text())['rulings']
+        page = [r for r in bank if r['source'] == 'edge-review-20261227b']
+        self.assertEqual([
+            (968, 950, 'end', [1131.8, 1133.8], 1131.8, 'E40'),
+            (1304, 3870, 'start', [142.648, 148.4], 148.4, 'E41'),
+            (1306, 3906, 'start', [3154.56, 3164.4], 3164.4, 'E41'),
+        ], [(r['run'], r['section_id'], r['edge'], r['points'], r['preferred_time'], r['decision']) for r in page])
+        self.assertTrue(all(r['answer_source'] == 'operator' and r['expect'] == 'either' for r in page))
+
     def test_spoken_pairs_record_only_the_chosen_cut_and_bind_both_reading_outputs(self):
         bank = json.loads(FIXTURE.read_text())['rulings']
         page = [r for r in bank if r['source'] == 'edge-review-20261226d']
