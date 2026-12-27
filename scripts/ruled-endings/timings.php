@@ -141,7 +141,6 @@ final class TimingReferences extends NodeVisitorAbstract
                 ? ['Search around a decoded onset for the first active voice frame', 'OutroSearchCandidateTest']
                 : ['Trace the beginning of a voice already active at the estimate', 'OutroVoiceCandidateTest'],
             'SongEndOutro.TALKING_BEFORE_REMOVAL' => ['Find earlier speech still audible before voice suppression', 'OutroVoiceCandidateTest'],
-            'SongEndOutro.BREATH_BEFORE' => ['Check for a breath preceding the returning speaker', 'OutroVoiceCandidateTest'],
             'SongEndSpeechOnset.SLIDES', 'SongEndSpeechOnset.SLIDE_SECONDS' => ['Provide overlapping word observations around a possible handover', 'EdgeEvidenceProbeTest'],
             'SmearedStart.SAME_SPEECH' => ['Attribute the acoustic onset to the decoded opening phrase', 'JoinStartPlacementTest'],
             'SmearedStart.PAUSE' => [match (true) {

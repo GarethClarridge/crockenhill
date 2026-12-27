@@ -26,9 +26,6 @@ class NextLine
      */
     private const CLIPPED_WORD_MARGIN = 0.2;
 
-    /** How far past a kept word the next word's rising sound is looked for when an end is placed by sound (J1). */
-    private const NEXT_WORD_REACH = 3.0;
-
     public function __construct(
         private readonly HeardOpening $heardOpening,
         private readonly SpokenEndTail $spokenEndTail,
@@ -163,7 +160,12 @@ class NextLine
             $onsetInSound = array_any($heard, fn (array $candidate): bool => $candidate['start'] > (float) $word['start'] + 0.001 && $candidate['start'] >= $floor - 0.001 - self::CLIPPED_WORD_MARGIN
                 && $candidate['start'] <= $time + 0.01 && TranscriptCueEvidence::tokens($candidate['word']) !== [] && $levels->soundRunsOnInto($floor, (float) $candidate['start']));
             if ($raised || $onsetInSound) {
-                $ceiling = $this->firstLaterThan($floor, [$heardNext, $this->decodedStartAfter($word, $heard, $levels, $floor), $levels->nextWordSoundStart($floor, $floor + self::NEXT_WORD_REACH) ?? (float) $next['start']]);
+                // Look only inside the following cue. When it overlaps the kept word,
+                // an audible rise can still identify the next onset.
+                $onset = $levels->nextWordSoundStart($floor, (float) $next['end']);
+                $ceiling = $this->firstLaterThan($floor, [
+                    $heardNext, $this->decodedStartAfter($word, $heard, $levels, $floor), $onset ?? (float) $next['start'],
+                ]);
                 [$time, $moved, $continuous] = $this->intoTheQuiet($levels, $floor, $time, $ceiling);
                 $audit['moved_into_quiet'] = $moved ? $time : null;
                 $audit['continuous_sound'] = $continuous && $raised;
@@ -229,7 +231,7 @@ class NextLine
 
         $recent = array_map($rms, $levels->between(max($floor, $time - SoundLevels::ONSET_DIP_REACH), $time));
         $loudest = $recent === [] ? $rms($nearest) : max($recent);
-        $quiet = array_values(array_filter($levels->between($time, is_finite($ceiling) ? $ceiling : $time + self::NEXT_WORD_REACH), static fn (array $sample): bool => $rms($sample) <= $loudest - SoundLevels::ONSET_DIP_DECIBELS));
+        $quiet = array_values(array_filter($levels->between($time, is_finite($ceiling) ? $ceiling : $time), static fn (array $sample): bool => $rms($sample) <= $loudest - SoundLevels::ONSET_DIP_DECIBELS));
 
         return $quiet === [] ? [$time, false, true] : [(float) $quiet[0]['time'], true, false];
     }

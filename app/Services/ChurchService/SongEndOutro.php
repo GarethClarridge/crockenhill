@@ -69,9 +69,6 @@ class SongEndOutro
      */
     private const TALKING_BEFORE_REMOVAL = 3.0;
 
-    /** A speaker's breath before their first word is looked for this far back (216555's began a second before "Praise"). */
-    private const BREATH_BEFORE = 1.5;
-
     /** A breath is never louder than this on the voice track (216555's was −52 dB, the talking after it −25). */
     private const BREATH_DB = -45.0;
 
@@ -813,7 +810,12 @@ class SongEndOutro
         $at = (int) round(($began - $stems['start']) / $step);
         $pause = (int) round(self::PAUSE_SECONDS / $step);
 
-        for ($index = $at - 1; $index >= max($pause, $at - (int) round(self::BREATH_BEFORE / $step)) && $voice[$index] <= self::BREATH_DB; $index--) {
+        $quiet = 0;
+        for ($index = $at - 1; $index >= $pause && isset($voice[$index]) && $voice[$index] <= self::BREATH_DB; $index--) {
+            $quiet = $voice[$index] <= self::VOICE_QUIET_DB ? $quiet + 1 : 0;
+            if ($quiet > $pause) {
+                break;
+            }
             if ($voice[$index] > self::VOICE_QUIET_DB
                 && array_all(array_slice($voice, $index - $pause, $pause), static fn (float $db): bool => $db <= self::VOICE_QUIET_DB)) {
                 return round($stems['start'] + $index * $step, 3);

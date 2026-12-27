@@ -14,6 +14,8 @@ use App\Services\ChurchService\OutputEdges\EdgeReason;
 use App\Services\ChurchService\OutputEdges\EvidenceNeeds;
 use App\Services\ChurchService\OutputEdges\EvidenceStage;
 use App\Services\ChurchService\OutputEdges\OutputEdgeEvidence;
+use App\Services\ChurchService\OutputEdges\SoundLevels;
+use App\Services\ChurchService\OutputEdges\SpokenEnds\NextLine;
 use App\Services\ChurchService\OutputEdges\SpokenEnds\SermonBesideSong;
 use App\Services\ChurchService\OutputEdgeWordTimings;
 use App\Services\ChurchService\SermonSongIntroductionCheck;
@@ -656,6 +658,30 @@ class SpokenEndBesideSongTest extends TestCase
 
         $this->assertGreaterThan(1510.54, $plan['segments'][0]['end_time'], json_encode($plan['cue_edge_widening'], JSON_THROW_ON_ERROR));
         $this->assertLessThan(1511.3, $plan['segments'][0]['end_time']);
+    }
+
+    #[Test]
+    public function a_quiet_after_the_entire_next_cue_cannot_finish_an_overlapping_word(): void
+    {
+        $cues = [
+            ['start' => 98.0, 'end' => 100.0, 'text' => 'Amen.'],
+            ['start' => 98.5, 'end' => 101.0, 'text' => 'Please stand.'],
+        ];
+        $word = ['start' => 99.2, 'end' => 99.9, 'word' => ' Amen.', 'window_start' => 96.0];
+        $levels = new SoundLevels([
+            ['time' => 99.9, 'rms' => -25.0],
+            ['time' => 100.0, 'rms' => -25.0],
+            ['time' => 101.0, 'rms' => -25.0],
+            ['time' => 101.1, 'rms' => -80.0],
+            ['time' => 101.3, 'rms' => -25.0],
+        ], -50.0);
+        $end = app(NextLine::class)->before(
+            ['time' => 100.0, 'word_before' => $word], $cues,
+            ['end' => 100.0, 'ties_to_sermon' => null, 'line' => 'Amen.'], [$word], $levels,
+        );
+
+        self::assertSame(100.0, $end['time']);
+        self::assertTrue($end['end_by_sound']['continuous_sound']);
     }
 
     /**

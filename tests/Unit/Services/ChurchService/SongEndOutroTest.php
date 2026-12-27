@@ -16,6 +16,19 @@ class SongEndOutroTest extends TestCase
 {
     private const CUT = 1000.0;
 
+    #[Test]
+    public function a_breath_belongs_to_the_returning_speaker_only_until_a_separate_pause(): void
+    {
+        $stems = ['start' => 0.0, 'frame_seconds' => 0.1,
+            'voice_db' => [...array_fill(0, 10, -80.0), ...array_fill(0, 20, -50.0), ...array_fill(0, 10, -25.0)]];
+        $outro = new SongEndOutro;
+        $decision = ['time' => 3.1];
+        self::assertSame(1.0, $outro->takenOutFrom($stems, $decision, 3.0)['time']);
+
+        $stems['voice_db'] = array_replace($stems['voice_db'], array_fill(25, 5, -80.0));
+        self::assertSame(2.7, $outro->takenOutFrom($stems, $decision, 3.0)['time']);
+    }
+
     /**
      * 1305 §3891: the singing stops at the cut, the voice is quiet until the talking at +2.8 s, and
      * the instruments die away by +4.3 s. The operator's rule: take the talking out from the last
