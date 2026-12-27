@@ -661,6 +661,30 @@ class SpokenEndBesideSongTest extends TestCase
     }
 
     #[Test]
+    #[TestWith([98.5, 100.0, 100.0])]
+    #[TestWith([100.3, 99.5, 99.9])]
+    public function continuous_speech_cannot_be_settled_by_a_pause_inside_the_next_line(float $start, float $cut, float $expected): void
+    {
+        $word = ['start' => 99.2, 'end' => 99.9, 'word' => ' Amen.', 'window_start' => 96.0];
+        $cues = [
+            ['start' => 95.0, 'end' => 100.0, 'text' => 'Amen.'],
+            ['start' => $start, 'end' => 115.0, 'text' => 'Please stand and we will sing our next hymn together.'],
+        ];
+        $samples = [];
+        for ($i = 950; $i < 1150; $i++) {
+            $samples[] = ['time' => $i / 10, 'rms' => $i >= 1069 && $i < 1072 ? -80.0 : -25.0];
+        }
+
+        $end = app(NextLine::class)->before(
+            ['time' => $cut, 'word_before' => $word], $cues,
+            ['end' => 100.0, 'ties_to_sermon' => null, 'line' => 'Amen.'], [$word], new SoundLevels($samples, -50.0),
+        );
+
+        self::assertSame($expected, $end['time']);
+        self::assertTrue($end['end_by_sound']['continuous_sound']);
+    }
+
+    #[Test]
     public function a_quiet_after_the_entire_next_cue_cannot_finish_an_overlapping_word(): void
     {
         $cues = [

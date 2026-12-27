@@ -26,6 +26,9 @@ class NextLine
      */
     private const CLIPPED_WORD_MARGIN = 0.2;
 
+    /** Run 128 needs a rise beyond the overlapping decode. A later pause can be inside the announcement. */
+    private const NEXT_WORD_REACH = 3.0;
+
     public function __construct(
         private readonly HeardOpening $heardOpening,
         private readonly SpokenEndTail $spokenEndTail,
@@ -162,7 +165,7 @@ class NextLine
             if ($raised || $onsetInSound) {
                 // Look only inside the following cue. When it overlaps the kept word,
                 // an audible rise can still identify the next onset.
-                $onset = $levels->nextWordSoundStart($floor, (float) $next['end']);
+                $onset = $levels->nextWordSoundStart($floor, min($floor + self::NEXT_WORD_REACH, (float) $next['end']));
                 $ceiling = $this->firstLaterThan($floor, [
                     $heardNext, $this->decodedStartAfter($word, $heard, $levels, $floor), $onset ?? (float) $next['start'],
                 ]);
