@@ -1748,6 +1748,33 @@ def gather_spoken_pairs(source):
             records[-1].update(answer_source='operator', rejected_points=[rejected[index]])
 
 
+def gather_overnight_pairs(source):
+    """The overnight key gives the two spans directly, with no preference or mix requirement."""
+    page = load(f'{source}/answers.json')
+    answers = index_page(page['answers'])
+    keys = index_page(load(f'{source}/key.json'))
+    if page['answered_on'] != '2026-12-27' or len(answers) != 4 or answers.keys() != keys.keys():
+        raise ValueError(f'{source}: incomplete overnight page')
+    for qid, answer in answers.items():
+        key = keys[qid]
+        run = answer['run']
+        song = re.fullmatch(r'overnight1-(\d+)-(start|end)', qid)
+        if (not song and qid != f'overnight1-sermon-start-{run}' or key['run'] != run
+                or {key['a'], key['b']} != {'before', 'after'} or answer['choice'] != 'both'
+                or answer['right'] != 'both' or answer['saved_at'][:10] != page['answered_on']):
+            raise ValueError(f'{qid}: inconsistent overnight pair')
+        edge = song[2] if song else 'start'
+        index = 0 if edge == 'start' else 1
+        before, after = key['before'], key['after']
+        if before[index] == after[index] or before[1 - index] != after[1 - index]:
+            raise ValueError(f'{qid}: expected only the {edge} to change')
+        add(source, {**answer, 'question_id': qid}, run=run, edge=edge, output='section' if song else 'sermon',
+            section_id=int(song[1]) if song else None, section_type='song' if song else None,
+            heard=before[index], heard_range=[before[index], after[index]])
+        records[-1]['answer_source'] = 'operator'
+
+
+gather_overnight_pairs('edge-review-20261227')
 gather_spoken_pairs('edge-review-20261226d')
 gather_blind_pairs('edge-review-20261226', 'pair', 33)
 gather_blind_pairs('edge-review-20261226b', 'round2', 27)

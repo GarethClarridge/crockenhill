@@ -14,6 +14,20 @@ SOURCE = ROOT / 'storage/scratch/end-listen-20261114/versions.json'
 
 
 class GatherReproducibilityTest(unittest.TestCase):
+    def test_overnight_pairs_accept_both_points_without_a_preference(self):
+        bank = json.loads(FIXTURE.read_text())['rulings']
+        page = [r for r in bank if r['source'] == 'edge-review-20261227']
+        self.assertEqual([
+            (949, 460281, 'start', [4619.99, 4622.5]),
+            (1091, None, 'start', [15.285, 16.05]),
+            (1177, 2359, 'start', [4103.08, 4105.3]),
+            (1259, 3241, 'end', [2113.0, 2115.31]),
+        ], [(r['run'], r['section_id'], r['edge'], r['points']) for r in page])
+        self.assertTrue(all(r['answer_source'] == 'operator' and r['answer'] == 'both' and r['expect'] == 'either'
+                            and 'preferred_time' not in r and 'required_mix' not in r for r in page))
+        prior = next(r for r in bank if r['id'] == 'moved-edges-listening-20261201:s1091-sermon')
+        self.assertEqual(('keep', 16.05), (prior['expect'], prior['heard']))
+
     def test_spoken_pairs_record_only_the_chosen_cut_and_bind_both_reading_outputs(self):
         bank = json.loads(FIXTURE.read_text())['rulings']
         page = [r for r in bank if r['source'] == 'edge-review-20261226d']
