@@ -68,6 +68,15 @@ class PrepareOutputEdgeEvidence
         return $summary;
     }
 
+    /** What a first pass would ask for now, from what is banked. It gathers and records nothing. */
+    public function outstanding(MediaProcessingLog $run): EvidenceNeeds
+    {
+        $needs = new EvidenceNeeds;
+        $this->plan($run, $this->resolver->compose($run), $needs);
+
+        return $needs;
+    }
+
     /**
      * Plans, gathers what the rules asked for at the first stage with anything outstanding, and plans again.
      *

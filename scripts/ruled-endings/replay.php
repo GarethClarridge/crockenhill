@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 /**
  * Local development evidence only. Pass run IDs, redirect JSON lines to private scratch.
+ * Its baseline is the planner as it stood before E40 (UneditedSongPlan), kept to score those experiments.
+ * To compare a change with the planner as it stands, use capture-archive.sh and compare-archive.php.
  * Example: vendor/bin/sail php scripts/ruled-endings/replay.php 1227 977
  * Pass --shared first to compare the integrated song rules with a repeated baseline.
  * Optional --tracks=relative/path/within/storage/scratch supplies the
@@ -24,16 +26,7 @@ use App\Services\Media\Audio\SustainedNotes;
 use App\Services\Media\Audio\SustainedNotesTrack;
 use App\Services\Sermon\SermonExtractionPlanResolver;
 use App\Support\CodeRevision;
-use Illuminate\Contracts\Console\Kernel;
-use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Http;
-use Illuminate\Support\Facades\Mail;
-use Illuminate\Support\Facades\Notification;
-use Illuminate\Support\Facades\Process;
-use Illuminate\Support\Facades\Queue;
-use Illuminate\Support\Facades\Storage;
-use OpenAI\Laravel\Facades\OpenAI;
 use Tests\Support\EdgeEvidenceProbe;
 use Tests\Support\EdgeReplayReport;
 use Tests\Support\FrozenEdgeReads;
@@ -42,12 +35,7 @@ use Tests\Support\RuledEndingPlanSnapshots;
 use Tests\Support\SongOwnershipCandidate;
 use Tests\Support\UneditedSongPlan;
 
-require __DIR__.'/../../vendor/autoload.php';
-$app = require __DIR__.'/../../bootstrap/app.php';
-$app->make(Kernel::class)->bootstrap();
-if (! $app->environment('local')) {
-    throw new RuntimeException('Local replay only');
-}
+require __DIR__.'/read-only-session.php';
 $ids = array_slice($argv, 1);
 $shared = ($ids[0] ?? '') === '--shared';
 if ($shared) {
@@ -64,35 +52,6 @@ if (str_starts_with($ids[0] ?? '', '--tracks=')) {
 if (! $ids || array_any($ids, static fn (string $id): bool => ! preg_match('/^[1-9][0-9]*$/D', $id))) {
     throw new InvalidArgumentException('Pass positive run IDs');
 }
-
-config(['cache.default' => 'array']);
-Http::preventStrayRequests();
-OpenAI::fake([]);
-Process::preventStrayProcesses();
-Bus::fake();
-Queue::fake();
-Notification::fake();
-Mail::fake();
-require __DIR__.'/ReadOnlyDisks.php';
-$local = array_filter(config('filesystems.disks'), static fn (array $disk): bool => $disk['driver'] === 'local');
-Storage::forgetDisk(array_keys(config('filesystems.disks')));
-config(['filesystems.disks' => $local]);
-$reads = new FrozenEdgeReads;
-$guarded = guardEveryDisk(static function (string $disk, string $path, Closure $load) use (&$reads): string {
-    return $reads->read($disk, $path, $load);
-});
-if (array_diff(array_keys($local), $guarded)) {
-    throw new RuntimeException('Unguarded disk');
-}
-$connection = DB::connection();
-$connection->setReconnector(static function (): never {
-    throw new RuntimeException('Replay requires the same read-only session');
-});
-if ($connection->getPdo() !== $connection->getReadPdo()) {
-    throw new RuntimeException('Split database reads');
-}
-DB::statement('SET SESSION TRANSACTION READ ONLY');
-DB::statement('SET SESSION TRANSACTION ISOLATION LEVEL REPEATABLE READ');
 
 $revision = CodeRevision::current() ?? throw new RuntimeException('Unknown revision');
 $hashes = [];
