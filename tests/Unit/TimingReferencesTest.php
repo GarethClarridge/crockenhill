@@ -30,8 +30,8 @@ final class TimingReferencesTest extends TestCase
     {
         $search = TimingReferences::experiment('SongEndOutro.PAUSE_TO_SPEECH', 'voice', '');
         $trace = TimingReferences::experiment('SongEndOutro.PAUSE_TO_SPEECH', 'whereTheVoiceCameBack', '');
-        self::assertSame('OutroSearchCandidateTest', $search[1]);
-        self::assertSame('OutroVoiceCandidateTest', $trace[1]);
+        self::assertSame('SpokenOutroSearchTest', $search[1]);
+        self::assertSame('SpokenOutroRemovalTest', $trace[1]);
         self::assertNotSame($search[0], $trace[0]);
         self::assertNull(TimingReferences::experiment('Other.UNKNOWN', 'unused', ''));
     }

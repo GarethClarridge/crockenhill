@@ -4,13 +4,13 @@ declare(strict_types=1);
 
 namespace Tests\Unit;
 
+use App\Services\ChurchService\SongOwnership;
 use App\Services\Media\Audio\AudioTimeline;
 use App\Services\Media\Audio\SustainedNotesTrack;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
-use Tests\Support\SongOwnershipCandidate;
 
-final class SongOwnershipCandidateTest extends TestCase
+final class SongOwnershipTest extends TestCase
 {
     private const FIRST = 'Morning sunlight fills the valleys';
 
@@ -48,7 +48,7 @@ final class SongOwnershipCandidateTest extends TestCase
     {
         self::assertSame('unbounded', $this->infer(10, omitCue: 0)['status']);
         self::assertSame('unbounded', $this->infer(11, omitCue: 4)['status']);
-        self::assertSame('missing_evidence', SongOwnershipCandidate::infer(10, [10 => self::FIRST], [], null, null)['status']);
+        self::assertSame('missing_evidence', SongOwnership::infer(10, [10 => self::FIRST], [], null, null)['status']);
     }
 
     #[Test]
@@ -100,6 +100,6 @@ final class SongOwnershipCandidateTest extends TestCase
         $timeline = AudioTimeline::fromArray(['model' => 'test', 'model_revision' => '1', 'window_seconds' => 5.0, 'audio_seconds' => 35.0, 'windows' => $windows]);
         $lyrics = [10 => $first, 11 => self::SECOND];
 
-        return SongOwnershipCandidate::infer($id, $reversed ? array_reverse($lyrics, true) : $lyrics, $cues, $timeline, new SustainedNotesTrack(0.1, 35.0, $notes));
+        return SongOwnership::infer($id, $reversed ? array_reverse($lyrics, true) : $lyrics, $cues, $timeline, new SustainedNotesTrack(0.1, 35.0, $notes));
     }
 }

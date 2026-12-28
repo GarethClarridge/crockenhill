@@ -6,7 +6,7 @@ namespace Tests\Support;
 
 use App\Services\ChurchService\OutputEdges\SongEnds\SpokenOutroSearch;
 
-final class OutroSearchCandidate extends SpokenOutroSearch
+final class RecordedOutroSearch extends SpokenOutroSearch
 {
     /** @var list<array{estimate: float, onset: float|null, reason: string}> */
     public array $assessments = [];

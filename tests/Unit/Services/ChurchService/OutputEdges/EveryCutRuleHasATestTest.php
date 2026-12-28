@@ -77,10 +77,10 @@ use Tests\Integration\Services\ChurchService\SpokenEndBesideSongTest;
 use Tests\Integration\Services\ChurchService\UnresolvedIntervalInBothOutputsTest;
 use Tests\Integration\Services\ChurchService\WideOutputEdgeWindowsTest;
 use Tests\Integration\Services\ChurchService\WordTimedOutputEdgesTest;
-use Tests\Unit\OutroSearchCandidateTest;
-use Tests\Unit\OutroVoiceCandidateTest;
 use Tests\Unit\Services\ChurchService\PrepareOutputEdgeEvidenceTest;
 use Tests\Unit\Services\ChurchService\SongEndFadeSpeechTest;
+use Tests\Unit\SpokenOutroRemovalTest;
+use Tests\Unit\SpokenOutroSearchTest;
 
 /**
  * Every rule of the cut planner is guarded by a test that fails when the rule does nothing.
@@ -120,8 +120,8 @@ class EveryCutRuleHasATestTest extends TestCase
         SoundDiesAway::class => [SongEndEdgesTest::class, 'a_song_ends_once_its_sound_has_died_away_before_the_cut'],
         SpeechAfterSong::class => [RuledEndingsRegressionTest::class, 'a_reading_after_a_song_does_not_use_its_last_lyric_as_the_speech_onset'],
         SpeechOverMusic::class => [RuledEndingsRegressionTest::class, 'song_ends_distinguish_held_words_from_the_following_speech'],
-        SpokenOutroRemoval::class => [OutroVoiceCandidateTest::class, 'the_shared_planner_can_remove_the_entire_confirmed_return'],
-        SpokenOutroSearch::class => [OutroSearchCandidateTest::class, 'the_shared_planner_can_follow_the_agreed_phrase_to_the_measured_return'],
+        SpokenOutroRemoval::class => [SpokenOutroRemovalTest::class, 'the_shared_planner_can_remove_the_entire_confirmed_return'],
+        SpokenOutroSearch::class => [SpokenOutroSearchTest::class, 'the_shared_planner_can_follow_the_agreed_phrase_to_the_measured_return'],
         SungWords::class => [RuledEndingsRegressionTest::class, 'a_next_song_keeps_its_start_when_the_previous_song_ended_at_speech'],
         TailSpeech::class => [SongEndEdgesTest::class, 'without_lyrics_or_a_second_decode_the_tail_cut_stands'],
         VoiceLeftAtEnd::class => [SongEndEdgesTest::class, 'voice_left_before_a_silence_cut_is_taken_out_without_moving_the_cut'],

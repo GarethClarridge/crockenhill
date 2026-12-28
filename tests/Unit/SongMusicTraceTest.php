@@ -5,14 +5,14 @@ declare(strict_types=1);
 namespace Tests\Unit;
 
 use App\Services\ChurchService\OutputEdges\SoundLevels;
+use App\Services\ChurchService\SongMusicTrace;
 use App\Services\Media\Audio\AudioTimeline;
 use App\Services\Media\Audio\SustainedNotesTrack;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
-use Tests\Support\MusicalBoundaryCandidate;
 
-final class MusicalBoundaryCandidateTest extends TestCase
+final class SongMusicTraceTest extends TestCase
 {
     #[Test]
     #[TestWith([9])]
@@ -50,12 +50,12 @@ final class MusicalBoundaryCandidateTest extends TestCase
         self::assertEqualsWithDelta(0.6, $trace['first'], 0.001);
         self::assertEqualsWithDelta(40.5, $trace['last'], 0.001);
         self::assertGreaterThan(40.7, $trace['safe_until']);
-        $edit = MusicalBoundaryCandidate::edit($trace, 5.0, 4.0, 3.0);
+        $edit = SongMusicTrace::edit($trace, 5.0, 4.0, 3.0);
         self::assertNotNull($edit);
         self::assertEqualsWithDelta(0.0, $edit['start'], 0.001);
         self::assertEqualsWithDelta(41.2, $edit['end'], 0.001);
         self::assertEqualsWithDelta(40.8, $edit['end'] - $edit['fade'], 0.001);
-        self::assertEqualsWithDelta(40.8, MusicalBoundaryCandidate::edit($trace, 0.0, 0.0, 0.0)['end'], 0.001);
+        self::assertEqualsWithDelta(40.8, SongMusicTrace::edit($trace, 0.0, 0.0, 0.0)['end'], 0.001);
     }
 
     #[Test]
@@ -64,12 +64,12 @@ final class MusicalBoundaryCandidateTest extends TestCase
         $notes = [...array_fill(0, 10, 0.0), ...array_fill(0, 30, 24.0), ...array_fill(0, 10, 0.0)];
         self::assertSame('unconfirmed_gap', $this->trace($notes, until: 3.8)['status']);
         self::assertNull($this->trace($notes, until: 3.8)['safe_until']);
-        self::assertNull(MusicalBoundaryCandidate::edit($this->trace($notes, until: 3.8), 1, 1, 1));
+        self::assertNull(SongMusicTrace::edit($this->trace($notes, until: 3.8), 1, 1, 1));
         self::assertSame('possible_speech', $this->trace($notes, speech: 0.9)['status']);
         self::assertSame('conflicting_music', $this->trace($notes, music: 0.1)['status']);
         self::assertSame('dropout', $this->trace($notes, overrides: [35 => -INF])['status']);
         self::assertSame('incomplete_coverage', $this->trace($notes, overrides: [41 => null])['status']);
-        self::assertSame('missing_evidence', MusicalBoundaryCandidate::trace(null, null, null, 0, 1)['status']);
+        self::assertSame('missing_evidence', SongMusicTrace::trace(null, null, null, 0, 1)['status']);
     }
 
     #[Test]
@@ -89,7 +89,7 @@ final class MusicalBoundaryCandidateTest extends TestCase
         self::assertSame('dropout', $trace['status']);
         self::assertSame('observed', $trace['start_status']);
         self::assertSame('observed', $trace['end_status']);
-        self::assertNull(MusicalBoundaryCandidate::edit($trace, 1.0, 1.0, 0.0));
+        self::assertNull(SongMusicTrace::edit($trace, 1.0, 1.0, 0.0));
     }
 
     #[Test]
@@ -110,7 +110,7 @@ final class MusicalBoundaryCandidateTest extends TestCase
             ...array_fill(0, 30, 24.0), ...array_fill(0, 10, 0.0)];
         $trace = $this->trace($notes, speechWindow: 5);
         self::assertSame('ambiguous_songs', $trace['status']);
-        self::assertNull(MusicalBoundaryCandidate::edit($trace, 0.0, 0.0, 0.0));
+        self::assertNull(SongMusicTrace::edit($trace, 0.0, 0.0, 0.0));
         self::assertSame('observed', $this->trace($notes)['status']);
     }
 
@@ -132,7 +132,7 @@ final class MusicalBoundaryCandidateTest extends TestCase
         foreach ([0, 5] as $weak) {
             $trace = $this->trace($notes, weakWindow: $weak);
             self::assertSame('conflicting_music', $trace['status']);
-            self::assertNull(MusicalBoundaryCandidate::edit($trace, 0, 0, 0));
+            self::assertNull(SongMusicTrace::edit($trace, 0, 0, 0));
         }
     }
 
@@ -172,7 +172,7 @@ final class MusicalBoundaryCandidateTest extends TestCase
         $timeline = AudioTimeline::fromArray(['model' => 'fixture', 'model_revision' => '1', 'window_seconds' => 5.0,
             'audio_seconds' => $duration, 'windows' => $windows]);
 
-        return MusicalBoundaryCandidate::trace(new SustainedNotesTrack(0.1, $duration, $notes),
+        return SongMusicTrace::trace(new SustainedNotesTrack(0.1, $duration, $notes),
             $timeline, new SoundLevels($samples, -45.0), 0.0, $until ?? $duration, $mixedSpeech);
     }
 }

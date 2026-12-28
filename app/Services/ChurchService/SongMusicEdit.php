@@ -10,7 +10,6 @@ use App\Services\ChurchService\OutputEdges\EdgeDecision;
 use App\Services\ChurchService\OutputEdges\EdgeReason;
 use App\Services\ChurchService\OutputEdges\OutputEdgeEvidence;
 use App\Services\ChurchService\OutputEdges\SoundLevels;
-use Closure;
 
 /**
  * E40 removes room noise after an independently attributed song. It does not
@@ -26,41 +25,31 @@ class SongMusicEdit
     /** E40 prefers the shorter of two acceptable endings when at least a second of room noise separates them. */
     private const float ROOM_NOISE_PREFERENCE = 1.0;
 
-    public function __construct(private readonly ?Closure $observe = null) {}
-
     /**
      * @param  Plan  $plan
      * @return Plan
      */
     public function apply(OutputEdgeEvidence $evidence, ServiceSection $section, array $plan): array
     {
-        $edited = $plan;
-        if (OutputEdgeAnswers::recordsOf($section) !== []) {
-            $status = 'operator_override';
-        } elseif (! $this->simple($plan)) {
-            $status = 'unavailable_or_complex';
-        } elseif ($evidence->sustainedNotes() === null || $evidence->levels() === null || $evidence->timeline() === null) {
-            $status = 'missing_evidence';
-        } else {
-            $ownership = SongOwnership::window($evidence, $section);
-            $status = $ownership['status'];
-            if ($ownership['from'] !== null && $ownership['until'] !== null) {
-                $trace = SongMusicTrace::trace($evidence->sustainedNotes(), $evidence->timeline(), $evidence->levels(), $ownership['from'], $ownership['until'], isset($ownership['speech_onset']));
-                $status = $trace['status'];
-                $endOnly = self::endOnly($trace);
-                if ($status === 'observed' || $endOnly) {
-                    $edited = $this->place($plan, $trace, $evidence->levels());
-                    $status = $edited === $plan ? 'unchanged' : ($endOnly ? 'applied_end' : 'applied');
-                    if ($edited['segments'][0]['start_time'] < $plan['segments'][0]['start_time']
-                        && $this->overlaps($evidence, $section, $edited['segments'][0]['start_time'], $plan['segments'][0]['start_time'])) {
-                        $status = 'overlap';
-                        $edited = $plan;
-                    }
-                }
-            }
+        if (OutputEdgeAnswers::recordsOf($section) !== [] || ! $this->simple($plan)
+            || $evidence->sustainedNotes() === null || $evidence->levels() === null || $evidence->timeline() === null) {
+            return $plan;
         }
-        if ($this->observe !== null) {
-            ($this->observe)($section->id, $status);
+
+        $ownership = SongOwnership::window($evidence, $section);
+        if ($ownership['from'] === null || $ownership['until'] === null) {
+            return $plan;
+        }
+
+        $trace = SongMusicTrace::trace($evidence->sustainedNotes(), $evidence->timeline(), $evidence->levels(), $ownership['from'], $ownership['until'], isset($ownership['speech_onset']));
+        if ($trace['status'] !== 'observed' && ! self::endOnly($trace)) {
+            return $plan;
+        }
+
+        $edited = $this->place($plan, $trace, $evidence->levels());
+        if ($edited['segments'][0]['start_time'] < $plan['segments'][0]['start_time']
+            && $this->overlaps($evidence, $section, $edited['segments'][0]['start_time'], $plan['segments'][0]['start_time'])) {
+            return $plan;
         }
 
         return $edited;

@@ -64,23 +64,12 @@ use Illuminate\Support\Facades\Storage;
 use OpenAI\Laravel\Facades\OpenAI;
 use Tests\Support\RuledEndingsTestCase;
 use Tests\Support\SermonVideoPart;
-use Tests\Support\UneditedSongPlan;
 
 require __DIR__.'/../../vendor/autoload.php';
 $app = require __DIR__.'/../../bootstrap/app.php';
 $app->make(Kernel::class)->bootstrap();
 
 require __DIR__.'/ReadOnlyDisks.php';
-$songReplay = in_array('--song-replay', $argv, true);
-if ($songReplay) {
-    if (! $app->environment('local') || ! in_array('--current', $argv, true)
-        || ! is_dir($argv[2]) || ! str_starts_with((string) realpath($argv[2]), storage_path('scratch/'))) {
-        throw new RuntimeException('Song review requires --current and an existing private scratch directory.');
-    }
-    UneditedSongPlan::bindBaseline();
-    config(['cache.default' => 'array',
-        'filesystems.disks' => array_filter(config('filesystems.disks'), static fn (array $disk): bool => $disk['driver'] === 'local')]);
-}
 guardEveryDisk();
 Http::preventStrayRequests();
 OpenAI::fake([]);
@@ -353,7 +342,7 @@ foreach ($ids as $id) {
         $isTarget = $which === 'sermon'
             ? ($section->section_type->value === 'sermon' || in_array($section->id, $selected, true))
             : $section->id === (int) $which;
-        if ($songReplay || $isTarget) {
+        if ($isTarget) {
             // Dead-feed splits depend on continuous levels throughout a selected section.
             $ranges[] = [(float) $section->start_time - $windowSeconds, (float) $section->end_time + $windowSeconds];
         }
@@ -420,17 +409,6 @@ foreach ($ids as $id) {
             ...($hasDeadPicture ? ['raw_content' => Storage::disk(ServiceArtifactDisk::for($log->rms_log_path))->get($log->rms_log_path)] : [])],
         'files' => $files,
     ];
-
-    if ($songReplay) {
-        $track = storage_path("scratch/song-listening-20261223/tracks/{$runId}.json");
-        $fixture['supplementary_notes'] = json_decode((string) file_get_contents($track), true, flags: JSON_THROW_ON_ERROR);
-        $sections->loadMissing('churchServiceItem');
-        $songIds = $sections->map(static fn (ServiceSection $section): ?int => $section->resolvedSongId())->filter();
-        $fixture['service_songs']['songs'] = Song::query()->whereKey($songIds->merge(array_column($fixture['service_songs']['songs'], 'id'))->unique()->values()->all())
-            ->get(['id', 'title', 'alternate_title', 'lyrics_plain'])->map->getAttributes()->all();
-        $fixture['rms']['raw_content'] = Storage::disk(ServiceArtifactDisk::for($log->rms_log_path))->get($log->rms_log_path);
-        $fixture['rms']['samples'] = [];
-    }
 
     $json = json_encode($fixture, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_PRESERVE_ZERO_FRACTION);
     $fileName = str_replace(':', '-', $id);

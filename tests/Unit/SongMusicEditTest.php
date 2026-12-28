@@ -4,13 +4,20 @@ declare(strict_types=1);
 
 namespace Tests\Unit;
 
+use App\Enums\ServiceSectionType;
+use App\Models\MediaProcessingLog;
+use App\Models\ServiceSection;
+use App\Services\ChurchService\OutputEdgeAnswers;
 use App\Services\ChurchService\OutputEdges\EdgeReason;
+use App\Services\ChurchService\OutputEdges\OutputEdgeEvidence;
 use App\Services\ChurchService\OutputEdges\SoundLevels;
 use App\Services\ChurchService\SongMusicEdit;
+use App\Services\ChurchService\SongOwnership;
+use App\Services\Media\Audio\AudioTimeline;
+use App\Services\Media\Audio\SustainedNotesTrack;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
-use Tests\Support\UneditedSongPlan;
 
 final class SongMusicEditTest extends TestCase
 {
@@ -29,7 +36,6 @@ final class SongMusicEditTest extends TestCase
         self::assertSame([['start_time' => 11.8, 'end_time' => 100.1]], $edit['segments']);
         self::assertEqualsWithDelta(0.1, $edit['audio_fade_out'], 0.00001);
         self::assertSame(100.1, $edit['cue_edge_widening'][1]['time']);
-        self::assertSame($plan, (new UneditedSongPlan)->place($plan, self::TRACE));
     }
 
     #[Test]
@@ -106,6 +112,33 @@ final class SongMusicEditTest extends TestCase
         $edit = (new SongMusicEdit)->place($this->plan(102.0), self::TRACE, $levels);
         self::assertSame(10.0, $edit['segments'][0]['start_time'], '3379');
         self::assertSame(100.1, $edit['segments'][0]['end_time']);
+    }
+
+    /** The music opens at 10 s, before the 14 s cut. A neighbour or an operator's own edge can stop the cut going back to it. */
+    #[Test]
+    #[TestWith([9.0, false, 9.8])]
+    #[TestWith([12.0, false, 14.0])]
+    #[TestWith([9.0, true, 14.0])]
+    public function a_song_opens_on_its_music_unless_a_neighbour_or_an_operator_has_that_time(float $talkEnds, bool $answered, float $expected): void
+    {
+        $section = static fn (int $id, ServiceSectionType $type, float $start, float $end, array $metadata = []): ServiceSection => (new ServiceSection)
+            ->forceFill(['id' => $id, 'section_type' => $type, 'start_time' => $start, 'end_time' => $end, 'metadata' => $metadata]);
+        $song = $section(10, ServiceSectionType::Song, 14.0, 30.5, $answered ? [OutputEdgeAnswers::METADATA_KEY => ['end' => ['time' => 30.5]]] : []);
+        $evidence = new OutputEdgeEvidence(new MediaProcessingLog, sections: [$section(9, ServiceSectionType::ShortTalk, 0.0, $talkEnds), $song]);
+        $frames = range(0, 399);
+        $sounding = static fn (int $frame): bool => $frame >= 100 && $frame < 300;
+        $evidence->once('notes', static fn (): SustainedNotesTrack => new SustainedNotesTrack(0.1, 40.0, array_map(static fn (int $frame): float => $sounding($frame) ? ($frame % 2 === 0 ? 15.0 : 40.0) : 0.0, $frames)));
+        $evidence->once('levels', static fn (): SoundLevels => new SoundLevels(array_map(static fn (int $frame): array => ['time' => $frame / 10, 'rms' => $sounding($frame) ? -30.0 : -65.0], $frames), -45.0));
+        $evidence->once('timeline', static fn (): AudioTimeline => AudioTimeline::fromArray(['model' => 'test', 'model_revision' => '1', 'window_seconds' => 5.0, 'audio_seconds' => 40.0,
+            'windows' => array_map(static fn (int $start): array => ['start' => $start, 'end' => $start + 5, 'music' => 0.9, 'speech' => 0.0], range(0, 35, 5))]));
+        // Talking up to 2 s and from 38 s, and a line of this song between.
+        $evidence->once(SongOwnership::class, static fn (): array => [[10 => 'Morning sunlight fills the valleys'], [[[0.0, 2.0], [38.0, 40.0]], [[16.0, 20.0, 10]], []]]);
+        $plan = ['segments' => [['start_time' => 14.0, 'end_time' => 30.5]], 'audio_fade_out' => 0.3, 'cue_edge_widening' => []];
+
+        $edited = (new SongMusicEdit)->apply($evidence, $song, $plan);
+
+        self::assertEqualsWithDelta($expected, $edited['segments'][0]['start_time'], 0.001);
+        self::assertSame($expected === 14.0, $edited === $plan, 'A refused edit leaves the whole plan alone.');
     }
 
     /** @return array<string, mixed> */
