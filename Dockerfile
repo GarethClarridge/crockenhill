@@ -36,7 +36,7 @@ RUN composer dump-autoload --optimize --no-dev --no-scripts
 # This client was tested with MySQL 8.0 and 9.7 servers. The deploy workflow
 # restores a dump made by the built image before every release
 # (scripts/check-image-backup.sh).
-FROM mysql:8.4.13 AS mysql-client
+FROM mysql:26.10.0.1 AS mysql-client
 
 # =============================================================================
 # Stage 4: Production Image
