@@ -519,7 +519,7 @@ class PrepareSectionPublicationCandidates extends ProcessingJob implements Shoul
             // edge words and cutting rules (I4): media is reused only for the cut it holds.
             $planned = $cutPlans->forSection($section);
             if (PublicationCandidate::sameMediaPlan($candidate, $planned)) {
-                $this->refuseInvalidCut($section, $recorded, $planned['cue_edge_widening']);
+                $this->refuseInvalidCut($section, $recorded, $planned['cue_edge_widening'], $planned['unresolved_intervals'] ?? []);
 
                 return true;
             }
@@ -568,7 +568,7 @@ class PrepareSectionPublicationCandidates extends ProcessingJob implements Shoul
             $outputs = app(RecordedVideoOutput::class);
             $provenance = $outputs->provenance($this->processingLog->fresh() ?? $this->processingLog);
             $cutPlan = $cutPlans->forSection($section);
-            $this->refuseInvalidCut($section, $cutPlan['segments'], $cutPlan['cue_edge_widening']);
+            $this->refuseInvalidCut($section, $cutPlan['segments'], $cutPlan['cue_edge_widening'], $cutPlan['unresolved_intervals'] ?? []);
             $removal = $cutPlan['audio_voice_removal'] ?? null;
             $instrumentsDownloaded = $removal !== null && $storageHelper->isS3CompatibleDisk(Storage::disk($removal['instruments']['disk']));
             $instrumentsPath = $removal === null ? null : ($instrumentsDownloaded
@@ -683,11 +683,12 @@ class PrepareSectionPublicationCandidates extends ProcessingJob implements Shoul
      *
      * @param  list<array{start_time: float, end_time: float}>  $segments
      * @param  list<array<string, mixed>>  $edges  the planned cut's `cue_edge_widening` audit
+     * @param  list<array{interval: array{0: float, 1: float}, section_id: int}>  $unresolved  its `unresolved_intervals`
      */
-    private function refuseInvalidCut(ServiceSection $section, array $segments, array $edges): void
+    private function refuseInvalidCut(ServiceSection $section, array $segments, array $edges, array $unresolved): void
     {
         try {
-            $violations = app(PublicationPlanValidator::class)->validate($this->processingLog, app(TalkReadingPairing::class)->sectionsCut($section), $segments, $edges);
+            $violations = app(PublicationPlanValidator::class)->validate($this->processingLog, app(TalkReadingPairing::class)->sectionsCut($section), $segments, $edges, $unresolved);
         } catch (InvalidArgumentException $exception) {
             throw new OutputPlanInvalid([], $exception->getMessage());
         }

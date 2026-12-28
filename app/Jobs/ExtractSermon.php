@@ -128,7 +128,7 @@ class ExtractSermon extends ProcessingJob implements ShouldQueue
             // source's probed capabilities); a recording in parts is cut at its joins.
             $withVideo = app(RequiredMediaOutputs::class)->requiresMainVideo($this->processingLog);
             ['segments' => $extractionPlan['segments'], 'audio_segments' => $audioSegments] = app(TrimPlannedSermon::class)(
-                $this->processingLog, $extractionPlan['segments'], $extractionPlan['audio_segments'] ?? null, $withVideo);
+                $this->processingLog, $extractionPlan['segments'], $extractionPlan['audio_segments'] ?? null, $withVideo, $extractionPlan['metadata']['unresolved_intervals'] ?? []);
 
             $firstSegment = $extractionPlan['segments'][0] ?? null;
             if (! is_array($firstSegment)) {

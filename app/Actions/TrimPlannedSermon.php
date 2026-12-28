@@ -26,11 +26,13 @@ class TrimPlannedSermon
      * @param  list<array{start_time: float, end_time: float}>  $segments  The plan's spans, in cut order
      * @param  list<array{start_time: float, end_time: float}>|null  $audioSegments  The plan's own MP3 spans (J4b), if it has any
      * @param  bool  $withVideo  The output has a picture, so a seam between parts that meet stays whole
+     * @param  list<array{interval: array{0: float, 1: float}, section_id: int}>  $unresolved  The plan's `unresolved_intervals`. The
+     *                                                                                         ending may still leave one: past the last sound there is only digital padding
      * @return array{segments: list<array{start_time: float, end_time: float}>, audio_segments: list<array{start_time: float, end_time: float}>|null} `audio_segments` is null when the MP3 is cut with the video
      *
      * @throws InvalidArgumentException When the MP3's spans are not the video's less gaps between parts that meet
      */
-    public function __invoke(MediaProcessingLog $run, array $segments, ?array $audioSegments, bool $withVideo): array
+    public function __invoke(MediaProcessingLog $run, array $segments, ?array $audioSegments, bool $withVideo, array $unresolved = []): array
     {
         $planned = $segments;
         $last = array_key_last($segments);
@@ -43,7 +45,7 @@ class TrimPlannedSermon
         }
 
         // A cut that opens on many near-silent seconds starts just ahead of the voice; on video a seam stays whole.
-        foreach ($this->leadingQuiet->forSpans($run, $segments, keepTouchingStarts: $withVideo) as $index => $startsAtVoice) {
+        foreach ($this->leadingQuiet->forSpans($run, $segments, keepTouchingStarts: $withVideo, untranscribed: array_column($unresolved, 'interval')) as $index => $startsAtVoice) {
             $segments[$index] = ['start_time' => $startsAtVoice, 'end_time' => $segments[$index]['end_time']];
         }
 

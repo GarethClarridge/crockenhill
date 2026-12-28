@@ -42,7 +42,8 @@ use App\Services\Media\Audio\LeadingQuietAssessment;
  *
  * Then either:
  *  - what an answer to a refused edge is bound to, before the answers that are matched on it;
- *  - speech recovery left undecoded, which only widens;
+ *  - a spoken opening the word times cannot place, and one only a second decode shows;
+ *  - speech recovery left undecoded, which only widens, after every rule that could cut into it;
  *  - the operator's edges after every rule, since what the operator set by ear stands;
  *  - the recording's own end, which even the operator's cannot pass.
  */
@@ -94,10 +95,10 @@ class OutputPasses
 
         $audit = $this->answerIdentity->apply($evidence, $output->composedSpans, $output->songEnds, $output->sermonEnd, $cues, $output->levels, $output->timeline, $audit);
         $spans = $this->answeredEdges->apply($evidence, $spans, $audit);
-        $spans = $output->songEnds ? $spans : $this->unresolvedIntervals->apply($evidence, $detected, $spans, $audit);
         if (! $output->songEnds) {
             $spans = $this->spokenOpening->apply($evidence, $cues, $spans, $audit);
             $spans = $this->trimRetriedOpenings($output, $spans, $audit);
+            $spans = $this->unresolvedIntervals->apply($evidence, $detected, $spans, $audit);
         }
         $spans = $this->operatorEdges->apply($evidence, $detected, $spans, $audit, $edgeAnswers);
 

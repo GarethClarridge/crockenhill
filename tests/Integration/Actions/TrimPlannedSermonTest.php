@@ -65,6 +65,21 @@ class TrimPlannedSermonTest extends TestCase
         app(TrimPlannedSermon::class)($this->recording(), self::PARTS, [self::PARTS[0]], withVideo: true);
     }
 
+    /**
+     * #1564 part 3: speech nobody could transcribe is never trimmed as quiet, in the first part or a later one. The ending
+     * still leaves the digital padding: past the last sound there is nothing to keep.
+     */
+    #[Test]
+    public function speech_nobody_could_transcribe_is_not_trimmed_as_quiet_but_padding_still_goes(): void
+    {
+        $unresolved = [['interval' => [102.0, 111.0], 'section_id' => 1], ['interval' => [310.0, 325.0], 'section_id' => 2], ['interval' => [490.0, 505.0], 'section_id' => 3]];
+
+        $trimmed = app(TrimPlannedSermon::class)($this->recording(), self::PARTS, null, withVideo: false, unresolved: $unresolved);
+
+        $this->assertSame([100.0, 300.0], array_column($trimmed['segments'], 'start_time'));
+        $this->assertEqualsWithDelta(500.0, $trimmed['segments'][1]['end_time'], 1.1);
+    }
+
     #[Test]
     public function a_run_with_no_level_log_is_cut_as_planned(): void
     {

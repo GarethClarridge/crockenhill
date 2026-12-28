@@ -6,6 +6,7 @@ namespace App\Services\ChurchService;
 
 use App\Models\MediaProcessingLog;
 use App\Models\ServiceSection;
+use App\Services\ChurchService\OutputEdges\OutputPasses\UnresolvedIntervals;
 use InvalidArgumentException;
 
 /**
@@ -25,9 +26,11 @@ class PublicationPlanValidator
      * @param  list<ServiceSection>  $selected  The sections the output publishes
      * @param  list<array{start_time: float, end_time: float}>  $spans  The final cut, after every adjustment
      * @param  list<array<string, mixed>>  $edges  The cut's `cue_edge_widening` audit, one span per selected section
-     * @return list<array{kind: 'selected_section_not_cut'|'crosses_held_section'|'edge_unresolved'|'operator_edge_refused', section_ids: list<int>}>
+     * @param  list<array{interval: array{0: float, 1: float}, section_id: int}>  $unresolvedIntervals  The cut's `unresolved_intervals`
+     * @param  list<array{start_time: float, end_time: float}>|null  $audioSpans  The MP3's own spans (J4b), if it has any
+     * @return list<array{kind: 'unresolved_interval_left_out'|'selected_section_not_cut'|'crosses_held_section'|'edge_unresolved'|'operator_edge_refused', section_ids: list<int>}>
      */
-    public function validate(MediaProcessingLog $log, array $selected, array $spans, array $edges = []): array
+    public function validate(MediaProcessingLog $log, array $selected, array $spans, array $edges = [], array $unresolvedIntervals = [], ?array $audioSpans = null): array
     {
         $this->refuseImpossible($log, $spans);
 
@@ -68,6 +71,14 @@ class PublicationPlanValidator
 
         if ($unresolved !== []) {
             $violations[] = ['kind' => 'edge_unresolved', 'section_ids' => $unresolved];
+        }
+
+        // Speech nobody could transcribe goes whole into the output beside it (F11). Whatever took it back out, in the
+        // picture or only in the MP3, disagrees with the classifier that heard it, so it is asked, not cut.
+        $leftOut = [...UnresolvedIntervals::leftOut($unresolvedIntervals, $spans), ...($audioSpans === null ? [] : UnresolvedIntervals::leftOut($unresolvedIntervals, $audioSpans))];
+
+        if ($leftOut !== []) {
+            $violations[] = ['kind' => 'unresolved_interval_left_out', 'section_ids' => array_values(array_unique(array_column($leftOut, 'section_id')))];
         }
 
         // An operator's edge the plan could not apply is never dropped: the plan waits for it.
