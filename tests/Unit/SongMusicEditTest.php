@@ -8,6 +8,7 @@ use App\Enums\ServiceSectionType;
 use App\Models\MediaProcessingLog;
 use App\Models\ServiceSection;
 use App\Services\ChurchService\OutputEdgeAnswers;
+use App\Services\ChurchService\OutputEdges\EdgeDecision;
 use App\Services\ChurchService\OutputEdges\EdgeReason;
 use App\Services\ChurchService\OutputEdges\OutputEdgeEvidence;
 use App\Services\ChurchService\OutputEdges\SoundLevels;
@@ -90,6 +91,32 @@ final class SongMusicEditTest extends TestCase
         $trace = [...self::TRACE, 'attack' => $attack, 'safe_from' => $expected, 'first' => $attack + 0.5,
             'last' => $end - 0.3, 'decay' => $end - 0.1, 'safe_until' => $end];
         self::assertSame($expected, (new SongMusicEdit)->place($plan, $trace)['segments'][0]['start_time']);
+    }
+
+    /**
+     * The music opens at 11.8 s. Speech that belongs to the item before ends at the dependent opening, whose entry follows
+     * the one the first rule left, and may have been passed since (1243).
+     */
+    #[Test]
+    #[TestWith([14.0, 14.0, 4.0, 14.0], 'back into the speech')]
+    #[TestWith([14.0, 13.0, 3.0, 14.0], 'back into the speech, from a later start')]
+    #[TestWith([14.0, 11.0, 1.0, 11.8], 'back, but not into the speech')]
+    #[TestWith([10.0, 10.0, 4.0, 11.8], 'later')]
+    #[TestWith([14.0, 14.0, 0.0, 11.8], 'an opening reviewed and left alone')]
+    public function a_song_never_opens_back_in_the_speech_a_dependent_opening_left_out(float $placed, float $dependent, float $moved, float $expected): void
+    {
+        $plan = $this->plan(110.0);
+        $plan['segments'][0]['start_time'] = $placed;
+        $plan['cue_edge_widening'] = [
+            EdgeDecision::placed(0, 'start', 9.0, $placed, EdgeReason::WordPause)->toArray(),
+            EdgeDecision::placed(0, 'start', $dependent - $moved, $dependent, EdgeReason::SongStartDependent)->toArray(),
+        ];
+
+        $edit = (new SongMusicEdit)->place($plan, self::TRACE);
+
+        self::assertSame([['start_time' => $expected, 'end_time' => 100.1]], $edit['segments'], 'The end is corrected either way.');
+        self::assertSame($expected, $edit['cue_edge_widening'][0]['time']);
+        self::assertSame($plan['cue_edge_widening'][1], $edit['cue_edge_widening'][1]);
     }
 
     #[Test]

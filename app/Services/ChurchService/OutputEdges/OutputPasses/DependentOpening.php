@@ -46,4 +46,17 @@ class DependentOpening
 
         return $spans;
     }
+
+    /**
+     * The earliest a song may start by any later rule: where its opening was moved past speech that belongs to the item
+     * before it, or null where none was. Its entry follows the one an earlier rule left, so
+     * {@see EdgeDecision::indexIn()} does not find it.
+     *
+     * @param  list<array<string, mixed>>  $audit
+     */
+    public static function earliestStart(array $audit, int $spanIndex): ?float
+    {
+        return array_find($audit, static fn (array $entry): bool => ($entry['span_index'] ?? null) === $spanIndex
+            && EdgeReason::of($entry) === EdgeReason::SongStartDependent && $entry['seconds_moved'] > 0.0)['time'] ?? null;
+    }
 }

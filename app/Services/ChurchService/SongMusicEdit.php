@@ -9,6 +9,7 @@ use App\Models\ServiceSection;
 use App\Services\ChurchService\OutputEdges\EdgeDecision;
 use App\Services\ChurchService\OutputEdges\EdgeReason;
 use App\Services\ChurchService\OutputEdges\OutputEdgeEvidence;
+use App\Services\ChurchService\OutputEdges\OutputPasses\DependentOpening;
 use App\Services\ChurchService\OutputEdges\SoundLevels;
 
 /**
@@ -117,6 +118,9 @@ class SongMusicEdit
             $placed = $span[$edge.'_time'];
             $time = round($edit[$edge], 3);
             if ($time === $placed || ($edge === 'end' && $time > $placed)) {
+                continue;
+            }
+            if ($edge === 'start' && $time < (DependentOpening::earliestStart($plan['cue_edge_widening'], 0) ?? 0.0)) {
                 continue;
             }
             // E40 only chooses between endings. Keep a quiet opening if the move
