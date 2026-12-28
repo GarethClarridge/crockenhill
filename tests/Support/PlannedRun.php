@@ -100,7 +100,7 @@ final class PlannedRun
             'final' => ['segments' => $plan['segments'], 'audio_segments' => null]];
 
         try {
-            $violations = app(PublicationPlanValidator::class)->validate($run, $cut, $plan['segments'], $plan['cue_edge_widening']);
+            $violations = app(PublicationPlanValidator::class)->validate($run, $cut, $plan['segments'], $plan['cue_edge_widening'], $plan['unresolved_intervals'] ?? []);
         } catch (InvalidArgumentException $refused) {
             return [...$output, 'outcome' => 'invalid', 'reason' => $refused->getMessage()];
         }
@@ -146,7 +146,7 @@ final class PlannedRun
 
         try {
             // On a copy: the trims record what they measured, and nothing here may be kept.
-            $output['final'] = app(TrimPlannedSermon::class)($run->fresh() ?? $run, $plan['segments'], $plan['audio_segments'] ?? null, app(RequiredMediaOutputs::class)->requiresMainVideo($run));
+            $output['final'] = app(TrimPlannedSermon::class)($run->fresh() ?? $run, $plan['segments'], $plan['audio_segments'] ?? null, app(RequiredMediaOutputs::class)->requiresMainVideo($run), $metadata['unresolved_intervals'] ?? []);
         } catch (InvalidArgumentException $refused) {
             return [...$output, 'outcome' => 'invalid', 'reason' => $refused->getMessage()];
         }

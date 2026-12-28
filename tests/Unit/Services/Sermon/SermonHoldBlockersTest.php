@@ -32,6 +32,15 @@ class SermonHoldBlockersTest extends TestCase
     }
 
     #[Test]
+    public function a_cut_that_leaves_out_untranscribed_speech_names_the_question_to_answer(): void
+    {
+        $blockers = SermonHoldBlockers::fromPlan(['risks' => [], 'review_state_blocked_sections' => [],
+            'plan_violations' => [['kind' => 'unresolved_interval_left_out', 'section_ids' => [4120]]]], segmentCount: 1);
+
+        $this->assertStringContainsString('leaves out speech nobody could transcribe at section 4120: answer whether anything is missing', $blockers['message']);
+    }
+
+    #[Test]
     public function a_selected_section_flagged_for_review_is_named_with_its_flags(): void
     {
         $blockers = SermonHoldBlockers::fromPlan([

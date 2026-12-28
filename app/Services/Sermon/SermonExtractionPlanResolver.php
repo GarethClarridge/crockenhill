@@ -960,6 +960,11 @@ class SermonExtractionPlanResolver
         }
         $excision = app(DeadFeedExcision::class)->apply($processingLog, $selectedSections, $cuePlan['segments']);
         $spans = $excision['segments'];
+        // J4b: a video run's MP3 spans, where J4 splits a join the video keeps whole. A dead-feed excision takes
+        // the same interior seams out of the MP3's list; where that leaves the pair breaking its rule, the MP3 is cut with the video.
+        $audioSegments = $excision['dead_feed_excisions'] === [] || $cuePlan['audio_segments'] === null
+            ? $cuePlan['audio_segments']
+            : app(DeadFeedExcision::class)->audioSegmentsAfter($processingLog, $selectedSections, $spans, $cuePlan['audio_segments']);
         // Only a plan whose final spans pass every check may be executed (S6). A trailing prayer
         // the K16 end falls before is left out by that answer, as a dropped prayer may be
         // (operator 10-29); a part of the sermon itself is sermon content, and still asked (962, 1150).
@@ -968,7 +973,7 @@ class SermonExtractionPlanResolver
             && ! $this->continues($section, $sermonId)
             && array_any($cuePlan['ended_before'], static fn (array $span): bool => $section->start_time >= $span['start_time'] - 0.001 && $section->end_time <= $span['end_time'] + 0.001)));
         $cutSections = array_values(array_filter($selectedSections, static fn (ServiceSection $section): bool => ! in_array($section, $endedBefore, true)));
-        $violations = $spans === [] ? [] : $this->validator->validate($processingLog, $cutSections, $spans, $cuePlan['cue_edge_widening']);
+        $violations = $spans === [] ? [] : $this->validator->validate($processingLog, $cutSections, $spans, $cuePlan['cue_edge_widening'], $cuePlan['unresolved_intervals'] ?? [], $audioSegments);
         $violated = static fn (string $kind): array => array_merge([], ...array_column(
             array_filter($violations, static fn (array $violation): bool => $violation['kind'] === $kind),
             'section_ids',
@@ -980,15 +985,12 @@ class SermonExtractionPlanResolver
             'mode' => count($spans) > 1 ? 'concat_spans' : 'single_span',
             'source' => 'service_sections',
             'segments' => $spans,
-            // J4b: a video run's MP3 spans, where J4 splits a join the video keeps whole. A dead-feed excision takes
-            // the same interior seams out of the MP3's list; where that leaves the pair breaking its rule, the MP3 is cut with the video.
-            'audio_segments' => $excision['dead_feed_excisions'] === [] || $cuePlan['audio_segments'] === null
-                ? $cuePlan['audio_segments']
-                : app(DeadFeedExcision::class)->audioSegmentsAfter($processingLog, $selectedSections, $spans, $cuePlan['audio_segments']),
+            'audio_segments' => $audioSegments,
             'metadata' => [
                 ...$composition,
                 'cue_edge_widening' => $cuePlan['cue_edge_widening'],
                 'dead_feed_excisions' => $excision['dead_feed_excisions'],
+                ...(isset($cuePlan['unresolved_intervals']) ? ['unresolved_intervals' => $cuePlan['unresolved_intervals']] : []),
                 'strategy' => 'identified_sections',
                 'requires_review' => $requiresReview,
                 'reason' => match (true) {

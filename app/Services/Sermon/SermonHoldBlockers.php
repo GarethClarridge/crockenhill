@@ -67,6 +67,7 @@ final class SermonHoldBlockers
             $sentences[] = match ($kind) {
                 'edge_unresolved' => "The edge of the cut{$at} is unresolved: answer where it starts or ends on the service page.",
                 'crosses_held_section' => "The cut reaches held content{$at}: settle that hold first.",
+                'unresolved_interval_left_out' => "The cut leaves out speech nobody could transcribe{$at}: answer whether anything is missing from that section's start.",
                 default => 'The planned cut fails validation ('.str_replace('_', ' ', $kind).")$at.",
             };
         }

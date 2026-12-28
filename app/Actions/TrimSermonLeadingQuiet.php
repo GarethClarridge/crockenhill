@@ -59,9 +59,10 @@ class TrimSermonLeadingQuiet
      *
      * @param  list<array{start_time: float, end_time: float}>  $segments  the plan's spans, in cut order
      * @param  bool  $keepTouchingStarts  the output has a picture, so a seam between parts that meet stays whole
+     * @param  list<array{0: float, 1: float}>  $untranscribed  speech nobody could transcribe, which is never trimmed as quiet
      * @return array<int, float> the new start of each span that moves, by span index
      */
-    public function forSpans(MediaProcessingLog $run, array $segments, bool $keepTouchingStarts = false): array
+    public function forSpans(MediaProcessingLog $run, array $segments, bool $keepTouchingStarts = false, array $untranscribed = []): array
     {
         $rms = $this->rms($run);
 
@@ -70,8 +71,8 @@ class TrimSermonLeadingQuiet
         }
 
         $cues = $this->cues($run);
-        $assessments = array_map(function (array $span, int $index) use ($rms, $cues, $segments, $keepTouchingStarts): array {
-            $assessment = $this->assessment->assess($rms, (float) $span['start_time'], (float) $span['end_time'], $cues);
+        $assessments = array_map(function (array $span, int $index) use ($rms, $cues, $segments, $keepTouchingStarts, $untranscribed): array {
+            $assessment = $this->assessment->assess($rms, (float) $span['start_time'], (float) $span['end_time'], $cues, $untranscribed);
             $meetsBefore = $index > 0 && abs((float) $segments[$index - 1]['end_time'] - (float) $span['start_time']) < 0.001;
 
             return $keepTouchingStarts && $meetsBefore && $assessment['decision'] === 'trimmed'

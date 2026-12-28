@@ -13,9 +13,10 @@ class LeadingQuietAssessment
     /**
      * @param  list<array{time: float, rms: float}>  $rms  one entry per level window, in time order
      * @param  list<array{start: float, end: float, text?: string}>  $cues  the transcript's cues
-     * @return array{decision: 'trimmed'|'none'|'words_in_quiet'|'no_levels', original_start: float, new_start: float|null, lead_seconds: float|null, first_sound_seconds: float|null, speech_level_db: float|null, floor_db: float|null}
+     * @param  list<array{0: float, 1: float}>  $untranscribed  Speech the classifier heard and nobody could transcribe, which has no cue
+     * @return array{decision: 'trimmed'|'none'|'words_in_quiet'|'untranscribed_speech_in_quiet'|'no_levels', original_start: float, new_start: float|null, lead_seconds: float|null, first_sound_seconds: float|null, speech_level_db: float|null, floor_db: float|null}
      */
-    public function assess(array $rms, float $spanStart, float $spanEnd, array $cues): array
+    public function assess(array $rms, float $spanStart, float $spanEnd, array $cues, array $untranscribed = []): array
     {
         $below = (float) config('media-processing.leading_quiet.below_speech_db', 12.0);
         $maxLead = (float) config('media-processing.leading_quiet.max_lead_seconds', 3.0);
@@ -83,6 +84,13 @@ class LeadingQuietAssessment
         // Words the transcript puts wholly inside the stretch that would go are never cut away on level alone.
         if (array_any($cues, static fn (array $cue): bool => $cue['start'] >= $spanStart && $cue['end'] <= $newStart)) {
             $result['decision'] = 'words_in_quiet';
+
+            return $result;
+        }
+
+        // Nor is speech with no words, which may be only too quiet to decode: none of it may go.
+        if (array_any($untranscribed, static fn (array $speech): bool => $speech[1] > $spanStart && $speech[0] < $newStart)) {
+            $result['decision'] = 'untranscribed_speech_in_quiet';
 
             return $result;
         }

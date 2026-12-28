@@ -135,7 +135,7 @@ final readonly class ReplacePublishedTalk
             $plan = $this->plans->forSection($talk);
             if (! PublicationCandidate::sameMediaPlan($candidate, $plan)
                 || PublicationCandidate::canonicalSegments($candidate['segments']) !== PublicationCandidate::canonicalSegments($plan['segments'])
-                || $this->validator->validate($run, $this->readings->sectionsCut($talk), $plan['segments'], $plan['cue_edge_widening']) !== []) {
+                || $this->validator->validate($run, $this->readings->sectionsCut($talk), $plan['segments'], $plan['cue_edge_widening'], $plan['unresolved_intervals'] ?? []) !== []) {
                 return 'plan_changed';
             }
         } catch (OutputEdgeTimingsMissing|InvalidArgumentException) {
