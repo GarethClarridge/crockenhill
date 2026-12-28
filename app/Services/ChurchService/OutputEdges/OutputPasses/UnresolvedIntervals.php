@@ -146,10 +146,16 @@ class UnresolvedIntervals
      */
     private function undecoded(OutputEdgeEvidence $evidence): array
     {
+        $marked = $this->unresolvedIntervals($evidence);
+
+        if ($marked === []) {
+            return [];
+        }
+
         $recorded = $evidence->recorded(UntranscribedSpeechRecovery::METADATA_KEY);
         $undecoded = [];
 
-        foreach ($this->unresolvedIntervals($evidence) as $interval) {
+        foreach ($marked as $interval) {
             [$from, $to] = $interval['interval'];
             $attempts = array_values(array_filter(is_array($recorded) ? $recorded : [], static fn (mixed $attempt): bool => is_array($attempt)
                 && (float) ($attempt['start'] ?? INF) < $to && (float) ($attempt['end'] ?? -INF) > $from));
