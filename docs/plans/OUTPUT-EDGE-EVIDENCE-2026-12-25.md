@@ -147,6 +147,34 @@ available evidence, conflict behaviour, test and disposition.
   against the source, including unchanged controls. Record listening separately from machine flags.
   Coordinate with [#1468](https://github.com/GarethClarridge/crockenhill/issues/1468), [#1469](https://github.com/GarethClarridge/crockenhill/issues/1469) and [#1470](https://github.com/GarethClarridge/crockenhill/issues/1470).
 
+### Running it
+
+```bash
+scripts/ruled-endings/capture-archive.sh before 9     # every whole-service recording, about 7 minutes
+scripts/ruled-endings/capture-archive.sh after 9      # again, once the code has changed
+vendor/bin/sail php scripts/ruled-endings/compare-archive.php before after > storage/scratch/comparison.json
+```
+
+Name a few runs after the number of shards to try a change on them in seconds. Take both captures
+the same way. A refactor must pass with `--parity`, which allows no difference at all. The capture
+asks the services the pipeline asks, including the trims `ExtractSermon` makes after planning, and
+gives every output an outcome and a reason. `replay.php` compares with the planner as it was before
+E40, so it cannot show what a change does to today's cuts.
+
+### Checking later corrections · [#1564](https://github.com/GarethClarridge/crockenhill/issues/1564)
+
+Use this comparison for the protection fixes. The 28 December scratch replay counted 1,340 sermon
+resolver calls, but 874 were audio recordings that never reach this planner. Of the 459 current
+whole-service recordings, 361 have a planned sermon, 96 lack word timings and 2 have no sermon section.
+Separate missing evidence, unresolved decisions and publication eligibility. Compare proposed
+cuts with stored candidate provenance separately from comparing planner versions. A review
+screen discrepancy needs a case where the reviewer actually sees the affected evidence.
+
+Check required speech intervals even if the initial placement already included them. Verify
+coverage across the union of each output's final spans after joins, excisions and extraction
+trims. Record any explicit operator exception. For a song moved past dependent speech, protect
+the earliest permitted opening while allowing a later start and an independent end edit.
+
 ## 4. Distinguish talking from singing · [#1547](https://github.com/GarethClarridge/crockenhill/issues/1547)
 
 In `SongEndOutro`, separate locating a voice near an estimated word time from following a voice
@@ -203,6 +231,25 @@ Extending the tolerance to 3 s reproduced the jump at 3.01 s.
 - Revisit 997 §1202 (5.013 s earlier, competing opening fragments), 1004 §4843 (5.28 s
   earlier), 1127 (10.44 s earlier), 1034 (8.51 s later, risking the opening question) and
   1314 §3990 (11.68 s earlier, restoring a numerical match). Listen before judging any change.
+
+For E39, coordinate with [#1564](https://github.com/GarethClarridge/crockenhill/issues/1564).
+Use the same evidence when requesting word timings and placing the ending. Check the words
+after a title within the same sentence as well as later sentences. Of 20 transcript matches
+on 28 December, only five returned plans. Keep the other 15 visible as evidence gaps.
+
+### Simplify the spoken-start decision
+
+Make this a separate maintenance change under #1548. Start where the retry rule predicts the
+later quiet trim. Keep specialised measurements and give one place responsibility for applying
+adjustments in order and enforcing protections. A maintainer should be able to find the
+effective start, what limits further movement and the decision history independently. Some
+rules amend an earlier entry and others append one. Sections 500327 and 4601 show why reading
+the last entry cannot reliably identify the opening.
+
+Demonstrate that the retry no longer needs to anticipate a later rule and that common checks
+have one owner. Trace ordinary, operator-set, failed-recovery and dead-feed openings. Use §3
+to verify identical plans, stored audit format, answer identities, evidence requests and review
+outcomes. Keep changes to the placement rules separate so regressions can be attributed.
 
 ## 6. Follow the music and then choose the edit · [#1549](https://github.com/GarethClarridge/crockenhill/issues/1549)
 
