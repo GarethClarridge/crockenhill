@@ -26,6 +26,7 @@ use App\Services\ChurchService\OutputEdges\OutputPasses\SpokenOpening;
 use App\Services\ChurchService\OutputEdges\SongEnds\SpeechAfterSong;
 use App\Services\ChurchService\OutputEdges\WordEdges\WordPlacedEdge;
 use App\Services\ChurchService\OutputEdgeWordTimings;
+use App\Services\ChurchService\PrepareOutputEdgeEvidence;
 use App\Services\ChurchService\PrepareOutputEdgeWordTimings;
 use App\Services\ChurchService\SongEndSpeechOnset;
 use App\Services\ChurchService\Structure\DeadFeedInsideSection;
@@ -1473,6 +1474,32 @@ class WordTimedOutputEdgesTest extends TestCase
         $this->assertEqualsWithDelta($expected, $plan['segments'][0]['start_time'], 0.001, json_encode($plan['cue_edge_widening'], JSON_THROW_ON_ERROR));
         $trimmed = array_values(array_filter($plan['cue_edge_widening'], static fn (array $entry): bool => $entry['reason'] === EdgeReason::TalkLeadingQuiet->value));
         $this->assertCount($expected === 2600.0 ? 1 : 0, $trimmed);
+    }
+
+    /** Preparation asks for the words at the end the planner then places: after a closing thought, or before the announcement. */
+    #[Test]
+    #[TestWith(['Joy to the World.', 3004.0])]
+    #[TestWith(['But remember, Jesus is always with you.', 3015.0])]
+    public function a_talks_end_is_prepared_where_the_planner_puts_it(string $after, float $lastWordEnds): void
+    {
+        $log = $this->logWithCues([['start' => 2580.0, 'end' => 2584.0, 'text' => 'Well, good morning.'], ['start' => 3000.0, 'end' => 3004.0, 'text' => 'God loves you.'],
+            ['start' => 3006.0, 'end' => 3010.0, 'text' => 'Let us sing again.'], ['start' => 3011.0, 'end' => 3015.0, 'text' => $after]]);
+        $this->withLevels($log, [[3004.0, 3006.0, -70.0], [3010.0, 3011.0, -70.0], [3015.0, 3025.0, -70.0]]);
+        $talk = ServiceSection::factory()->create(['media_processing_log_id' => $log->id, 'section_type' => ServiceSectionType::ShortTalk, 'song_match_type' => null,
+            'start_time' => 2580.0, 'end_time' => 3015.0]);
+        ServiceSection::factory()->create(['media_processing_log_id' => $log->id, 'section_type' => ServiceSectionType::Song, 'start_time' => 3030.0, 'end_time' => 3200.0,
+            'metadata' => ['transcript_song_match' => ['song_id' => Song::factory()->create(['title' => 'Joy To The World #363'])->id]]]);
+
+        $evidence = app(OutputEdgeWordTimings::class);
+        $asked = array_keys(app(PrepareOutputEdgeEvidence::class)->outstanding($log->fresh())->of(EvidenceStage::Words));
+        $atTheEnd = $evidence->identity($log, $evidence->timingWindow($evidence->cues($log), $lastWordEnds, 5000.0));
+        $this->assertContains($evidence->kind($atTheEnd), $asked);
+
+        $this->bankStart($log, 2580.0, []);
+        app(ServiceArtifactStorage::class)->putJson($log->processing_id, $evidence->kind($atTheEnd), ['identity' => $atTheEnd, 'words' => [], 'compute_seconds' => 1.0]);
+        $end = app(CueSafeExtractionPlan::class)->forSection($talk->fresh())['segments'][0]['end_time'];
+        $this->assertGreaterThanOrEqual($lastWordEnds, $end);
+        $this->assertLessThanOrEqual($lastWordEnds + 2.0, $end);
     }
 
     /**

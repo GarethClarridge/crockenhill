@@ -78,7 +78,7 @@ class SpokenEndPlanner
             }
         }
 
-        $keptLine = $output->talkEnd && $index === array_key_last($output->spans) ? $this->closingSongAnnouncement->lineBefore($cues, $span['start_time'], $original) : null;
+        $keptLine = $output->talkEnd && $index === array_key_last($output->spans) ? $this->closingSongAnnouncement->lineBefore($evidence, $output->spans[$index]['start_time'], $original) : null;
         if ($keptLine !== null) {
             // The rules below keep a named last line, and nothing of the line after it, as they do a sermon's beside a song.
             [$besideSong, $songIntroduction, $movedFrom, $original] = [true, $keptLine, $original, $keptLine['end']];

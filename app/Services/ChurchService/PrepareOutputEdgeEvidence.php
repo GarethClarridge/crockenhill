@@ -137,7 +137,7 @@ class PrepareOutputEdgeEvidence
                 }
             } elseif (in_array($section->section_type, [ServiceSectionType::BibleReading, ServiceSectionType::ShortTalk], true)) {
                 $end = $this->plannedEnd($section, $run, $selectedIds);
-                $before = $section->section_type === ServiceSectionType::ShortTalk ? app(ClosingSongAnnouncement::class)->lineBefore($evidence->cues(), $span['start_time'], $end) : null;
+                $before = $section->section_type === ServiceSectionType::ShortTalk ? app(ClosingSongAnnouncement::class)->lineBefore($evidence, $span['start_time'], $end) : null;
                 $this->cutPlans->askAtEdges($evidence, [['start_time' => $span['start_time'], 'end_time' => $before['end'] ?? $end]]);
             }
         }
