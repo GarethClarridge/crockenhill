@@ -125,11 +125,15 @@ class PlannedRunComparisonTest extends TestCase
     }
 
     #[Test]
-    public function a_recording_that_joined_or_left_the_archive_is_listed(): void
+    public function a_recording_that_joined_or_left_the_archive_is_listed_and_leaves_the_comparison_incomplete(): void
     {
         $report = PlannedRunComparison::of($this->capture([$this->recording(), ['run' => 2] + $this->recording()]), $this->capture([$this->recording(), ['run' => 3] + $this->recording()]));
 
         $this->assertSame([[2], [3]], [$report['left'], $report['joined']]);
+        $this->assertFalse($report['complete']);
+
+        // Every recording gone is nothing compared, not nothing changed.
+        $this->assertFalse(PlannedRunComparison::of($this->capture([$this->recording()]), $this->capture([]))['complete']);
         $this->assertSame(1, $report['runs']);
         $this->assertFalse($report['unchanged']);
     }

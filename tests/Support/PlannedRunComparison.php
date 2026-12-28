@@ -86,8 +86,8 @@ final class PlannedRunComparison
             }
         }
 
-        $report['complete'] = $report['not_captured'] === [] && $report['inputs_changed'] === [];
-        $report['unchanged'] = $report['complete'] && $report['changes'] === [] && $report['gathering'] === [] && $report['left'] === [] && $report['joined'] === [];
+        $report['complete'] = $report['not_captured'] === [] && $report['inputs_changed'] === [] && $report['left'] === [] && $report['joined'] === [];
+        $report['unchanged'] = $report['complete'] && $report['changes'] === [] && $report['gathering'] === [];
 
         return $report;
     }
