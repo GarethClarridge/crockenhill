@@ -69,7 +69,8 @@ class SongsMusic
 
             foreach (['start', 'end'] as $edge) {
                 $entries = array_filter($audit, static fn (array $entry): bool => $entry['span_index'] === $index && $entry['edge'] === $edge);
-                if (array_any($entries, static fn (array $entry): bool => isset($entry['voice_removal']) || EdgeReason::of($entry) === EdgeReason::SongStartDependent && $entry['seconds_moved'] > 0.0
+                if (($edge === 'start' && DependentOpening::earliestStart($audit, $index) !== null)
+                    || array_any($entries, static fn (array $entry): bool => isset($entry['voice_removal'])
                     || in_array(EdgeReason::of($entry), [EdgeReason::AmbiguousCueAnchor, EdgeReason::SongEndUnresolved], true))) {
                     continue;
                 }
