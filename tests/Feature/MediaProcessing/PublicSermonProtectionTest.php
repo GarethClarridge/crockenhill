@@ -12,6 +12,7 @@ use App\Enums\SermonPublicationState;
 use App\Enums\SermonService;
 use App\Enums\SermonSourceType;
 use App\Enums\ServiceSectionSongMatchType;
+use App\Enums\TalkType;
 use App\Jobs\CreateSermonRecord;
 use App\Jobs\ExtractSermon;
 use App\Jobs\IdentifySpeaker;
@@ -494,6 +495,25 @@ class PublicSermonProtectionTest extends TestCase
         $this->assertEquals($sermon->getAttributes(), $sermon->fresh()?->getAttributes());
         $this->assertSame(1, Sermon::query()->count());
         Bus::assertNotDispatched(IdentifySpeaker::class);
+    }
+
+    /** A talk published before the sermon is cut does not make the public sermon the run's to replace (32823). */
+    #[Test]
+    public function a_run_that_has_only_published_a_talk_still_waits_before_replacing_the_public_sermon(): void
+    {
+        $livestream = $this->newRun('livestream', ['audio_file_path' => 'sermons/new.mp3', 'sermon_start_time' => 100, 'sermon_end_time' => 1900]);
+        $sermon = $this->publicSermon();
+        $talk = $this->publicSermon([
+            'audio_file_path' => 'sermons/talk.mp3',
+            'content_type' => TalkType::PartnerUpdate,
+            'livestream_processing_id' => $livestream->processing_id,
+        ]);
+
+        $this->job(new SubmitToProcessing($livestream));
+
+        $this->assertHeld($livestream);
+        $this->assertEquals($sermon->getAttributes(), $sermon->fresh()?->getAttributes());
+        $this->assertEquals($talk->getAttributes(), $talk->fresh()?->getAttributes());
     }
 
     #[Test]

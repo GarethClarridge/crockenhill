@@ -12,12 +12,15 @@ use App\Services\ChurchService\OutputEdges\EdgeReason;
 use App\Services\ChurchService\OutputEdges\EdgeTimings;
 use App\Services\ChurchService\OutputEdges\OutputEdgeEvidence;
 use App\Services\ChurchService\OutputEdges\SoundLevels;
+use App\Services\ChurchService\OutputEdges\WordEdges\OpeningSentenceTail;
 use App\Services\ChurchService\OutputEdges\WordEdges\SplitJoin;
 use App\Services\ChurchService\Structure\DeadFeedInsideSection;
 
 /** A spoken part that opens before its speaker does: on room noise, a request to sit, or the tail of a lost reading. */
 class SpokenOpening
 {
+    public function __construct(private readonly OpeningSentenceTail $tail) {}
+
     /**
      * Three openings the word times cannot place, each moved only on measured evidence:
      *
@@ -64,23 +67,29 @@ class SpokenOpening
                 }
             } elseif (count($spans) > 1) {
                 $fragment = $first['start'] < $start ? ($lines[1] ?? null) : $first;
-                if (! $fragment || ! preg_match('/^(?:\.\.\.|…)/u', trim($fragment['text']))) {
-                    continue;
-                }
-                $reading = $evidence->sections()->first(static fn (ServiceSection $section): bool => $section->section_type === ServiceSectionType::BibleReading && $section->start_time <= $fragment['end'] && $section->end_time >= $fragment['end']);
-                if (! $reading) {
-                    continue;
-                }
-                $levels = $evidence->levels();
-                $reason = EdgeReason::IntactReading;
-                if ($levels && $this->lostOpening($levels, $start, $fragment['end'])) {
-                    foreach ($lines as $k => $line) {
-                        if ($k && $line['start'] >= $fragment['end'] && $line['end'] <= $reading->end_time && preg_match('/^(?:and )?(?:then )?(?:'.EdgeTimings::BIBLE_BOOKS.') chapter \d+\b/i', trim($line['text']))) {
-                            $time = $this->pause($levels, $lines[$k - 1]['end'], $line['start']);
-                            break;
+                if ($fragment && preg_match('/^(?:\.\.\.|…)/u', trim($fragment['text']))) {
+                    $reading = $evidence->sections()->first(static fn (ServiceSection $section): bool => $section->section_type === ServiceSectionType::BibleReading && $section->start_time <= $fragment['end'] && $section->end_time >= $fragment['end']);
+                    if (! $reading) {
+                        continue;
+                    }
+                    $levels = $evidence->levels();
+                    $reason = EdgeReason::IntactReading;
+                    if ($levels && $this->lostOpening($levels, $start, $fragment['end'])) {
+                        foreach ($lines as $k => $line) {
+                            if ($k && $line['start'] >= $fragment['end'] && $line['end'] <= $reading->end_time && preg_match('/^(?:and )?(?:then )?(?:'.EdgeTimings::BIBLE_BOOKS.') chapter \d+\b/i', trim($line['text']))) {
+                                $time = $this->pause($levels, $lines[$k - 1]['end'], $line['start']);
+                                break;
+                            }
                         }
                     }
                 }
+            }
+            $opening = $time ?? $start;
+            $remaining = array_values(array_filter($lines, static fn (array $line): bool => $line['end'] > $opening && $line['start'] >= $opening - 1.5));
+            $afterMute = $this->tail->afterMute($evidence->levels(), $opening, $remaining);
+            if ($afterMute !== null) {
+                $time = $afterMute;
+                $reason = EdgeReason::DenoisedOpening;
             }
             if ($time !== null && $time > $start && $time < $span['end_time']) {
                 $audit[] = EdgeDecision::placed($i, 'start', $start, $time, $reason, EdgeDecision::NO_WORDS)->toArray();

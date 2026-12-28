@@ -19,6 +19,7 @@ use App\Services\ChurchService\OutputEdges\OutputPasses\OperatorEdges;
 use App\Services\ChurchService\OutputEdges\OutputToPlan;
 use App\Services\ChurchService\OutputEdges\SongEndPlanner;
 use App\Services\ChurchService\OutputEdges\SongEnds\PlannedSongEvidence;
+use App\Services\ChurchService\OutputEdges\SongEnds\VoiceLeftAtEnd;
 use App\Services\ChurchService\OutputEdges\SongStartPlanner;
 use App\Services\ChurchService\OutputEdges\SpokenEndPlanner;
 use App\Services\ChurchService\OutputEdges\SpokenEnds\ClosingSongAnnouncement;
@@ -78,7 +79,9 @@ class CueSafeExtractionPlan
             talkEnd: array_last($sections)?->section_type === ServiceSectionType::ShortTalk,
         );
         if ($section->section_type === ServiceSectionType::Song) {
-            return app(SongMusicEdit::class)->apply($evidence, $section, $plan);
+            $plan = app(SongMusicEdit::class)->apply($evidence, $section, $plan);
+
+            return isset(OutputEdgeAnswers::recordsOf($section)['end']) ? $plan : app(VoiceLeftAtEnd::class)->inPlan($evidence, $plan, $evidence->lyricsOf($section));
         }
         if (! in_array($section->section_type, [ServiceSectionType::Sermon, ServiceSectionType::ShortTalk], true)) {
             return $plan;
@@ -188,7 +191,7 @@ class CueSafeExtractionPlan
         $cues = $evidence->cues();
 
         foreach ($spans as $span) {
-            $evidence->askAround($cues, $span['start_time']);
+            $evidence->askAround($cues, $span['start_time'], spokenStart: ! $songEnds);
             $evidence->askAround($cues, $span['end_time']);
             $evidence->ask($songEnds ? [] : [$evidence->leadInWindow($cues, $span['start_time'])]);
         }

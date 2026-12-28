@@ -266,6 +266,87 @@ class EnsembleReviewGateTest extends TestCase
     }
 
     /**
+     * 32823 (2026-12-27): the run read the order of service, then wrote its own section title over the
+     * reading's planned one ("Bible Reading: Psalm 96 (just read…)" became "Psalm 96") and refused its
+     * own sermon. That title is the run's output; an edited title, or a changed plan, is new evidence.
+     */
+    #[Test]
+    public function a_title_the_run_itself_wrote_on_an_item_does_not_make_its_input_stale(): void
+    {
+        Config::set('media-processing.storage.service_artifact_disk', 'local');
+        Storage::fake('local');
+        $planned = 'Bible Reading: Psalm 96 (just read with no introductions to following hymn)';
+        $service = ChurchService::factory()->create();
+        $log = MediaProcessingLog::factory()->livestream()->create(['church_service_id' => $service->id]);
+        $other = MediaProcessingLog::factory()->livestream()->create(['church_service_id' => $service->id]);
+        $item = ChurchServiceItem::factory()->for($service)->create([
+            'position' => 6,
+            'type' => 'bibles',
+            'section_type' => 'bible_reading',
+            'source' => 'email',
+            'title' => $planned,
+            'source_title' => $planned,
+            'song_id' => null,
+            'metadata' => null,
+        ]);
+        foreach ([$log, $other] as $run) {
+            ChurchServiceSourceRecord::factory()->for($service)->create([
+                'source' => ChurchServiceSource::Livestream,
+                'source_key' => $run->processing_id.'|v1',
+            ])->assertions()->create([
+                'assertion_key' => '504912',
+                'source_position' => 1,
+                'evidence_kind' => 'observed',
+                'type' => 'bibles',
+                'section_type' => 'bible_reading',
+                'title' => 'Psalm 96',
+                'normalized_title' => 'psalm 96',
+            ]);
+        }
+        $inputPath = 'service-transcripts/projected-title.input.json';
+        $input = json_encode([
+            'source' => [
+                'church_service_id' => $service->id,
+                'transcript_path' => null,
+                'audio_timeline_path' => null,
+                'rms_log_path' => null,
+                'transcript_hash' => null,
+                'audio_timeline_hash' => null,
+                'rms_log_hash' => null,
+            ],
+            'validation_context' => ['recording_omits_songs' => false],
+            'oos_items' => [
+                ['id' => $item->id, 'position' => 6, 'type' => 'bible_reading', 'title' => $planned, 'song_id' => null],
+            ],
+        ], JSON_THROW_ON_ERROR);
+        Storage::disk('local')->put($inputPath, $input);
+        $evidence = ['artifact_disk' => 'local', 'input_path' => $inputPath, 'input_hash' => hash('sha256', $input)];
+        $gate = app(EnsembleReviewGate::class);
+        $this->assertTrue($gate->inputIsCurrent($log, $evidence));
+
+        $writtenBy = static fn (MediaProcessingLog $run): array => [
+            'title' => 'Psalm 96',
+            'livestream_processing_id' => $run->processing_id,
+            'metadata' => [
+                'livestream_projection' => ['confidence_level' => 'high'],
+                'livestream_processing_id' => $run->processing_id,
+                'livestream_service_section_id' => 504912,
+            ],
+        ];
+        $item->update($writtenBy($log));
+        $this->assertTrue($gate->inputIsCurrent($log, $evidence));
+
+        $item->update(['title' => 'Psalm 97']);
+        $this->assertFalse($gate->inputIsCurrent($log, $evidence), 'a title the run did not write is new evidence');
+
+        $item->update([...$writtenBy($log), 'source_title' => 'Bible Reading: Psalm 98']);
+        $this->assertFalse($gate->inputIsCurrent($log, $evidence), 'a changed plan is new evidence');
+
+        $item->update([...$writtenBy($other), 'source_title' => $planned]);
+        $this->assertFalse($gate->inputIsCurrent($log, $evidence), 'another run\'s title is new evidence');
+    }
+
+    /**
      * 890 (2026-10-15): the run's own structure write projected its sections onto the order of
      * service, typing item "Ezekiel" `short_talk` two minutes after the bundle read it as `other`.
      * That type is the bundle's own output, so its questions must stay answerable; the same change

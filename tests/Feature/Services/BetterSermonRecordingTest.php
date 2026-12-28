@@ -122,6 +122,20 @@ class BetterSermonRecordingTest extends TestCase
         $this->assertNull(app(BetterSermonRecording::class)->holderFor($livestream, 2000.0));
     }
 
+    /** A talk published before the sermon is cut is not the run's sermon (32823). */
+    #[Test]
+    public function a_run_that_has_only_published_a_talk_still_adopts_the_better_sermon(): void
+    {
+        $livestream = $this->recording(720, 490_906);
+        Sermon::factory()->create([
+            'livestream_processing_id' => $livestream->processing_id,
+            'content_type' => TalkType::ChildrensTalk,
+        ]);
+        $sermon = $this->sermonOf($this->recording(1080, 2_663_497), 2000.0);
+
+        $this->assertTrue($sermon->is(app(BetterSermonRecording::class)->holderFor($livestream, 2000.0)['sermon'] ?? null));
+    }
+
     /** The holder stays releasable and re-cuttable only while a standing run adopted its sermon. */
     #[Test]
     public function a_run_holds_an_adopted_sermon_only_while_a_standing_run_adopted_it(): void

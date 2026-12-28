@@ -4,23 +4,22 @@ declare(strict_types=1);
 
 namespace App\Services\ChurchService\OutputEdges\SongEnds;
 
-use App\Services\ChurchService\OutputEdges\EdgeReason;
 use App\Services\ChurchService\OutputEdges\OutputEdgeEvidence;
 use App\Services\ChurchService\SongEndOutro;
-use App\Services\ChurchService\SongEndSpokenWords;
 use App\Services\ChurchService\SongEndVoiceRun;
 use App\Services\ChurchService\SongTailLastLyric;
 
 /**
- * Follow speech already audible at the planned removal, or still audible at the cut.
- * When evidence is inconclusive retain E38, including its breath and leakage corrections.
+ * Take out the last talking before a song's cut, from where the separated voice came back. Nobody has to be speaking at
+ * the cut itself, and the words need not agree: over music they are stretched across seconds (heard 28 December 2026).
+ * The song's own words, singing, and a voice no louder than a breath are left in. When evidence is inconclusive retain
+ * E38, including its breath and leakage corrections.
  */
 class SpokenOutroRemoval extends VoiceLeftAtEnd
 {
     public function __construct(
         private readonly SongEndOutro $outro,
         private readonly SongTailLastLyric $lyric,
-        private readonly SongEndSpokenWords $words,
     ) {
         parent::__construct($outro, $lyric);
     }
@@ -29,10 +28,6 @@ class SpokenOutroRemoval extends VoiceLeftAtEnd
     {
         $cut = (float) $decision['time'];
         $existing = isset($decision['voice_removal']['from']);
-        if (! $existing && EdgeReason::of($decision) === EdgeReason::SongEndNoMusicLeft
-            && ($decision['song_music_edge']['placed_reason'] ?? null) === EdgeReason::SongEndSilence->value) {
-            return $this->overLastNote($evidence, $start, $lyrics, $decision);
-        }
         $from = $existing ? (float) $decision['voice_removal']['from'] : $cut;
         $onset = null;
         $hold = function (string $reason) use ($from, &$onset, $evidence, $start, $lyrics, $decision, $stems): array {
@@ -60,8 +55,11 @@ class SpokenOutroRemoval extends VoiceLeftAtEnd
         // At a cut the first excluded frame might be the next speaker. Only trace audible frames.
         $index = min((int) floor(($from - $stems['start']) / $step + 1e-6),
             (int) ceil(($cut - $stems['start']) / $step - 1e-6) - 1);
-        if (! SongEndVoiceRun::active($voice, $index)) {
-            return $hold('quiet_at_removal');
+        while ($index >= 0 && ! SongEndVoiceRun::active($voice, $index)) {
+            $index--;
+        }
+        if ($index < 0) {
+            return $hold('no_voice_before');
         }
         $run = SongEndVoiceRun::at($stems, $index);
         if ($run === null) {
@@ -71,28 +69,13 @@ class SpokenOutroRemoval extends VoiceLeftAtEnd
         if ($onset >= $from) {
             return $hold('already_at_onset');
         }
-        if ($onset <= max($start, $decision['last_lyric']['end'] ?? 0.0)) {
-            return $hold('protected_start');
+        $protected = max($start, $decision['last_lyric']['end'] ?? 0.0);
+        $reason = $this->notTalking($evidence, $stems, $run, $cut, $protected, $lyrics);
+        if ($reason !== null) {
+            return $hold($reason);
         }
-        if (trim($lyrics ?? '') === '') {
-            return $hold('missing_lyrics');
-        }
-        if ($this->lyric->heardSinging($evidence, $onset, $cut, $lyrics)) {
-            return $hold('aligned_lyric');
-        }
-        $until = min($cut, $run->end);
-        $timeline = $evidence->timeline();
-        $conflict = $run->speechConflict($timeline->windows ?? [], $until);
-        if ($conflict !== null) {
-            return $hold($conflict);
-        }
-        $ownership = $this->words->evidence($evidence, $lyrics, $evidence->cues(), $decision['speech_cue']['text'] ?? null, $timeline);
-        $agreed = $this->words->inLastRun($ownership, [
-            'speech' => $until, 'last_sung' => $from, 'frame_seconds' => $step,
-            'sung_runs' => [['start' => $onset, 'end' => $until]],
-        ]);
-        if ($agreed === null || $agreed['sounds'] !== []) {
-            return $hold('unconfirmed_speech');
+        while (($run = $run->joinedToTheVoiceBefore($stems)) !== null && $this->notTalking($evidence, $stems, $run, $cut, $protected, $lyrics) === null) {
+            $onset = $run->start;
         }
         $proposal = $decision;
         if (! $existing) {
@@ -102,9 +85,6 @@ class SpokenOutroRemoval extends VoiceLeftAtEnd
             $proposal['voice_removal'] = ['from' => $onset, 'instruments' => $stems['instruments'], 'instruments_start' => $stems['start']];
         }
         $mixed = $this->outro->takenOutFrom($stems, $proposal, $onset);
-        if (! $existing && $mixed['time'] < $cut - 1e-6) {
-            return $hold('mix_would_shorten_music');
-        }
         if ($mixed['time'] <= max($start, $stems['start'], $decision['last_lyric']['end'] ?? 0.0)
             || ($mixed['time'] < $onset && $this->lyric->heardSinging($evidence, $mixed['time'], $onset, $lyrics))) {
             return $hold('protected_breath_interval');
@@ -115,76 +95,21 @@ class SpokenOutroRemoval extends VoiceLeftAtEnd
     }
 
     /**
-     * A silence cut can move back onto a spoken seating direction when the last note is measured (§3222).
-     * The service transcript and a separate decode identify the phrase even when the words are stretched.
-     * Only the separated track times it. Keep the last note and refuse a mix that would shorten it.
+     * Why a return of voice before the cut may be something other than talking, or null when it is talking.
      *
-     * @param  array<string, mixed>  $decision
-     * @return array<string, mixed>
+     * @param  array{start: float, frame_seconds: float, voice_db: list<float>, ...}  $stems
      */
-    private function overLastNote(OutputEdgeEvidence $evidence, float $start, ?string $lyrics, array $decision): array
+    private function notTalking(OutputEdgeEvidence $evidence, array $stems, SongEndVoiceRun $run, float $cut, float $protected, ?string $lyrics): ?string
     {
-        $cut = (float) $decision['time'];
-        if ($lyrics === null || trim($lyrics) === '') {
-            return $decision;
-        }
-        $direction = null;
-        foreach ($evidence->cues() as $cue) {
-            if ($cue['start'] < $start || $cue['start'] >= $cut) {
-                continue;
-            }
-            $terms = $this->lyric->terms($cue['text']);
-            if (preg_match('/^(?:do )?(?:please )?(?:sit down|be seated|remain standing|stay standing)(?: please)?$/D', implode(' ', $terms)) === 1) {
-                $direction = $cue;
-            } elseif ($terms !== [] && $terms !== ['thank', 'you']) {
-                $direction = null;
-            }
-        }
-        if ($direction === null) {
-            return $decision;
-        }
-        $phrase = $this->lyric->terms($direction['text']);
-        if (str_contains(implode(' ', $this->lyric->terms($lyrics)), implode(' ', array_diff($phrase, ['do', 'please'])))) {
-            return $decision;
-        }
-        $prepared = PlannedSongEvidence::endCuts([$decision])[0];
-        $stems = $evidence->stems($prepared['cut'], $prepared['tail_end'] ?? null);
-        if ($stems === null || $direction['start'] <= $stems['start'] || $stems['frame_seconds'] <= 0.0
-            || $cut > $stems['start'] + min(count($stems['voice_db']), count($stems['instruments_db'])) * $stems['frame_seconds']) {
-            return $decision;
-        }
-        $index = (int) floor(($direction['start'] - $stems['start']) / $stems['frame_seconds']);
-        while (isset($stems['voice_db'][$index]) && ! SongEndVoiceRun::active($stems['voice_db'], $index)) {
-            $index++;
-        }
-        $run = SongEndVoiceRun::at($stems, $index);
-        if ($run === null || $run->start < $direction['start'] || $run->start >= min($direction['end'], $cut)
-            || $run->speechConflict($evidence->timeline()->windows ?? [], $cut) !== null
-            || $run->start <= ($decision['last_lyric']['end'] ?? 0.0)
-            || $this->lyric->heardSinging($evidence, $run->start, $cut, $lyrics)) {
-            return $decision;
-        }
-        foreach ($evidence->decodedWindows() as $decode) {
-            if ($decode['start'] > $run->start || $decode['end'] <= $run->start) {
-                continue;
-            }
-            foreach ($decode['words'] as $index => $word) {
-                if ($word['start'] > $run->start || ($decode['words'][$index + count($phrase) - 1]['end'] ?? -INF) <= $run->start
-                    || $this->lyric->terms(implode(' ', array_column(array_slice($decode['words'], $index, count($phrase)), 'word'))) !== $phrase) {
-                    continue;
-                }
-                $removal = ['from' => $run->start, 'instruments' => $stems['instruments'], 'instruments_start' => $stems['start']];
-                $mixed = $this->outro->takenOutFrom($stems, [...$decision, 'voice_removal' => $removal], $run->start);
-                if ($mixed['time'] < $cut - 1e-6 || ! isset($mixed['voice_removal'])) {
-                    return $decision;
-                }
-                $this->assessed($cut, $run->start, 'seating_direction');
+        $until = min($cut, $run->end);
 
-                return $mixed;
-            }
-        }
-
-        return $decision;
+        return match (true) {
+            $run->loudest($stems, $until) <= SongEndOutro::BREATH_DB => 'no_louder_than_a_breath',
+            $run->start <= $protected => 'protected_start',
+            trim($lyrics ?? '') === '' => 'missing_lyrics',
+            $this->lyric->heardSinging($evidence, $run->start, $cut, $lyrics) => 'aligned_lyric',
+            default => $run->speechConflict($evidence->timeline()->windows ?? [], $until),
+        };
     }
 
     /** Replay records each outcome without retaining transcripts or mutable state in the planner. */

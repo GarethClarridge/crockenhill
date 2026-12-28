@@ -9,7 +9,6 @@ use App\Services\ChurchService\OutputEdges\OutputEdgeEvidence;
 use App\Services\ChurchService\OutputEdges\SongEnds\VoiceLeftAtEnd;
 use App\Services\ChurchService\OutputEdgeWordTimings;
 use App\Services\ChurchService\SongEndOutro;
-use App\Services\ChurchService\SongEndStems;
 use App\Services\ChurchService\SongTailLastLyric;
 use App\Support\ServiceArtifactDisk;
 use Illuminate\Support\Facades\Storage;
@@ -45,14 +44,12 @@ final class OutroVoiceCandidateTest extends TestCase
     #[TestWith(['singing', 'conflicting_classifier'])]
     #[TestWith(['late_speech', 'conflicting_classifier'])]
     #[TestWith(['incomplete', 'missing_classifier'])]
-    #[TestWith(['one_window', 'unconfirmed_speech'])]
     #[TestWith(['lyric', 'aligned_lyric'])]
     #[TestWith(['protected', 'protected_start'])]
     #[TestWith(['removal_after', 'removal_after_cut'])]
-    #[TestWith(['unremoved_after', 'quiet_at_removal'])]
-    #[TestWith(['unremoved_loud', 'mix_would_shorten_music'])]
+    #[TestWith(['unremoved_faint', 'no_louder_than_a_breath'])]
+    #[TestWith(['unremoved_silent', 'no_voice_before'])]
     #[TestWith(['unremoved_lyric', 'aligned_lyric'])]
-    #[TestWith(['unremoved_single', 'unconfirmed_speech'])]
     public function uncertain_or_sung_returns_are_left_for_review(string $case, string $reason): void
     {
         [$decision, $result, $assessment] = $this->replay($case, 3.1);
@@ -87,13 +84,31 @@ final class OutroVoiceCandidateTest extends TestCase
         self::assertSame('conflicting_classifier', $reason);
     }
 
+    /**
+     * Words written down over music are stretched over seconds, so the voice times the talking and the words do not have
+     * to agree on it. Nor does anyone have to be speaking at the cut itself (28 December: 2751, 1310, 3251).
+     */
     #[Test]
-    public function an_unremoved_return_needs_words_and_a_safe_mix_before_suppression(): void
+    #[TestWith(['no_removal'])]
+    #[TestWith(['unremoved_after'])]
+    #[TestWith(['unremoved_single'])]
+    #[TestWith(['one_window'])]
+    public function talking_before_the_cut_is_removed_from_where_the_voice_came_back(string $case): void
     {
-        [, $result] = $this->replay('no_removal', 1.595);
+        [, $result] = $this->replay($case, 1.595);
         self::assertSame(5.0, $result['voice_removal']['from']);
         self::assertSame(12.0, $result['time']);
         self::assertSame('tail.flac', $result['voice_removal']['instruments']['path']);
+    }
+
+    /** Where the talking is too loud to take out cleanly, the song ends before it. */
+    #[Test]
+    public function talking_too_loud_to_take_out_ends_the_song_before_it(): void
+    {
+        [$decision, $result] = $this->replay('unremoved_loud', 3.1);
+        self::assertArrayNotHasKey('voice_removal', $result);
+        self::assertLessThan($decision['time'], $result['time']);
+        self::assertGreaterThan(3.0, $result['time'], 'The singing before the pause is kept.');
     }
 
     /** The return 3.7 seconds before removal at §2814 is part of the accepted singing. */
@@ -127,7 +142,7 @@ final class OutroVoiceCandidateTest extends TestCase
 
         self::assertSame($decision, $result);
         self::assertSame(1828.43, $candidate->assessments[0]['onset']);
-        self::assertContains($candidate->assessments[0]['reason'], ['aligned_lyric', 'conflicting_classifier']);
+        self::assertContains($candidate->assessments[0]['reason'], ['aligned_lyric', 'conflicting_classifier', 'no_speech']);
     }
 
     #[Test]
@@ -141,13 +156,16 @@ final class OutroVoiceCandidateTest extends TestCase
         self::assertSame(12.0, $result['time']);
     }
 
-    /** §3222. The music pass moves a silence cut back over a direction with smeared word times. */
+    /**
+     * §3222. The music pass moves a silence cut back over a direction with smeared word times. The voice drops out for a
+     * tenth of a second inside it, which is no pause, so the whole direction goes; the words need not be decoded.
+     */
     #[Test]
     #[TestWith(['corroborated'])]
     #[TestWith(['no_decode'])]
     #[TestWith(['no_stems'])]
-    #[TestWith(['lyric'])]
     #[TestWith(['singing'])]
+    #[TestWith(['no_speech'])]
     #[TestWith(['no_return'])]
     public function a_direction_over_the_last_note_uses_the_separation_at_the_replaced_cut(string $case): void
     {
@@ -156,7 +174,7 @@ final class OutroVoiceCandidateTest extends TestCase
         $windows = [];
         for ($start = 0; $start < 1375; $start += 5) {
             $windows[] = ['start' => $start, 'end' => $start + 5, 'music' => 0.4895,
-                'speech' => 0.4679, 'singing' => 0.0017, 'choir' => $case === 'singing' ? 0.8 : 0.0025];
+                'speech' => $case === 'no_speech' ? 0.04 : 0.4679, 'singing' => 0.0017, 'choir' => $case === 'singing' ? 0.8 : 0.0025];
         }
         Storage::fake(ServiceArtifactDisk::for($log->audio_timeline_path))->put($log->audio_timeline_path, json_encode([
             'model' => 'test', 'model_revision' => '1', 'window_seconds' => 5, 'audio_seconds' => 1375, 'windows' => $windows,
@@ -176,17 +194,15 @@ final class OutroVoiceCandidateTest extends TestCase
         ]);
         $stems = [
             'start' => 1342.0, 'frame_seconds' => 0.1,
-            'voice_db' => [...array_fill(0, 300, $case === 'no_return' ? -40.0 : -80.0),
+            'voice_db' => $case === 'no_return' ? array_fill(0, 317, -40.0) : [...array_fill(0, 300, -80.0),
                 -57.9, -65.8, -57.0, -43.8, -48.4, -58.1, -56.0, -57.0, -45.5, -49.3, -51.5, -62.9, -60.2, -58.4, -40.9, -43.1, -49.4],
             'instruments_db' => array_fill(0, 317, -40.0), 'instruments' => ['disk' => 'local', 'path' => 'tail.flac'],
         ];
-        $this->mock(SongEndStems::class)->shouldReceive('read')->with($log, 1381.59, 1375.0)
-            ->andReturn($case === 'no_stems' ? null : $stems);
         $decision = ['edge' => 'end', 'original_time' => 1375.0, 'time' => 1373.6, 'fade_out' => 0.3, 'reason' => 'song_end_no_music_left',
             'song_music_edge' => ['placed_time' => 1381.59, 'placed_reason' => 'song_end_silence', 'placed_fade_out' => null, 'music_time' => 1373.6]];
         $result = app(VoiceLeftAtEnd::class)->fromWhereItBegan(new OutputEdgeEvidence($log, sections: []), 1181.0,
-            $case === 'lyric' ? 'Please sit down' : 'We are here to praise you', $decision, null);
-        if ($case !== 'corroborated') {
+            'We are here to praise you', $decision, $case === 'no_stems' ? null : $stems);
+        if (! in_array($case, ['corroborated', 'no_decode'], true)) {
             self::assertSame($decision, $result);
 
             return;
@@ -224,7 +240,7 @@ final class OutroVoiceCandidateTest extends TestCase
         $timings->shouldReceive('cues')->andReturn([]);
         $stems = [
             'start' => 0.0, 'frame_seconds' => 0.1,
-            'voice_db' => [...array_fill(0, 30, -25.0), ...array_fill(0, 20, -85.0), ...array_fill(0, 100, -48.0)],
+            'voice_db' => [...array_fill(0, 30, -25.0), ...array_fill(0, 20, -85.0), ...array_fill(0, 100, -44.0)],
             'instruments_db' => array_fill(0, 150, -45.0), 'instruments' => ['disk' => 'local', 'path' => 'tail.flac'],
         ];
         $decision = ['time' => 12.0, 'fade_out' => 7.0 - $lag, 'speech_cue' => ['text' => 'Please sit down'],
@@ -246,7 +262,11 @@ final class OutroVoiceCandidateTest extends TestCase
         } elseif ($case === 'no_removal' || str_starts_with($case, 'unremoved_')) {
             unset($decision['voice_removal']);
             if ($case === 'unremoved_after') {
-                array_splice($stems['voice_db'], 50, 70, array_fill(0, 70, -85.0));
+                array_splice($stems['voice_db'], 70, 50, array_fill(0, 50, -85.0));
+            } elseif ($case === 'unremoved_faint') {
+                array_splice($stems['voice_db'], 50, 100, array_fill(0, 100, -48.0));
+            } elseif ($case === 'unremoved_silent') {
+                $stems['voice_db'] = array_fill(0, 150, -85.0);
             }
         }
         $candidate ??= app(OutroVoiceCandidate::class);

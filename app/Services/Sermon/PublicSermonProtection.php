@@ -383,7 +383,7 @@ class PublicSermonProtection
      */
     public function protectedSermons(MediaProcessingLog $run): Collection
     {
-        if ($run->sermon_id !== null || Sermon::query()->where('livestream_processing_id', $run->processing_id)->exists()) {
+        if ($run->sermon_id !== null || Sermon::query()->where('livestream_processing_id', $run->processing_id)->where('content_type', TalkType::Sermon)->exists()) {
             return new Collection;
         }
 

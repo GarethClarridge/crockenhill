@@ -35,7 +35,7 @@ class BetterSermonRecording
         // A run that already made its own sermon keeps it; replacing one is a re-cut's decision.
         // A person who chose this recording has settled which is better.
         if ($run->church_service_id === null || $quality === null || PublicSermonProtection::choseToReplace($run)
-            || Sermon::query()->where('livestream_processing_id', $run->processing_id)->exists()) {
+            || Sermon::query()->where('livestream_processing_id', $run->processing_id)->where('content_type', TalkType::Sermon)->exists()) {
             return null;
         }
 

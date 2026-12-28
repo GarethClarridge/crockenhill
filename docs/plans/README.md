@@ -188,6 +188,10 @@ overlap (E27, E28).
 records the duration experiments and how to replace arbitrary limits in the shared planner
 ([#1545](https://github.com/GarethClarridge/crockenhill/issues/1545)). The video plan still owns the re-cut batch and its acceptance.
 
+**Song endings (28 December, repair built).** [Keep talking out of song endings](SONG-ENDINGS-2026-12-28.md) measured a
+check on each finished ending ([#1469](https://github.com/GarethClarridge/crockenhill/issues/1469)), which failed its limit, and repaired the step that
+removes talking, which cleans 17 of the 41 known faults.
+
 The [post-round audit work package](HISTORIC-VIDEO-POST-ROUND-AUDIT-2026-10-22.md)
 records discovery stopped at 45 services on 11-05, supplemental review stopped after 100 services
 on 11-06, and a completed 2,127-file decode. Old October and November unfinished review batches

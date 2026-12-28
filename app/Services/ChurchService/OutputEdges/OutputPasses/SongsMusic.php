@@ -13,7 +13,6 @@ use App\Services\ChurchService\OutputEdges\EdgeTimings;
 use App\Services\ChurchService\OutputEdges\OutputEdgeEvidence;
 use App\Services\ChurchService\OutputEdges\SongEnds\LastNote;
 use App\Services\ChurchService\OutputEdges\SongEnds\SongEnding;
-use App\Services\ChurchService\OutputEdges\SongEnds\VoiceLeftAtEnd;
 use App\Services\ChurchService\SongEndSpeechOnset;
 use App\Services\ChurchService\SongMusicEdges;
 use App\Services\ChurchService\SongStartGap;
@@ -29,7 +28,6 @@ class SongsMusic
         private readonly SongEndSpeechOnset $songEndSpeechOnset,
         private readonly SongMusicEdges $songMusicEdges,
         private readonly SongStartGap $songStartGap,
-        private readonly VoiceLeftAtEnd $voiceLeftAtEnd,
     ) {}
 
     /**
@@ -106,14 +104,6 @@ class SongsMusic
                     ['song_music_edge' => ['placed_time' => $placed, 'placed_reason' => $entry['reason'] ?? null,
                         'placed_fade_out' => $entry['fade_out'] ?? null, 'music_time' => $music['time']],
                         ...($edge === 'end' ? ['fade_out' => SongMusicEdges::TAIL] : [])]);
-
-                if ($edge === 'end' && $music['reason'] === EdgeReason::SongEndNoMusicLeft
-                    && EdgeReason::of($entry) === EdgeReason::SongEndSilence) {
-                    $key = EdgeDecision::indexIn($audit, $index, 'end');
-                    if ($key !== null) {
-                        $audit[$key] = $this->voiceLeftAtEnd->fromWhereItBegan($evidence, $spans[$index]['start_time'], $lyrics, $audit[$key], null);
-                    }
-                }
             }
         }
 

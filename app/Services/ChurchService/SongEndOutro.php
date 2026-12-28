@@ -60,7 +60,7 @@ class SongEndOutro
     private const VOICE_HEARD_DB = -62.0;
 
     /** A pause between singing and talking lasts at least this long. */
-    private const PAUSE_SECONDS = 0.3;
+    public const PAUSE_SECONDS = 0.3;
 
     /**
      * Talking is followed back this far before a removal that starts partway through it (heard 25 December: 2794 kept
@@ -70,7 +70,7 @@ class SongEndOutro
     private const TALKING_BEFORE_REMOVAL = 3.0;
 
     /** A breath is never louder than this on the voice track (216555's was −52 dB, the talking after it −25). */
-    private const BREATH_DB = -45.0;
+    public const BREATH_DB = -45.0;
 
     /** The voice track times the talking within this of the agreed onset. */
     private const PAUSE_TO_SPEECH = 1.0;

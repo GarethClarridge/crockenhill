@@ -107,6 +107,30 @@ final class OutputEdgeEvidence
         });
     }
 
+    /**
+     * Mixed speech and music can score below the classifier's usual 0.5 threshold.
+     * Missing coverage counts as possible speech from the outset.
+     */
+    public function firstPossibleSpeech(float $from, float $until): ?float
+    {
+        $timeline = $this->timeline();
+        $index = $timeline?->windowAt($from);
+        if ($timeline === null || $index === null || $until > $timeline->end()) {
+            return $from;
+        }
+        for (; $index < $timeline->windowCount(); $index++) {
+            $window = $timeline->windows[$index];
+            if ($window['start'] >= $until) {
+                break;
+            }
+            if ($window['speech'] >= 0.2) {
+                return max($from, $window['start']);
+            }
+        }
+
+        return null;
+    }
+
     /** The run's classifier timeline, or null when it has none or it cannot be read. */
     public function timeline(): ?AudioTimeline
     {
@@ -182,9 +206,33 @@ final class OutputEdgeEvidence
      * @param  list<Cue>  $cues
      * @return array{start: float, end: float, cues: list<Cue>, between?: true, window_rule?: string, left_boundary?: string, right_boundary?: string}|null
      */
-    public function timingWindow(array $cues, float $edge): ?array
+    public function timingWindow(array $cues, float $edge, bool $spokenStart = false): ?array
     {
-        return app(OutputEdgeWordTimings::class)->timingWindow($cues, $edge, $this->duration);
+        $window = app(OutputEdgeWordTimings::class)->timingWindow($cues, $edge, $this->duration);
+        // Only retry the opening the transcript and decoder agree on. A shared
+        // boundary may instead be timed from the previous line's closing words.
+        if (! $spokenStart || $window === null || count($window['cues']) !== 1 || abs($window['cues'][0]['start'] - $edge) > 0.001) {
+            return $window;
+        }
+        $decoded = $this->decode($window);
+        $first = DecodedWords::normalize($decoded['spoken_words'][0]['word'] ?? '');
+        if ($first !== '' && str_starts_with(DecodedWords::normalize($window['cues'][0]['text']).' ', $first.' ')
+            && OutputEdgeWordTimings::impossibleOpening($decoded['tokens'])) {
+            $retry = [...$window, 'window_rule' => OutputEdgeWordTimings::SPOKEN_RETRY];
+            try {
+                $this->decode($retry);
+
+                return $retry;
+            } catch (OutputEdgeTimingsMissing $missing) {
+                // Preparation must gather the retry before planning again. A read-only
+                // replay of a pre-retry recording can still reproduce its saved cut.
+                if ($this->needs !== null) {
+                    throw $missing;
+                }
+            }
+        }
+
+        return $window;
     }
 
     /**
@@ -267,10 +315,15 @@ final class OutputEdgeEvidence
      *
      * @param  list<Cue>  $cues
      */
-    public function askAround(array $cues, float $edge): void
+    public function askAround(array $cues, float $edge, bool $spokenStart = false): void
     {
         if ($this->needs !== null) {
-            $this->ask(array_filter([$this->timingWindow($cues, $edge), $this->wideWindow($cues, $edge)]));
+            $this->ask(array_filter([$this->wideWindow($cues, $edge)]));
+            try {
+                $this->ask(array_filter([$this->timingWindow($cues, $edge, $spokenStart)]));
+            } catch (OutputEdgeTimingsMissing) {
+                // The first pass requested the original window.
+            }
         }
     }
 

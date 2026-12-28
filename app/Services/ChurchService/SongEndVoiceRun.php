@@ -42,14 +42,49 @@ final readonly class SongEndVoiceRun
     }
 
     /**
+     * The run taken back over the voice just before it, where the quiet between them is too short to be a pause: "please
+     * sit down" drops out for a tenth of a second inside itself (3222). Null where there is a pause, or no voice before.
+     *
+     * @param  array{start: float, frame_seconds: float, voice_db: list<float>, ...}  $stems
+     */
+    public function joinedToTheVoiceBefore(array $stems): ?self
+    {
+        $first = (int) round(($this->start - $stems['start']) / $stems['frame_seconds']);
+        $pause = (int) round(SongEndOutro::PAUSE_SECONDS / $stems['frame_seconds']);
+        for ($index = $first - 1; $first - $index <= $pause; $index--) {
+            if (self::active($stems['voice_db'], $index)) {
+                $before = self::at($stems, $index);
+
+                return $before === null ? null : new self($before->start, $this->end);
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * The loudest the voice gets before a time.
+     *
+     * @param  array{start: float, frame_seconds: float, voice_db: list<float>, ...}  $stems
+     */
+    public function loudest(array $stems, float $until): float
+    {
+        $first = (int) round(($this->start - $stems['start']) / $stems['frame_seconds']);
+        $frames = max(1, (int) round(($until - $this->start) / $stems['frame_seconds']));
+
+        return max([-INF, ...array_slice($stems['voice_db'], $first, $frames)]);
+    }
+
+    /**
      * A later speaker can dominate one classifier window. Require consistent support
-     * across the whole interval, then check the words separately.
+     * across the whole interval, and some speech in it: over a wordless outro both scores are next to nothing (2639).
      *
      * @param  list<array{start: float, end: float, music: float, speech: float, singing: float, choir?: float}>  $windows
      */
     public function speechConflict(array $windows, float $until): ?string
     {
         $covered = $this->start;
+        $speech = 0.0;
         foreach ($windows as $window) {
             if ($window['end'] <= $covered || $window['start'] >= $until) {
                 continue;
@@ -61,8 +96,13 @@ final readonly class SongEndVoiceRun
                 return 'conflicting_classifier';
             }
             $covered = $window['end'];
+            $speech = max($speech, $window['speech']);
         }
 
-        return $covered < $until - 1e-6 ? 'missing_classifier' : null;
+        return match (true) {
+            $covered < $until - 1e-6 => 'missing_classifier',
+            $speech < SongMusicEdges::NO_SPEECH => 'no_speech',
+            default => null,
+        };
     }
 }

@@ -3836,6 +3836,37 @@ Continue in this order:
    rendered. Finish semantic reconciliation of the structure, composition and hold discrepancies, evaluate
    real unseen services only when authorised, and retest before any release decision.
 
+**Trial finished, 27 December, 20:01 UTC (operator: "Yes, finish the trial").** All six services have a
+finished sermon, chosen by the rules, and every file's length matches its plan. Local transcription of each
+start, join and end found no fault in the three sermons cut in this pass. The operator has not listened yet:
+the page is <https://claude.ai/artifact/HvRb3HZxTSij7hUFbRxzBX> (private; answers in `rulings`, ids
+`trial6-*`). Nothing was published. Logged AI use for the pass was about 2 cents.
+
+- 32824 and 32825 were re-cut. The silences at their joins (14 s and 9 s) are gone.
+- 32823 was processed again, and its four drafts now pass. It stopped twice on faults in our own code, both
+  fixed with failing tests first. The review gate read the run's own tidied reading title as new evidence
+  (`a9b1e5607`). The sermon was then saved over the record of a talk the run had published first
+  (`ec13ae8f1`); the same fault could reach a weekly service held for review. Talk record 1530 was put back
+  from its section's own values and the sermon re-cut as 1531. The old rows are in
+  `storage/scratch/trial-finish-20261227/before-restore.ser` and on Staging.
+- Known faults left: "He is exalted" (504837) ends with "Please sit down" (#1560, with ten other songs to
+  check), and October's talk 504914 seems to open on five seconds of the song before it (asked on the page).
+- "Your Word" (504840) stays held.
+
+**Listening answers, 27 December (18 of 18): 15 right, 3 starts wrong.** All eleven songs are right, including
+the held "Your Word". Four of six sermons are right: 32823, 32824, 32825 and 1049.
+
+- 504914 (talk) opens on about nine seconds of the song before it. Stretched word timing; #1561.
+- 32826 (sermon) opens mid-sentence. The recording is silent until then, in both saved copies; #1561.
+- 1308 (sermon): "I think (as he says 'and then') that we should have included a previous reading." This
+  conflicts with K25, which left Colossians 4 out because its start is nearly silent and then jumps to full
+  volume mid-verse. The page did not say so. Told why, the operator agreed to keep it out, so this start is
+  accepted and the score is 16 of 18.
+
+Rules for the two remaining faults already exist and stop short of them: the move to the first heard word needs
+quiet before it (504914 has a song), and `OpeningSentenceTail` acts only at the start of a recording (32826 is 21
+minutes in). #1561 widens both; not built.
+
 ## 5. Go/no-go
 
 | Decision | Recorded status / next evidence |
