@@ -116,7 +116,7 @@ class AdminLivewireComponentsUseTraitTest extends TestCase
                 'initiateMerge', 'cancelMerge', 'initiateInterruptedTalkMerge', 'cancelInterruptedTalkMerge',
                 // Read by the view.
                 'speakerSuggestionsFor', 'openQuestionsFor', 'currentQuestionFor', 'canAnswerYes', 'refusedEdgeFor',
-                'outputEdgePanelFor', 'sectionTypeOptions', 'serviceItemOptionsFor', 'preacherOptions',
+                'outputEdgePanelFor', 'talkEndingFor', 'sectionTypeOptions', 'serviceItemOptionsFor', 'preacherOptions',
             ],
         ],
         ReviewChurchServiceProposalQueue::class => [

@@ -66,7 +66,7 @@ class ShortTalkBoundaryEvidenceServiceTest extends TestCase
         $this->assertSame(600.0, $evidence['candidate']['start_time']);
         $this->assertSame(900.0, $evidence['candidate']['end_time']);
         $this->assertSame('retain_inclusive_candidate', $evidence['action']);
-        $this->assertTrue($evidence['mandatory_approval']);
+        $this->assertArrayNotHasKey('mandatory_approval', $evidence);
         $this->assertSame('available', $evidence['tail']['status']);
         $this->assertStringContainsString('Let us pray together now.', $evidence['tail']['text']);
         $this->assertSame('prayer', $evidence['following_sections'][0]['section_type']);
