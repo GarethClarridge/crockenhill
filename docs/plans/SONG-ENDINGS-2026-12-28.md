@@ -1,6 +1,6 @@
 # Keep talking out of song endings
 
-28 December 2026 · **Repair built** on the local branch `song-ending-removal`, not merged. The check failed its limit and is not built · Weekly and historic services alike
+28 December 2026 · **Repair built** (`031ef3eb6`). The check failed its limit and is not built · Weekly and historic services alike
 
 **Goal.** No published song ends with someone talking, whatever they say, and no song loses its last
 note or word to achieve that. A bad ending is caught before it is published, by a check that does not
