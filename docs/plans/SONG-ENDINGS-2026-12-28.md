@@ -1,6 +1,6 @@
 # Keep talking out of song endings
 
-28 December 2026 · Proposed, nothing built · Weekly and historic services alike
+28 December 2026 · Step 1 measured and failed its limit, nothing built · Weekly and historic services alike
 
 **Goal.** No published song ends with someone talking, whatever they say, and no song loses its last
 note or word to achieve that. A bad ending is caught before it is published, by a check that does not
@@ -114,6 +114,38 @@ That limit is a proposal: about 23 songs across the archive, or one every couple
 services. If it fails, record the result on #1469 and stop. The first finished-cut check, on
 25 December, looked useful on old cuts and failed on new ones, which is why this one is measured on
 today's rules.
+
+#### Result, 28 December: failed
+
+Today's rules made 1,152 of the 1,158 endings. The other six are 17, 19 and 21 (no saved audio), 897 and 1404
+(planned end before the start) and 2285 (refused by the cutter). 942 belong to songs that are published or
+awaiting approval in the local database.
+
+**Comparing words with the lyrics is not enough.** 594 of the 1,152 endings had unmatched words after the
+last lyric, nearly all of them misheard singing. The transcriber also invents sentences over plain music,
+such as "I'll see you next time", and its first pass missed the talking in 1340.
+
+**The sound itself is a better signal, but not good enough.** The rule tested uses the project's existing
+classifier. It reports a song when speech leads singing by more than 0.4 in total over 5-second and 2.5-second
+stretches, and the separated voice is louder than -60 dB in the last 2.5 seconds.
+
+| | Songs | Talking found | Good songs wrongly reported |
+|---|---:|---:|---:|
+| Archive songs, used to choose the rule | 942 | 31 of 33 | 16 of 909 (1 in 57) |
+| Fresh songs, rule fixed beforehand | 179 | all 8 known | 4 of 171 (1 in 43), or 5 with 174859 |
+
+- **It misses confirmed faults.** The operator heard talking in 175597 and 3962, and the rule passed both.
+  In 3962 the talking scored only 0.2, among endings that otherwise look clean, so there may be others.
+- **It reports too many good songs** on the fresh set. The count includes 2623, where the talking is
+  too faint to matter. 174859 could not be told either way.
+- **No setting passes.** Cut-offs from 0.3 to 1.0, with the voice measured over the last 2.5 or 5 seconds,
+  all miss 3962.
+- **What was heard:** the operator judged the 27 doubtful endings. The other faults are judged from transcripts
+  and sound levels. 175130 is **not** a fault: no talking is audible.
+
+So step 2 does not go ahead as written. Seven of the eight songs named above stay as faults to fix.
+The 41 known faults are a test set for step 3, and the classifier can still help to compare
+endings there, though not as the only judge.
 
 ### Step 2. Add the check to processing
 
