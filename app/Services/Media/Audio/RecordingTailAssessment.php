@@ -23,6 +23,17 @@ namespace App\Services\Media\Audio;
  * The last words are the final cue inside the sermon's last span that ends near the last sound.
  * An earlier line — a prayer's Amen minutes before, a stale fragment — says nothing about how
  * the recording ends, so with no such cue the ending is held for review (review finding 10).
+ *
+ * @phpstan-type Tail array{
+ *     decision: 'no_padding'|'padding_after_content'|'complete_padded'|'lost_ending'|'ambiguous_ending',
+ *     partial_recording: bool|null,
+ *     trim_to_seconds: float|null,
+ *     trimmed_from_seconds?: float,
+ *     last_words: string|null,
+ *     sermon_end_seconds: float,
+ *     tail: array{floor_db: float, min_seconds: float, recording_end_seconds: float|null, last_audible_seconds: float|null, padded_seconds: float, padded: bool},
+ *     thresholds: array{runs_into_seconds: float, trim_margin_seconds: float, last_words_within_seconds: float}
+ * }
  */
 class RecordingTailAssessment
 {
@@ -32,15 +43,7 @@ class RecordingTailAssessment
     /**
      * @param  list<array{time: float, rms: float}>  $rms
      * @param  list<array{start: float, end: float, text: string}>  $cues
-     * @return array{
-     *     decision: 'no_padding'|'padding_after_content'|'complete_padded'|'lost_ending'|'ambiguous_ending',
-     *     partial_recording: bool|null,
-     *     trim_to_seconds: float|null,
-     *     last_words: string|null,
-     *     sermon_end_seconds: float,
-     *     tail: array{floor_db: float, min_seconds: float, recording_end_seconds: float|null, last_audible_seconds: float|null, padded_seconds: float, padded: bool},
-     *     thresholds: array{runs_into_seconds: float, trim_margin_seconds: float, last_words_within_seconds: float}
-     * }
+     * @return Tail
      */
     public function assess(array $rms, float $sermonEnd, array $cues, ?float $spanStart = null): array
     {
