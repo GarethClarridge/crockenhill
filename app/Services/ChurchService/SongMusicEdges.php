@@ -32,7 +32,7 @@ final class SongMusicEdges
     public const float LEAD = 0.2;
 
     /** A window with less speech than this is music alone. */
-    private const float NO_SPEECH = 0.1;
+    public const float NO_SPEECH = 0.1;
 
     /** Someone is heard talking in a window from this score: "Please sit down" over a last chord read 0.43–0.47. */
     private const float TALKING = 0.4;

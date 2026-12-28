@@ -1,14 +1,13 @@
 # Keep talking out of song endings
 
-28 December 2026 · **Stopped.** The check failed its limit and the repair is not worth its complexity; nothing built · Weekly and historic services alike
+28 December 2026 · **Repair built** on the local branch `song-ending-removal`, not merged. The check failed its limit and is not built · Weekly and historic services alike
 
 **Goal.** No published song ends with someone talking, whatever they say, and no song loses its last
 note or word to achieve that. A bad ending is caught before it is published, by a check that does not
 depend on the rule that chose it.
 
-**Why it stopped.** About 33 of 942 songs (3.5%) end with some talking under today's rules. The maintainer
-accepts that level if the repair is too complicated, and step 3 below shows that it is. The rest of this
-document is kept as the record.
+**Where it stands.** The repair cleans 17 of the 41 known faults and partly fixes 2 (step 3). The check on finished
+sound failed (step 1), so nothing yet catches the endings the repair misses. The maintainer accepts some error here.
 
 **Issues.** The check is the song-ending part of [#1469](https://github.com/GarethClarridge/crockenhill/issues/1469).
 The repair is part of [#1547](https://github.com/GarethClarridge/crockenhill/issues/1547) and replaces the approach
@@ -174,27 +173,42 @@ interface, because [#1472](https://github.com/GarethClarridge/crockenhill/issues
 
 ### Step 3. Repair the shared step and compare it
 
-#### Sized on 28 December: stopped before any code was changed
+#### Built on 28 December
 
-The 41 known faults were replayed with the separated sound always given to the shared step. It is often not
-passed on today, even where it is stored. **Only 3 of the 41 endings changed** (806, 2565 and 2972).
+A first sizing found that giving the step its separated sound changed only 3 of the 41 faults, and the work was stopped.
+That was wrong. Each fault showed only the first safeguard that stopped it; the largest group, 17 songs where nobody is
+speaking at the exact cut, is simple to fix once the ones behind it are fixed too.
 
-| What happened to the 41 | Songs |
+**What changed:**
+
+- **One place, last.** `VoiceLeftAtEnd::inPlan()` takes out the last talking after every rule that can move the end.
+  Taken out sooner, it stopped the song being brought back to its last music, and some songs ran on into more talking.
+- **It looks back** from the cut to the last voice, and on past a gap too short to be a pause.
+- **It ignores a voice no louder than a breath** (`BREATH_DB`), and needs some speech in the stretch (`NO_SPEECH`).
+  Both levels were already in the code.
+- **Removed:** the check that the words agree, because words over music are stretched across seconds; the refusal to
+  shorten the music; and the list of seating phrases in `SpokenOutroRemoval::overLastNote()`.
+
+**Result,** replayed over all 1,158 songs and compared with the rules on 28 December. The changed endings were made with
+the real cutter, then transcribed and scored:
+
+| | Songs |
 |---|---:|
-| Nobody is speaking at the exact cut, so the step looks no further | 17 |
-| The words cannot be confirmed as speech | 9 |
-| The voice is taken for the song's own words | 5 |
-| Ending changed; not listened to | 3 |
-| Taking the talking out would shorten the music | 3 |
-| The step never runs for this kind of ending | 2 |
-| The classifier disagrees | 1 |
-| Talking already taken out, but only in part (504837) | 1 |
+| Known faults now clean | 17 of 41 |
+| Partly fixed: the last phrase goes, some talking stays (2565, 3153) | 2 |
+| Still talking: 19 unchanged; 2620, 174968 and 504837 changed without being fixed | 22 |
+| Other songs whose ending moves | 21 |
 
-Each of these safeguards protects good endings. Loosening them needs a reliable way to tell talking from
-singing, and step 1 showed that the best signal available is wrong too often. A mistake here would cut
-into a song, which is worse than a few stray words. Three songs do not justify another rule.
+**Listening.** The operator compared 20 of the other songs blind, on the trial version: all 40 endings were good enough to
+publish. The new one was preferred on 4, today's on 1 and neither on 15. The built version moves fewer songs,
+and some by a different amount, so those exact endings were checked by transcript only. No sung line is lost in them.
 
-**Known faults,** if any are to be set by hand in the re-cut batch: 806, 939, 1073, 1134, 1145, 1288, 1310, 1340, 2277,
+**Limits.** The rule was chosen on these songs, so its success on new services is unproven. Another 149 songs, none of
+them known faults, have no separated sound stored, so the replay could not show what happens to them. 13 of the 41 faults had no
+separated sound stored; it was made for the trial, and a real pass has to prepare it. The rest of step 4's deletions
+have not been tried.
+
+**Known faults** before the repair: 806, 939, 1073, 1134, 1145, 1288, 1310, 1340, 2277,
 2447, 2565, 2620, 2751, 2763, 2972, 3009, 3050, 3153, 3251, 3364, 3403, 3483, 3515, 3580, 3632, 3962, 4005, 4616, 4673, 4746,
 165498, 166203, 173997, 174968, 175597, 335851, 336041, 465410, 501675, 502084, 504837. These are section numbers, which
 change if a service is detected again. 336041 is among the worst, with about seven seconds of talking.

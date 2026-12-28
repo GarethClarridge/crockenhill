@@ -15,6 +15,7 @@ use App\Services\ChurchService\CueSafeExtractionPlan;
 use App\Services\ChurchService\OutputEdgeAnswers;
 use App\Services\ChurchService\OutputEdges\EdgeReason;
 use App\Services\ChurchService\OutputEdges\OutputEdgeEvidence;
+use App\Services\ChurchService\OutputEdges\SongEnds\PlannedSongEvidence;
 use App\Services\ChurchService\OutputEdges\SongEnds\SongEnding;
 use App\Services\ChurchService\OutputEdges\SongEnds\SpeechAfterSong;
 use App\Services\ChurchService\OutputEdgeWordTimings;
@@ -181,6 +182,33 @@ class SongEndEdgesTest extends TestCase
 
         $this->assertEqualsWithDelta(3613.3, $plan['segments'][0]['end_time'], 0.15);
         $this->assertSame(EdgeReason::SongEndNoMusicLeft->value, $this->endEdge($plan)['reason']);
+    }
+
+    /**
+     * Heard 28 December (2751, 3251, 1073): "please take your seats" and "let's pray" said over the last chord stayed in
+     * the song, because nobody was speaking at the cut itself and the talking was only looked for there. It is looked for
+     * once the song has been brought back to its last music, so taking it out never carries the song on past that (2261).
+     */
+    #[Test]
+    #[TestWith([-44.0, true], 'talking')]
+    #[TestWith([-50.0, false], 'a trace no louder than a breath')]
+    public function talking_over_the_last_chord_is_taken_out_when_nobody_speaks_at_the_cut(float $voice, bool $removed): void
+    {
+        $section = $this->song(3400.0, 3640.0, [['start' => 3605.0, 'end' => 3609.0, 'text' => 'Hallelujah Jesus saves']],
+            [[3400.0, 3700.0, self::LOUD]], timeline: [[3400, 3615, 0.8, 0.02, 0.1], [3615, 3620, 0.6, 0.5, 0.1], [3620, 3700, 0.01, 0.05]]);
+        $this->bindSong($section, Song::factory()->create(['lyrics_plain' => 'Hallelujah Jesus saves']));
+        $placed = app(CueSafeExtractionPlan::class)->forSection($section)['segments'][0]['end_time'];
+        $this->bankNotes($section, [[3300.0, 3619.0]]);
+        $before = app(CueSafeExtractionPlan::class)->forSection($section->fresh());
+        $this->assertSame(EdgeReason::SongEndNoMusicLeft->value, $this->endEdge($before)['reason']);
+        $from = 3617.0 - $placed;
+        $this->bankStems($section, $placed, [[-100, $from, -90.0], [$from, $from + 1.0, $voice], [$from + 1.0, 100, -90.0]], [[-100, 100, -30.0]], tailEnd: 3640.0);
+
+        $plan = app(CueSafeExtractionPlan::class)->forSection($section->fresh());
+
+        $this->assertSame($before['segments'], $plan['segments']);
+        $this->assertEqualsWithDelta($removed ? 3617.0 : null, $plan['audio_voice_removal']['from'] ?? null, 0.11);
+        $this->assertSame(PlannedSongEvidence::endCuts($before['cue_edge_widening']), PlannedSongEvidence::endCuts($plan['cue_edge_widening']), 'The evidence stays where it was prepared.');
     }
 
     /** Heard 23 December (1785): a short introduction before the first sung words was left out. */
