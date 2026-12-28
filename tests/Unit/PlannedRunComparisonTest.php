@@ -69,9 +69,10 @@ class PlannedRunComparisonTest extends TestCase
         $audit = $this->song([[100.0, 200.0]]);
         $audit['plan']['cue_edge_widening'][0]['reason'] = 'another';
         $orphan = ['answer_keys' => ['new']] + $this->song([[100.0, 200.0]]);
+        $judged = ['ending' => ['decision' => 'ambiguous_ending']] + $this->song([[100.0, 200.0]]);
         $held = ['outcome' => 'held', 'reason' => 'edge_unresolved'] + $this->song([[100.0, 200.0]]);
 
-        foreach ([['record', $audit], ['answer_identity', $orphan], ['outcome', $held]] as [$kind, $output]) {
+        foreach ([['record', $audit], ['ending', $judged], ['answer_identity', $orphan], ['outcome', $held]] as [$kind, $output]) {
             [$change] = PlannedRunComparison::of($this->capture([$this->recording()]), $this->capture([$this->recording($output)]))['changes'];
 
             $this->assertSame([$kind], $change['kinds']);

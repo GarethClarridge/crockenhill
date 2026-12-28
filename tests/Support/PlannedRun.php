@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Support;
 
+use App\Actions\FlagSermonRunsIntoRecordingEnd;
 use App\Actions\HoldSectionForContentReview;
 use App\Actions\TrimPlannedSermon;
 use App\Enums\ServiceSectionType;
@@ -39,7 +40,7 @@ use InvalidArgumentException;
  *  - `invalid`: the plan was refused as impossible.
  *
  * `waiting` is the section's own review state, which the cutting rules do not decide. `final` is what a listener would
- * hear, after the trims made at extraction. `unread` is evidence the plan looked for and did not find, whether or not the
+ * hear, after the trims made at extraction, and a sermon's `ending` is how extraction judges the recording's end. `unread` is evidence the plan looked for and did not find, whether or not the
  * rule that wanted it said so (#1523, #1524).
  *
  * Any other error is thrown: a run that could not be read is not a run with nothing to cut.
@@ -139,6 +140,9 @@ final class PlannedRun
             ...(($metadata['review_state_blocked_sections'] ?? []) === [] ? [] : ['section_awaiting_review']),
             ...(app(EnsembleReviewGate::class)->requiresReview($run, $plan['segments']) ? ['structure_answers_not_applied'] : [])];
         $output += ['plan' => $plan, 'answer_keys' => self::answerKeys($metadata['cue_edge_widening'])];
+
+        // Extraction asks for a review, or marks the sermon part of a recording, on this alone; the cut need not move.
+        $output['ending'] = app(FlagSermonRunsIntoRecordingEnd::class)->assess($run, $plan['segments']);
 
         try {
             // On a copy: the trims record what they measured, and nothing here may be kept.

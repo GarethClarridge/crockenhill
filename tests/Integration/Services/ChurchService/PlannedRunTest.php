@@ -7,8 +7,10 @@ namespace Tests\Integration\Services\ChurchService;
 use App\Actions\HoldSectionForContentReview;
 use App\Enums\ServiceSectionType;
 use App\Models\MediaProcessingLog;
+use App\Services\Media\Audio\RecordingTailAssessment;
 use App\Services\Media\Audio\ServiceArtifactStorage;
 use Illuminate\Support\Facades\Storage;
+use Mockery\MockInterface;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\Support\PlannedRun;
 use Tests\Support\RuledEndingPlanSnapshots;
@@ -106,6 +108,23 @@ class PlannedRunTest extends RuledEndingsTestCase
         $sermon->update(['section_type' => ServiceSectionType::Other]);
         $none = $this->recorded($log)['outputs']['sermon'];
         $this->assertSame(['empty', 'no_sermon_section'], [$none['outcome'], $none['reason']]);
+    }
+
+    /** An ending can come to need review with every cut where it was. */
+    #[Test]
+    public function how_the_recordings_end_is_judged_is_recorded_beside_an_unmoved_sermon(): void
+    {
+        $log = $this->service();
+        $judged = [];
+
+        foreach (['complete_padded', 'ambiguous_ending'] as $decision) {
+            $this->mock(RecordingTailAssessment::class, static fn (MockInterface $mock) => $mock->shouldReceive('assess')
+                ->andReturn(['decision' => $decision, 'partial_recording' => null, 'trim_to_seconds' => null]));
+            $judged[] = $this->recorded($log)['outputs']['sermon'];
+        }
+
+        $this->assertSame(['complete_padded', 'ambiguous_ending'], array_map(static fn (array $sermon): string => $sermon['ending']['decision'], $judged));
+        $this->assertSame($judged[0]['final'], $judged[1]['final']);
     }
 
     /**

@@ -184,6 +184,7 @@ final class PlannedRunComparison
             'fade' => $of('plan.audio_fade_out'),
             'voice_removal' => $of('plan.audio_voice_removal'),
             'outcome' => $of('outcome') || $of('reason') || $of('also_held'),
+            'ending' => $of('ending'),
             'answer_identity' => $of('answer_keys'),
             'unread_evidence' => $of('unread'),
             'planned_cut' => $of('plan.segments') || $of('plan.audio_segments'),
