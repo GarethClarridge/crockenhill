@@ -1,10 +1,14 @@
 # Keep talking out of song endings
 
-28 December 2026 · Step 1 measured and failed its limit, nothing built · Weekly and historic services alike
+28 December 2026 · **Stopped.** The check failed its limit and the repair is not worth its complexity; nothing built · Weekly and historic services alike
 
 **Goal.** No published song ends with someone talking, whatever they say, and no song loses its last
 note or word to achieve that. A bad ending is caught before it is published, by a check that does not
 depend on the rule that chose it.
+
+**Why it stopped.** About 33 of 942 songs (3.5%) end with some talking under today's rules. The maintainer
+accepts that level if the repair is too complicated, and step 3 below shows that it is. The rest of this
+document is kept as the record.
 
 **Issues.** The check is the song-ending part of [#1469](https://github.com/GarethClarridge/crockenhill/issues/1469).
 The repair is part of [#1547](https://github.com/GarethClarridge/crockenhill/issues/1547) and replaces the approach
@@ -169,6 +173,33 @@ Confirm the price in step 1 and get a yes before this goes live. Use the existin
 interface, because [#1472](https://github.com/GarethClarridge/crockenhill/issues/1472) will replace the model behind it.
 
 ### Step 3. Repair the shared step and compare it
+
+#### Sized on 28 December: stopped before any code was changed
+
+The 41 known faults were replayed with the separated sound always given to the shared step. It is often not
+passed on today, even where it is stored. **Only 3 of the 41 endings changed** (806, 2565 and 2972).
+
+| What happened to the 41 | Songs |
+|---|---:|
+| Nobody is speaking at the exact cut, so the step looks no further | 17 |
+| The words cannot be confirmed as speech | 9 |
+| The voice is taken for the song's own words | 5 |
+| Ending changed; not listened to | 3 |
+| Taking the talking out would shorten the music | 3 |
+| The step never runs for this kind of ending | 2 |
+| The classifier disagrees | 1 |
+| Talking already taken out, but only in part (504837) | 1 |
+
+Each of these safeguards protects good endings. Loosening them needs a reliable way to tell talking from
+singing, and step 1 showed that the best signal available is wrong too often. A mistake here would cut
+into a song, which is worse than a few stray words. Three songs do not justify another rule.
+
+**Known faults,** if any are to be set by hand in the re-cut batch: 806, 939, 1073, 1134, 1145, 1288, 1310, 1340, 2277,
+2447, 2565, 2620, 2751, 2763, 2972, 3009, 3050, 3153, 3251, 3364, 3403, 3483, 3515, 3580, 3632, 3962, 4005, 4616, 4673, 4746,
+165498, 166203, 173997, 174968, 175597, 335851, 336041, 465410, 501675, 502084, 504837. These are section numbers, which
+change if a service is detected again. 336041 is among the worst, with about seven seconds of talking.
+
+The original step follows.
 
 Make the three changes on a branch and compare its endings with today's, without changing any processing.
 The step takes the proposed ending and decides in this order:
