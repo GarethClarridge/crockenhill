@@ -12,7 +12,7 @@ use App\Services\ChurchService\OutputEdges\SongEnds\SongCutBefore;
 final class DecodedWords
 {
     /** A word decoded over this long is smeared wherever it falls (68c88f92's "do", 17 s); no word is said so slowly. */
-    private const SMEARED_ANYWHERE = 3.0;
+    public const SMEARED_ANYWHERE = 3.0;
 
     /** Words decoded this close together, three of them at once, are stacked, not said ({@see self::stackedAfter()}). */
     private const STACKED_WORDS_SECONDS = 0.05;

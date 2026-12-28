@@ -21,6 +21,8 @@ use App\Services\ChurchService\OutputEdges\OutputPasses\SongChangeDip;
 use App\Services\ChurchService\OutputEdges\OutputPasses\SongsMusic;
 use App\Services\ChurchService\OutputEdges\OutputPasses\SpokenOpening;
 use App\Services\ChurchService\OutputEdges\OutputPasses\UnresolvedIntervals;
+use App\Services\ChurchService\OutputEdgeWordTimings;
+use App\Services\Media\Audio\LeadingQuietAssessment;
 
 /**
  * The rules that judge an output's placed edges together, in their one order, after the four edge planners.
@@ -95,9 +97,55 @@ class OutputPasses
         $spans = $output->songEnds ? $spans : $this->unresolvedIntervals->apply($evidence, $detected, $spans, $audit);
         if (! $output->songEnds) {
             $spans = $this->spokenOpening->apply($evidence, $cues, $spans, $audit);
+            $spans = $this->trimRetriedOpenings($output, $spans, $audit);
         }
         $spans = $this->operatorEdges->apply($evidence, $detected, $spans, $audit, $edgeAnswers);
 
         return $this->recordingEnd->apply($output, $spans, $audit);
+    }
+
+    /**
+     * Preserve the complete original decision unless the classifier clears the
+     * interval from that cut. A retry can shorten the trim, never extend it.
+     *
+     * @param  list<array{start_time:float,end_time:float}>  $spans
+     * @param  list<array<string,mixed>>  $audit
+     * @return list<array{start_time:float,end_time:float}>
+     */
+    private function trimRetriedOpenings(OutputToPlan $output, array $spans, array &$audit): array
+    {
+        $evidence = $output->evidence;
+        foreach ($spans as $index => $span) {
+            if ($output->meetsItsNeighbour($index, 'start') || array_any($audit, static fn (array $entry): bool => $entry['span_index'] === $index && $entry['edge'] === 'start' && EdgeReason::of($entry)?->isTheOperators() === true)) {
+                continue;
+            }
+            $original = $output->spans[$index]['start_time'];
+            $window = $evidence->timingWindow($output->cues, $original, spokenStart: true);
+            $old = $span['start_time'];
+            if (($window['window_rule'] ?? null) !== OutputEdgeWordTimings::SPOKEN_RETRY || $old < $window['start'] || $old >= $window['end']) {
+                continue;
+            }
+            $speech = $evidence->firstPossibleSpeech($old, min($span['end_time'], $window['end']));
+            if ($speech === null) {
+                continue;
+            }
+            $retry = $evidence->decode($window);
+            $time = min($speech, $retry['spoken_words'][0]['start'] ?? $speech) - EdgeTimings::FIRST_WORD_LEAD;
+            if ($time <= max($old, $original)) {
+                continue;
+            }
+            // The talk's final level-based trim runs after these passes. Moving
+            // inside its quiet stretch can leave too little quiet to trigger it.
+            if ($index === 0 && $output->talkEnd && ($levels = $evidence->levels()) !== null) {
+                $quiet = app(LeadingQuietAssessment::class)->assess($levels->samples, $old, $span['end_time'], $evidence->recordedCues());
+                if ($quiet['new_start'] !== null && $quiet['new_start'] >= $time) {
+                    continue;
+                }
+            }
+            $audit[] = EdgeDecision::placed($index, 'start', $old, $time, EdgeReason::NoWordsWholeCue, EdgeDecision::NO_WORDS)->toArray();
+            $spans[$index]['start_time'] = $time;
+        }
+
+        return $spans;
     }
 }

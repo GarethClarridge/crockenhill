@@ -4,14 +4,77 @@ declare(strict_types=1);
 
 namespace App\Services\ChurchService\OutputEdges\WordEdges;
 
+use App\Services\ChurchService\JoinSpeechMeasure;
 use App\Services\ChurchService\OutputEdges\DecodedWords;
 use App\Services\ChurchService\OutputEdges\EdgeTimings;
+use App\Services\ChurchService\OutputEdges\SoundLevels;
 
 /** A start moved past the tail of the sentence before it. */
 class OpeningSentenceTail
 {
     /** The books of the Bible, as an announcement names them. */
     private const BIBLE_BOOK = '/\\b('.EdgeTimings::BIBLE_BOOKS.')\\b/iu';
+
+    /**
+     * After a mute, require a dependent clause or an interrupted handover followed by
+     * a fresh reading announcement. A complete opening after silence belongs in the clip.
+     *
+     * @param  list<array{start:float,end:float,text:string}>  $lines
+     */
+    public function afterMute(?SoundLevels $levels, float $start, array $lines): ?float
+    {
+        if (! $levels || ! isset($lines[1])) {
+            return null;
+        }
+        [$first, $next] = $lines;
+        $text = trim($first['text']);
+        if (abs($first['start'] - $start) > 1.5 || ! preg_match('/^[^.!?]+[.!?]$/u', $text)
+            || preg_match(self::BIBLE_BOOK, $text) || $next['start'] < $first['end']) {
+            return null;
+        }
+        $handover = preg_match('/^come and bring (?:our|the) (?:bible )?reading\b/i', $text);
+        if ($handover) {
+            $thanks = preg_match('/^thank you\b[^.!?]*[.!?]$/i', trim($next['text']));
+            $announcement = $thanks ? ($lines[2] ?? null) : $next;
+            if (! $announcement || ! preg_match(self::BIBLE_BOOK, $announcement['text'])) {
+                return null;
+            }
+            if ($thanks) {
+                $first = $next;
+                $next = $announcement;
+            }
+        } elseif (! preg_match('/^that (?:i|you|he|she|we|they)\b/i', $text)
+            || preg_match(EdgeTimings::OPENING_INVITATION, $text)) {
+            return null;
+        }
+
+        $onset = $lines[0]['start'];
+        $previous = null;
+        $silent = null;
+        foreach ($levels->between($start - 2.0, $onset + 1.0) as $sample) {
+            if ($previous !== null && EdgeTimings::OBSERVED_GAP + 0.001 < $sample['time'] - $previous) {
+                $silent = null;
+            }
+            $previous = $sample['time'];
+            if ($sample['rms'] <= JoinSpeechMeasure::SILENCE_DB) {
+                $silent ??= $previous;
+
+                continue;
+            }
+            if ($silent !== null && $previous - $silent >= 1.0 && $previous >= $start
+                && abs($previous - $onset) <= 1.0) {
+                $quiet = $levels->firstQuiet($first['end'], $next['start'], 0.1);
+                if ($quiet) {
+                    return max(($quiet['start'] + $quiet['end']) / 2, $quiet['end'] - EdgeTimings::FIRST_WORD_LEAD);
+                }
+
+                return null;
+            }
+            $silent = null;
+        }
+
+        return null;
+    }
 
     /**
      * A recording that opens part-way through a sentence does not open the output there: the start goes to the end of

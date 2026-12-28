@@ -188,7 +188,7 @@ class CueSafeExtractionPlan
         $cues = $evidence->cues();
 
         foreach ($spans as $span) {
-            $evidence->askAround($cues, $span['start_time']);
+            $evidence->askAround($cues, $span['start_time'], spokenStart: ! $songEnds);
             $evidence->askAround($cues, $span['end_time']);
             $evidence->ask($songEnds ? [] : [$evidence->leadInWindow($cues, $span['start_time'])]);
         }
