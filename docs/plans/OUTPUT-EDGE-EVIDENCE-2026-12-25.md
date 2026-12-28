@@ -158,8 +158,7 @@ vendor/bin/sail php scripts/ruled-endings/compare-archive.php before after > sto
 Name a few runs after the number of shards to try a change on them in seconds. Take both captures
 the same way. A refactor must pass with `--parity`, which allows no difference at all. The capture
 asks the services the pipeline asks, including the trims `ExtractSermon` makes after planning, and
-gives every output an outcome and a reason. `replay.php` compares with the planner as it was before
-E40, so it cannot show what a change does to today's cuts.
+gives every output an outcome and a reason.
 
 ### Checking later corrections · [#1564](https://github.com/GarethClarridge/crockenhill/issues/1564)
 

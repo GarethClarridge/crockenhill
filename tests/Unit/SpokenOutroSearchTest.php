@@ -7,10 +7,10 @@ namespace Tests\Unit;
 use App\Services\ChurchService\SongEndOutro;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\Attributes\TestWith;
-use Tests\Support\OutroSearchCandidate;
+use Tests\Support\RecordedOutroSearch;
 use Tests\TestCase;
 
-final class OutroSearchCandidateTest extends TestCase
+final class SpokenOutroSearchTest extends TestCase
 {
     #[Test]
     #[TestWith([-1.1])]
@@ -23,7 +23,7 @@ final class OutroSearchCandidateTest extends TestCase
     public function the_agreed_phrase_and_observed_voice_return_hold_the_mix_fixed_as_the_estimate_moves(float $lag): void
     {
         [$stems, $ownership] = $this->evidence();
-        $planner = new OutroSearchCandidate;
+        $planner = new RecordedOutroSearch;
         $reference = (new SongEndOutro)->ending($stems, 5.0, 4.8, $ownership);
         $actual = $planner->ending($stems, 5.0 + $lag, 4.8, $ownership);
         self::assertSame(5.0, $actual['speech']);
@@ -62,7 +62,7 @@ final class OutroSearchCandidateTest extends TestCase
             array_splice($stems['voice_db'], 46, 3, array_fill(0, 3, -43.0));
             $ownership['timeline'][0]['speech'] = 0.95;
         }
-        $planner = new OutroSearchCandidate;
+        $planner = new RecordedOutroSearch;
         $expected = (new SongEndOutro)->ending($stems, $estimate, 4.8, $ownership);
         self::assertSame($expected, $planner->ending($stems, $estimate, 4.8, $ownership));
         self::assertSame($reason, $planner->assessments[0]['reason']);
@@ -81,7 +81,7 @@ final class OutroSearchCandidateTest extends TestCase
         $rows = json_decode((string) gzdecode((string) file_get_contents($path)), true, flags: JSON_THROW_ON_ERROR);
         $row = array_find($rows, static fn (array $row): bool => $row['key'] === $key);
         self::assertNotNull($row);
-        $actual = (new OutroSearchCandidate)->ending($row['stems'], $row['onset'], $row['stems']['cut'], $row['ownership']);
+        $actual = (new RecordedOutroSearch)->ending($row['stems'], $row['onset'], $row['stems']['cut'], $row['ownership']);
         $expected = (new SongEndOutro)->ending($row['stems'], $row['onset'], $row['stems']['cut'], $row['ownership']);
         self::assertSame($expected, $actual);
     }

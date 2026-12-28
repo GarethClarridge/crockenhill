@@ -19,7 +19,7 @@ class PlannedRunTest extends RuledEndingsTestCase
 {
     private const string CAPTURE = 'run-985-2026-10-25';
 
-    /** Were the capture to replace a rule, as the pre-E40 replay does, it would part from the snapshots here. */
+    /** Were the capture to replace a rule, it would part from the snapshots here. */
     #[Test]
     public function it_records_the_plans_the_snapshots_pin_and_names_the_one_that_is_missing_words(): void
     {

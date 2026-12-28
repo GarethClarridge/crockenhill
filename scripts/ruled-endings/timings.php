@@ -135,13 +135,13 @@ final class TimingReferences extends NodeVisitorAbstract
     {
         return match ($name) {
             'SongMusicEdit.ROOM_NOISE_PREFERENCE' => ['Choose between otherwise acceptable endings after measured decay (E40)', 'SongMusicEditTest'],
-            'SongEndVoiceRun.QUIET_DB' => ['Track continuous voice frames on the separated audio', 'OutroVoiceCandidateTest'],
+            'SongEndVoiceRun.QUIET_DB' => ['Track continuous voice frames on the separated audio', 'SpokenOutroRemovalTest'],
             'SongMusicEdges.LEAD', 'SongMusicEdges.TAIL' => ['Apply an editorial margin after locating the musical boundary', 'SongMusicEditTest'],
             'SongEndOutro.PAUSE_TO_SPEECH' => $method === 'voice'
-                ? ['Search around a decoded onset for the first active voice frame', 'OutroSearchCandidateTest']
-                : ['Trace the beginning of a voice already active at the estimate', 'OutroVoiceCandidateTest'],
-            'SongEndOutro.TALKING_BEFORE_REMOVAL' => ['Find earlier speech still audible before voice suppression', 'OutroVoiceCandidateTest'],
-            'SongEndSpeechOnset.SLIDES', 'SongEndSpeechOnset.SLIDE_SECONDS' => ['Provide overlapping word observations around a possible handover', 'EdgeEvidenceProbeTest'],
+                ? ['Search around a decoded onset for the first active voice frame', 'SpokenOutroSearchTest']
+                : ['Trace the beginning of a voice already active at the estimate', 'SpokenOutroRemovalTest'],
+            'SongEndOutro.TALKING_BEFORE_REMOVAL' => ['Find earlier speech still audible before voice suppression', 'SpokenOutroRemovalTest'],
+            'SongEndSpeechOnset.SLIDES', 'SongEndSpeechOnset.SLIDE_SECONDS' => ['Provide overlapping word observations around a possible handover', 'SongEndSpeechOnsetTest'],
             'SmearedStart.SAME_SPEECH' => ['Attribute the acoustic onset to the decoded opening phrase', 'JoinStartPlacementTest'],
             'SmearedStart.PAUSE' => [match (true) {
                 $method === 'sounds' => 'Separate consecutive runs of sound',
@@ -156,11 +156,11 @@ final class TimingReferences extends NodeVisitorAbstract
             },
             'SustainedNotesTrack.LONGEST_REST' => [$method === 'follow'
                 ? 'Distinguish an internal rest from the end of the music'
-                : 'Check whether hum immediately precedes an opening chord', 'MusicalBoundaryCandidateTest'],
-            'SustainedNotesTrack.LONGEST_BREAK' => ['Distinguish a break in one sustained pitch from its decay', 'MusicalBoundaryCandidateTest'],
-            'SongMusicEdges.BETWEEN_SONGS' => ['Attribute music to the correct neighbouring lyric sequence', 'SongOwnershipCandidateTest'],
-            'SongMusicEdges.MISSED_INTRODUCTION', 'SongMusicEdges.KEPT_WAIT', 'SongMusicEdges.KEPT_TALKING' => ['Locate the first musical attack separately from the edit lead', 'MusicalBoundaryCandidateTest'],
-            'SongMusicEdges.MISSED_ENDING', 'SongMusicEdges.KEPT_SILENCE', 'SongMusicEdges.LONGEST_OUTRO' => ['Locate final musical decay separately from retained quiet', 'MusicalBoundaryCandidateTest'],
+                : 'Check whether hum immediately precedes an opening chord', 'SongMusicTraceTest'],
+            'SustainedNotesTrack.LONGEST_BREAK' => ['Distinguish a break in one sustained pitch from its decay', 'SongMusicTraceTest'],
+            'SongMusicEdges.BETWEEN_SONGS' => ['Attribute music to the correct neighbouring lyric sequence', 'SongOwnershipTest'],
+            'SongMusicEdges.MISSED_INTRODUCTION', 'SongMusicEdges.KEPT_WAIT', 'SongMusicEdges.KEPT_TALKING' => ['Locate the first musical attack separately from the edit lead', 'SongMusicTraceTest'],
+            'SongMusicEdges.MISSED_ENDING', 'SongMusicEdges.KEPT_SILENCE', 'SongMusicEdges.LONGEST_OUTRO' => ['Locate final musical decay separately from retained quiet', 'SongMusicTraceTest'],
             default => null,
         };
     }

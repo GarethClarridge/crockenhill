@@ -14,10 +14,10 @@ use App\Support\ServiceArtifactDisk;
 use Illuminate\Support\Facades\Storage;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\Attributes\TestWith;
-use Tests\Support\OutroVoiceCandidate;
+use Tests\Support\RecordedOutroRemoval;
 use Tests\TestCase;
 
-final class OutroVoiceCandidateTest extends TestCase
+final class SpokenOutroRemovalTest extends TestCase
 {
     #[Test]
     #[TestWith([0.9])]
@@ -135,7 +135,7 @@ final class OutroVoiceCandidateTest extends TestCase
         $timings = $this->mock(OutputEdgeWordTimings::class);
         $timings->shouldReceive('bankedWindows')->andReturn($ownership['decodes']);
         $timings->shouldReceive('cues')->andReturn($ownership['cues']);
-        $candidate = app(OutroVoiceCandidate::class);
+        $candidate = app(RecordedOutroRemoval::class);
         $decision = [...$row['today'], 'speech_cue' => ['text' => $ownership['next_line']]];
         $result = $candidate->fromWhereItBegan(new OutputEdgeEvidence($log, sections: []), 0.0,
             $ownership['lyrics'], $decision, $row['stems']);
@@ -269,7 +269,7 @@ final class OutroVoiceCandidateTest extends TestCase
                 $stems['voice_db'] = array_fill(0, 150, -85.0);
             }
         }
-        $candidate ??= app(OutroVoiceCandidate::class);
+        $candidate ??= app(RecordedOutroRemoval::class);
         $result = $candidate->fromWhereItBegan(new OutputEdgeEvidence($log, sections: []), 0.0,
             $case === 'no_lyrics' ? null : 'We are here to praise you', $decision, $case === 'no_stems' ? null : $stems);
 
