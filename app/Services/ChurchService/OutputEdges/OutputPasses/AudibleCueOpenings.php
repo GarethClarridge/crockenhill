@@ -43,7 +43,7 @@ class AudibleCueOpenings
             }
         }
         foreach ($audit as $key => $entry) {
-            if ($entry['edge'] !== 'start' || EdgeReason::of($entry) !== EdgeReason::WordPause || count($entry['cues']) !== 1) {
+            if ($entry['edge'] !== 'start' || EdgeReason::of($entry) !== EdgeReason::WordPause || ! in_array(count($entry['cues']), [1, 2], true)) {
                 continue;
             }
             $index = (int) $entry['span_index'];
@@ -59,6 +59,10 @@ class AudibleCueOpenings
                 && ($lastStart[$index]['sentence_start'] ?? null) !== 'sentence_stop') {
                 continue;
             }
+            $split = count($entry['cues']) === 2;
+            if ($split && ($cut <= $original || $lastStart[$index] !== $entry)) {
+                continue;
+            }
             $window = $evidence->timingWindow($cues, $original);
             if ($window === null) {
                 continue;
@@ -71,9 +75,11 @@ class AudibleCueOpenings
                 && ! preg_match('/[.!?]\s+\S/', $cue['text'])
                 && $evidence->sections()->contains(static fn (ServiceSection $section): bool => $section->section_type === ServiceSectionType::BibleReading
                     && (float) $section->start_time === $original);
-            $start = $this->audibleCueOpening($evidence, $cue, $words, $original, $cut, $floor, $lastStart[$index], $reading);
+            $start = $split
+                ? $this->splitOpening($evidence, $cue, $entry['cues'][1], $words, $original, $floor, $cut)
+                : $this->audibleCueOpening($evidence, $cue, $words, $original, $cut, $floor, $lastStart[$index], $reading);
             $held = $start === null || $start >= $cut - EdgeTimings::CUE_BOUNDARY_TOLERANCE;
-            if ($reading) {
+            if ($reading && ! $split) {
                 $audit[$key]['reading_opening'] = $held ? 'unconfirmed_words_or_sound' : 'restored';
             }
             if ($held) {
@@ -85,6 +91,41 @@ class AudibleCueOpenings
         }
 
         return $spans;
+    }
+
+    /**
+     * A full sentence can span both sides of the section boundary (1314). Only recover it
+     * when the decode agrees across the join and a gap in its stretched opening lies in quiet.
+     *
+     * @param  array{start: float, end: float, text: string}  $first
+     * @param  array{start: float, end: float, text: string}  $second
+     * @param  list<array{start: float, end: float, word: string}>  $words
+     */
+    private function splitOpening(OutputEdgeEvidence $evidence, array $first, array $second, array $words, float $original, float $floor, float $cut): ?float
+    {
+        if ($cut <= $original || $second['start'] !== $original || $first['end'] !== $original
+            || DecodedWords::endsSentence($first['text'])
+            || DecodedWords::normalize(implode(' ', array_column($words, 'word'))) !== DecodedWords::normalize($first['text'].' '.$second['text'])) {
+            return null;
+        }
+
+        foreach ($words as $i => $word) {
+            if ($word['end'] - $word['start'] <= EdgeTimings::LONGEST_SPOKEN_WORD || $word['end'] > $original) {
+                break;
+            }
+            $previous = $words[$i - 1] ?? null;
+            if ($previous === null || $previous['end'] < $floor || $word['start'] - $previous['end'] < EdgeTimings::OBSERVED_PAUSE) {
+                continue;
+            }
+            $levels = $evidence->levels();
+            if ($levels !== null
+                && $levels->quietThroughout($previous['end'], $word['start'])
+                && $levels->heardRuns($levels->between($word['start'], $word['end'])) !== []) {
+                return $word['start'];
+            }
+        }
+
+        return null;
     }
 
     /**

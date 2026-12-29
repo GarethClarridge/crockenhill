@@ -142,7 +142,6 @@ final class TimingReferences extends NodeVisitorAbstract
                 : ['Trace the beginning of a voice already active at the estimate', 'SpokenOutroRemovalTest'],
             'SongEndOutro.TALKING_BEFORE_REMOVAL' => ['Find earlier speech still audible before voice suppression', 'SpokenOutroRemovalTest'],
             'SongEndSpeechOnset.SLIDES', 'SongEndSpeechOnset.SLIDE_SECONDS' => ['Provide overlapping word observations around a possible handover', 'SongEndSpeechOnsetTest'],
-            'SmearedStart.SAME_SPEECH' => ['Attribute the acoustic onset to the decoded opening phrase', 'JoinStartPlacementTest'],
             'SmearedStart.PAUSE' => [match (true) {
                 $method === 'sounds' => 'Separate consecutive runs of sound',
                 str_contains($line, '$floor') => 'Require quiet before a proposed opening',
