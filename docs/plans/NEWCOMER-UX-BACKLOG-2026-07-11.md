@@ -1,5 +1,15 @@
 # Newcomer UX plan — production review 2026-07-11
 
+**29 December 2026 · Public information.** Search is live. Preserve its header entry.
+Correct Baby Talk ([#1556](https://github.com/GarethClarridge/crockenhill/issues/1556)) and the published panels ([#1558](https://github.com/GarethClarridge/crockenhill/issues/1558)) independently of automation.
+Keep the calendar changes already made. Before retiring meetings ([#1557](https://github.com/GarethClarridge/crockenhill/issues/1557)), check one-hop
+redirects and retain the children’s talk terminology. Preserve Buzz Club for later restoration.
+
+Use [#1559](https://github.com/GarethClarridge/crockenhill/issues/1559) for regular times and [#1553](https://github.com/GarethClarridge/crockenhill/issues/1553) then [#1555](https://github.com/GarethClarridge/crockenhill/issues/1555) for exceptions. Exercise a renamed event,
+a new series identifier, multiple groups, a holiday and an incomplete sync. Check signed-out
+cards, detail panels, titles, search and structured data where applicable. An incomplete sync
+must never imply a cancellation. Keep undecided breaks with the maintainer.
+
 > **Comprehensive reconciliation (2026-08-12): approved and not started, with one scope
 > correction.** The homepage already states the 10:30am/6:00pm service times and has a “What to
 > expect on Sunday mornings” CTA. Phase 2 must reuse or reposition that journey, not add duplicate
@@ -40,8 +50,8 @@ The three journeys, in order, are:
 
 ### Phase 0 — restore broken and contradictory paths
 
-1. **O16: restore `/christ/free-bible` in production.** Confirm the `pages` row before changing
-   code. The view, Livewire form, mail flow, tests, and seeder row already exist. Restore/correct the
+1. **O16: restore `/christ/free-bible` in production.** The 23 December check found the row missing. Recheck the slug before restoring it.
+   Wait for [#1437](https://github.com/GarethClarridge/crockenhill/issues/1437) before testing live delivery. The view, Livewire form, mail flow, tests, and seeder row already exist. Restore/correct the
    production row through the normal content/deployment process and smoke-test rendering and mail
    delivery. Do not build a replacement form.
 2. **O20: correct the Sunday-morning opening sentence.** Update production content and any genuine

@@ -1,5 +1,17 @@
 # Pending production actions
 
+**29 December 2026 · Using this record.** Check the live state before repeating dated steps.
+Keep credentials and detailed inventories private. Require a recovery path and an agreed window
+for changes. Record the date, deployed revision, verification and any remaining hold.
+
+| Outcome | Procedure and evidence |
+|---|---|
+| Restore email | Action 15 ([#1437](https://github.com/GarethClarridge/crockenhill/issues/1437)), then an agreed delivery check for [#1398](https://github.com/GarethClarridge/crockenhill/issues/1398). Action 19 ([#1432](https://github.com/GarethClarridge/crockenhill/issues/1432)) verifies independent alerts. |
+| Protect recordings | Action 8 ([#1457](https://github.com/GarethClarridge/crockenhill/issues/1457)). Before replacement compare manifests and restore a sample to a separate location. Agree cost, retention and recurring protection. |
+| Second batch | Action 12 ([#1406](https://github.com/GarethClarridge/crockenhill/issues/1406)). Verify persistent storage on the host before proceeding. |
+| Weekly readiness | Actions 3, 4, 9 and 10 for speaker data, then the remaining [#1409](https://github.com/GarethClarridge/crockenhill/issues/1409) gates. Action 13 needs a real upload. |
+| Maintenance | Action 14 ([#1461](https://github.com/GarethClarridge/crockenhill/issues/1461)) and action 16 ([#1460](https://github.com/GarethClarridge/crockenhill/issues/1460)). Refresh inventories before acting. Keep private follow-up outside this file. |
+
 Changes that are merged in code but still need applying to production by hand, because
 they touch `.env.production` or production data rather than the repository.
 
@@ -444,6 +456,11 @@ corrections from its mapping, one entry per run:
 default folder is on the private volume, which has no second copy.
 
 ## 13. Raise the upload limits (#1397)
+
+**29 December · Verification only.** [#1397](https://github.com/GarethClarridge/crockenhill/issues/1397) records the limits, space and error handling as
+complete. Steps below describe the original setup. Recheck current free space and arrange
+one approved upload over 2 GB with an agreed processing outcome. Verify one accepted run
+and no stalled validation. Change settings again only if a new check shows drift.
 
 The app accepts livestreams up to 5 GB. It was 8 GB until 23 December 2026, but one upload needs about four
 times its size free: nginx, PHP and Livewire each keep a copy while the upload is handled, and the app then

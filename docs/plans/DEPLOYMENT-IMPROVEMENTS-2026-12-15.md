@@ -1,5 +1,13 @@
 # Safer and faster production releases
 
+**29 December 2026 · Remaining proofs.** Check the current pinning PR before starting [#1422](https://github.com/GarethClarridge/crockenhill/issues/1422).
+Use an isolated stack for [#1372](https://github.com/GarethClarridge/crockenhill/issues/1372). Record the running image, schema and a sentinel row before
+inducing failure. Check the served revision, worker recovery, release lock and unchanged data
+after rollback. For [#1423](https://github.com/GarethClarridge/crockenhill/issues/1423) repeat with a long job and verify exactly one completion.
+Keep the database upgrade separate under [#1388](https://github.com/GarethClarridge/crockenhill/issues/1388). The 23 December rehearsal still needs an
+unedited restore of a backup made after [#1477](https://github.com/GarethClarridge/crockenhill/issues/1477). Live cutover waits for historic completion
+and a separate decision.
+
 **2026-12-17 · D1–D6 live.** The host was staged ([item 11](PROD-ACTIONS-PENDING.md)), and the first release
 [run 50092066248](https://github.com/GarethClarridge/crockenhill/actions/runs/50092066248) went live. Timings: the
 slowest gate (PHPUnit) took 11m09s, the build ran beside it at 2m28s, the release took 1m11s, and the total was

@@ -1,5 +1,9 @@
 # What can replace elapsed time at a cut?
 
+**29 December 2026.** These measurements describe the earlier revision. [#1570](https://github.com/GarethClarridge/crockenhill/issues/1570) removed the
+closing announcement rest and reach settings. Use the [current comparison](OUTPUT-EDGE-EVIDENCE-2026-12-25.md#running-it)
+and recheck callers before treating any inventory entry as current.
+
 25 December 2026 · Evidence for the [delivery plan](OUTPUT-EDGE-EVIDENCE-2026-12-25.md)
 
 **Recommendation.** Start with the song onset search. It explains the widespread movement
@@ -10,7 +14,7 @@ openings changes when the scoring tolerance changes.
 
 The experiments refer to the local replay described in the plan at `a3c65c7fe`. By
 `051e48f3e` the closing song announcement check had landed with a 10 s rest, 45 s reach
-and three-sentence lookback. Include those in the next audit. Keep the dated counts and
+and three-sentence lookback. Check which still exist before the next audit. Keep the dated counts and
 earlier rulings fixed for this comparison.
 
 ## Method and limits

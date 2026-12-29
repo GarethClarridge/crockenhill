@@ -10,7 +10,13 @@ lose content or acquire the next item's words. Replace **every arbitrary duratio
 of the event it approximates. This includes rarely used rules and rules that produced no change
 in the first replay.
 
-**First implementation step.** Make the comparison in §3 repeatable. The isolated trials in §4
+**29 December 2026.** The comparison in §3 is available. Extend its coverage for [#1546](https://github.com/GarethClarridge/crockenhill/issues/1546).
+Use the [song-ending results](SONG-ENDINGS-2026-12-28.md) before changing §4. The independent
+finished-clip check failed its acceptance limit. For [#1550](https://github.com/GarethClarridge/crockenhill/issues/1550), the one-service pilot above cannot
+establish a general winner. Freeze held-out services and blind the comparison before any
+approved wider evaluation. Keep provider access and spend subject to separate approval.
+
+**Original design.** The isolated trials in §4
 point to the onset search as the first behaviour to replace. Keep E38 in place while testing
 the replacement on changed and unchanged songs. GitHub holds priorities. This plan
 does not reschedule the [historic batch](https://github.com/GarethClarridge/crockenhill/issues/1467) or authorise
@@ -162,6 +168,13 @@ gives every output an outcome and a reason.
 
 ### Checking later corrections · [#1564](https://github.com/GarethClarridge/crockenhill/issues/1564)
 
+Parts 1–3 merged through [#1571](https://github.com/GarethClarridge/crockenhill/issues/1571). The reviewer change is present in local commit
+`8f94874a9`. Verify the target branch before treating it as shipped. Exercise a clip ending
+before and after the detected boundary, a straddling line and a missing clip. Match the words
+to playback, distinguish proposed text, and verify editable bounds after reopening the review.
+A row hash difference requires investigation even when playback matches. Compare stored JSON
+and the values loaded for hashing without weakening the parity test.
+
 Use this comparison for the protection fixes. The 28 December scratch replay counted 1,340 sermon
 resolver calls, but 874 were audio recordings that never reach this planner. Of the 459 current
 whole-service recordings, 361 have a planned sermon, 96 lack word timings and 2 have no sermon section.
@@ -235,6 +248,12 @@ For E39, coordinate with [#1564](https://github.com/GarethClarridge/crockenhill/
 Use the same evidence when requesting word timings and placing the ending. Check the words
 after a title within the same sentence as well as later sentences. Of 20 transcript matches
 on 28 December, only five returned plans. Keep the other 15 visible as evidence gaps.
+
+**Timing validation ([#1561](https://github.com/GarethClarridge/crockenhill/issues/1561)).** Test stretched words, collapsed consecutive timestamps,
+valid silence and an exhausted retry budget with a fake provider. Vary the input window on
+retry. Exclude unusable timings from placement and hold uncertain cuts. Check for speech
+before moving forward. Test a recording that resumes mid-sentence separately and retain a
+reading’s only announcement. Compare changed outputs under §3 before acceptance.
 
 ### Simplify the spoken-start decision
 

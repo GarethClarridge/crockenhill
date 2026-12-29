@@ -1,5 +1,9 @@
 # Architectural Maintainability Delivery Plan
 
+**29 December 2026 · Delivery boundaries.** AM7 and AM15 are delivered. Keep AM3 host
+verification with [#1406](https://github.com/GarethClarridge/crockenhill/issues/1406). The permanent processing changes in [#1431](https://github.com/GarethClarridge/crockenhill/issues/1431) wait for historic closeout.
+Use the [progress table](#progress) for implementation status and the numbered sections for design.
+
 > **Status (checked against the code 2026-12-22; AM8–AM10 and AM15 on 2026-12-24): partly delivered.** See
 > [Progress](#progress).
 >
@@ -89,7 +93,7 @@ the work it owns, but it does not duplicate executable steps already owned elsew
 | Generic exception capture, Sentry privacy/noise policy and release-tagged error events | [Sentry plan](SENTRY-ERROR-TRACKING.md) | AM3 owns log transport/rotation; AM8 owns terminal state; Sentry Delivery 2 reports only the final owner |
 | Broad PHPStan/config/dependency/test-notice cleanup | [Code-quality plan](CODE-QUALITY-REMEDIATION-2026-07-19.md) | AM9 coordinates with WP2.5 but does not absorb the wider quality backlog |
 | Brand tokens, shared visual components and visual baselines | [Design-system plan](DESIGN-SYSTEM-REFRESH-2026-07-20.md) | AM5 changes metadata behaviour, not visual design |
-| New `/search` behaviour and SEO rules | [Site-search plan](SITE-SEARCH-2026-07-20.md) | Site search consumes AM5's shared head updater instead of creating another one |
+| New `/search` behaviour and SEO rules | [Site-search plan](../archived-plans/SITE-SEARCH-2026-07-20.md) | Site search consumes AM5's shared head updater instead of creating another one |
 | Production source-recording durability, queue timing, logging, generic rollback, runtime versions and startup | This plan | Historic plans may add stricter operation-specific evidence but do not redefine these generic contracts |
 | Permanent processing, transcription, upload and admin-action ownership | This plan | Feature plans consume the settled seams |
 
@@ -665,6 +669,22 @@ server round trips.
 - production frontend build, PHPStan, Pint, full suite and Dusk.
 
 ## AM8 — One terminal media-processing failure owner
+
+### Processing regression checks for [#1431](https://github.com/GarethClarridge/crockenhill/issues/1431), [#1506](https://github.com/GarethClarridge/crockenhill/issues/1506) and [#1514](https://github.com/GarethClarridge/crockenhill/issues/1514)
+
+Use disposable fixtures and fake external services. Capture the run state, related records,
+queued work and notifications before and after each transition. Exercise the same contract
+through the admin and API entry points where both exist.
+
+| Case | Required observation |
+|---|---|
+| Retryable failure then success | A retry is reported only when queued. No terminal alert on recovery. |
+| Exhaustion, timeout or cancellation | One final disposition. A late job cannot overwrite it or issue a second alert. |
+| Concurrent edits and job completion | Each writer keeps unrelated fields and the operator’s edits survive. |
+| Duplicate or corrected upload | Resolve the choice before paid work. Test simultaneous submissions, another service on the same day and a correction with hand edits. Preserve both originals until the owner chooses. |
+| Transcription and structure extraction | Compare saved output and review decisions before and after each extraction. Separate removal of shadow behaviour from moving orchestration. |
+
+Resolve duplicate handling before or with [#1513](https://github.com/GarethClarridge/crockenhill/issues/1513). Keep live reconciliation separate from tests.
 
 **Gate:** wait for historic G9 unless final readiness identifies this as necessary to make rehearsal
 or operation failure evidence correct. Sequence before Sentry Delivery 2 so reporting attaches once

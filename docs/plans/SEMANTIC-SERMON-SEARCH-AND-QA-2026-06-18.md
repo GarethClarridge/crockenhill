@@ -7,7 +7,7 @@
 >
 > Two dependencies are deliberate and have one owner each:
 >
-> 1. [Site Search](SITE-SEARCH-2026-07-20.md) Delivery 1 owns the sermon archive's `q` URL/input,
+> 1. [Site Search](../archived-plans/SITE-SEARCH-2026-07-20.md) Delivery 1 owns the sermon archive's `q` URL/input,
 >    deterministic keyword fallback and SEO handling.
 > 2. [Song Scripture & Theme Search](SONG-SCRIPTURE-AND-THEME-SEARCH-2026-07-20.md) owns the generic
 >    `EmbeddingServiceInterface`, `VectorMath`, embedding config and shared `themes` table. Its
