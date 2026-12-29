@@ -4,24 +4,32 @@ declare(strict_types=1);
 
 /**
  * Plans every current whole-service recording on this machine with the code as it stands, and prints one JSON line for
- * each. The first line names every recording that should follow. Started by capture-archive.sh: shard, shards, label, and
- * the run ids to keep to, if not all.
+ * each. The first line names every recording that should follow. Started by capture-archive.sh: shard, shards, label, how far
+ * to move the saved word timings, or none ({@see DriftedWordTimings}), and the run ids to keep to, if not all.
  */
 
 use App\Models\MediaProcessingLog;
 use App\Models\ServiceSection;
+use App\Services\ChurchService\OutputEdgeDecodeWindow;
+use App\Services\ChurchService\OutputEdgeWordTimings;
 use App\Services\DetectorEvaluation\BankedRunInputs;
 use App\Support\CodeRevision;
 use Illuminate\Support\Facades\DB;
+use Tests\Support\DriftedWordTimings;
 use Tests\Support\FrozenEdgeReads;
 use Tests\Support\PlannedRun;
 
 require __DIR__.'/read-only-session.php';
 
-[, $shard, $shards, $label] = [...$argv, null, null, null, null];
-$only = array_map(intval(...), array_slice($argv, 4));
-if (! ctype_digit((string) $shard) || ! ctype_digit((string) $shards) || (int) $shard >= (int) $shards || ! array_all(array_slice($argv, 4), static fn (string $id): bool => ctype_digit($id))) {
-    throw new InvalidArgumentException('Pass the shard, from 0, the number of shards, a label and any run ids, each on its own');
+[, $shard, $shards, $label, $drift] = [...$argv, null, null, null, null, null];
+$only = array_map(intval(...), array_slice($argv, 5));
+if (! ctype_digit((string) $shard) || ! ctype_digit((string) $shards) || (int) $shard >= (int) $shards || ! array_all(array_slice($argv, 5), static fn (string $id): bool => ctype_digit($id))) {
+    throw new InvalidArgumentException('Pass the shard, from 0, the number of shards, a label, a drift and any run ids, each on its own');
+}
+
+if ($drift !== 'none') {
+    [$direction, $seconds] = explode(':', (string) $drift);
+    $app->bind(OutputEdgeWordTimings::class, static fn (): DriftedWordTimings => new DriftedWordTimings($app->make(OutputEdgeDecodeWindow::class), $direction, (float) $seconds));
 }
 
 // The trims before extraction record what they measure. Stopped here, so that the read-only session is a backstop.

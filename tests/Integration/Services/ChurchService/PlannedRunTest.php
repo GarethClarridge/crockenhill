@@ -7,11 +7,14 @@ namespace Tests\Integration\Services\ChurchService;
 use App\Actions\HoldSectionForContentReview;
 use App\Enums\ServiceSectionType;
 use App\Models\MediaProcessingLog;
+use App\Services\ChurchService\OutputEdgeDecodeWindow;
+use App\Services\ChurchService\OutputEdgeWordTimings;
 use App\Services\Media\Audio\RecordingTailAssessment;
 use App\Services\Media\Audio\ServiceArtifactStorage;
 use Illuminate\Support\Facades\Storage;
 use Mockery\MockInterface;
 use PHPUnit\Framework\Attributes\Test;
+use Tests\Support\DriftedWordTimings;
 use Tests\Support\PlannedRun;
 use Tests\Support\RuledEndingPlanSnapshots;
 use Tests\Support\RuledEndingsTestCase;
@@ -50,6 +53,30 @@ class PlannedRunTest extends RuledEndingsTestCase
         $log = $this->service();
 
         $this->assertSame($this->recorded($log), $this->recorded($log));
+    }
+
+    /** A drifted capture moves the word timings the rules read and leaves the saved ones as they were (#1546). */
+    #[Test]
+    public function moving_the_word_timings_moves_the_cuts_and_changes_nothing_saved(): void
+    {
+        $log = $this->service();
+        $before = $this->recorded($log);
+        $this->app->bind(OutputEdgeWordTimings::class, fn (): DriftedWordTimings => new DriftedWordTimings($this->app->make(OutputEdgeDecodeWindow::class), 'late', 0.1));
+        $this->app->forgetScopedInstances();
+        $late = $this->recorded($log);
+        $this->app->bind(OutputEdgeWordTimings::class, OutputEdgeWordTimings::class);
+        $this->app->forgetScopedInstances();
+
+        $heard = static fn (array $record): array => array_map(static fn (array $output): array => array_column(array_filter(
+            array_column($output['plan']['cue_edge_widening'] ?? $output['plan']['metadata']['cue_edge_widening'] ?? [], 'word_after')), 'start'), $record['outputs']);
+        $moves = [];
+        foreach ($heard($before) as $key => $times) {
+            foreach (array_intersect_key($times, $heard($late)[$key]) as $edge => $time) {
+                $moves[] = round($heard($late)[$key][$edge] - $time, 3);
+            }
+        }
+        $this->assertContains(0.1, $moves, json_encode($moves, JSON_THROW_ON_ERROR));
+        $this->assertSame($before, $this->recorded($log));
     }
 
     /** Most historic recordings keep their source's hash in the approved manifest and leave the column empty. */
