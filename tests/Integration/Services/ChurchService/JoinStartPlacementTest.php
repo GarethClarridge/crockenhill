@@ -108,6 +108,25 @@ class JoinStartPlacementTest extends RuledEndingsTestCase
         $this->assertSame([], CueSafeExtractionPlan::unresolvedEdges($plan['metadata']['cue_edge_widening']));
     }
 
+    /**
+     * A smeared word was said just before the next word heard at speaking pace, in the same sound: the start goes to where
+     * that sound began, not a set word's length before the next word (#1548).
+     *
+     * @param  list<array{0: float, 1: float, 2: float}>  $sounds  From, to and level, over a quiet of -70 dB
+     */
+    #[Test]
+    #[TestWith([[[9.7, 15.0, -20.0]], 9.2], 'said in 0.3 s')]
+    #[TestWith([[[9.4, 15.0, -45.0]], 8.9], 'said slowly, and quietly')]
+    #[TestWith([[[11.6, 15.0, -20.0]], 11.1], 'the next word timed early, over silence (988)')]
+    #[TestWith([[[1.0, 1.02, -45.0], [9.7, 15.0, -20.0]], 9.2], 'a click long before')]
+    #[TestWith([[], null], 'nothing heard at all')]
+    public function a_smeared_word_opens_where_the_sound_of_the_next_word_begins(array $sounds, ?float $expected): void
+    {
+        $start = app(SmearedStart::class)->beforeTheWord(new OutputEdgeEvidence(new MediaProcessingLog), $this->levelsOf($sounds), 0.5, 10.0);
+
+        $expected === null ? $this->assertNull($start) : $this->assertEqualsWithDelta($expected, $start ?? 0.0, 0.03);
+    }
+
     /** 960's lead-in puts “At Christmas we give and receive” before the silence where it was actually said. */
     #[Test]
     public function a_smeared_word_does_not_trim_an_audible_opening_phrase(): void
@@ -159,14 +178,7 @@ class JoinStartPlacementTest extends RuledEndingsTestCase
                 'windows' => array_map(static fn (int $window): array => ['start' => $window * 5.0, 'end' => $window * 5.0 + 5.0, 'music' => 0.0, 'speech' => $window * 5.0 >= $speechFrom ? 0.9 : 0.1], range(0, 2)),
             ], JSON_THROW_ON_ERROR));
         }
-        $samples = array_map(static function (int $step) use ($sounds): array {
-            $time = $step * 0.02;
-            $sound = array_find($sounds, static fn (array $sound): bool => $time >= $sound[0] - 0.001 && $time < $sound[1] - 0.001);
-
-            return ['time' => $time, 'rms' => $sound[2] ?? -70.0];
-        }, range(0, 750));
-
-        $start = app(SmearedStart::class)->boundBySound(new OutputEdgeEvidence($log), new SoundLevels($samples, -50.0), 1.0, 14.0);
+        $start = app(SmearedStart::class)->boundBySound(new OutputEdgeEvidence($log), $this->levelsOf($sounds), 1.0, 14.0);
 
         $this->assertEqualsWithDelta($expected, $start, 0.03);
     }
@@ -416,6 +428,17 @@ class JoinStartPlacementTest extends RuledEndingsTestCase
     }
 
     /** Levels every 0.05 s for 30 s, sounding except between two times. */
+    /** @param  list<array{0: float, 1: float, 2: float}>  $sounds  From, to and level, over a quiet of -70 dB */
+    private function levelsOf(array $sounds): SoundLevels
+    {
+        return new SoundLevels(array_map(static function (int $step) use ($sounds): array {
+            $time = $step * 0.02;
+            $sound = array_find($sounds, static fn (array $sound): bool => $time >= $sound[0] - 0.001 && $time < $sound[1] - 0.001);
+
+            return ['time' => $time, 'rms' => $sound[2] ?? -70.0];
+        }, range(0, 750)), -50.0);
+    }
+
     private function levelsQuietBetween(float $from, float $to): SoundLevels
     {
         return new SoundLevels(array_map(static fn (int $step): array => ['time' => $step * 0.05, 'rms' => $step * 0.05 >= $from && $step * 0.05 < $to ? -70.0 : -20.0], range(0, 600)), -50.0);
