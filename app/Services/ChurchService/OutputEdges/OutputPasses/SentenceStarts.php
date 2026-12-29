@@ -233,24 +233,20 @@ class SentenceStarts
         if ($after === null || $after['start'] - $time <= EdgeTimings::FIRST_WORD_LEAD) {
             return $result;
         }
-        $smeared = ($after['smeared'] ?? false) === true;
-        $lead = $smeared ? EdgeTimings::SMEARED_WORD_SECONDS : EdgeTimings::FIRST_WORD_LEAD;
-        $placed = $after['start'] - $lead;
-        if ($placed <= $time) {
-            return $result;
-        }
         $levels = $evidence->levels();
-        if ($levels === null || (! $smeared && ! $levels->quietThroughout($time, $placed))) {
+        if ($levels === null) {
+            return $result;
+        }
+        $placed = $after['start'] - EdgeTimings::FIRST_WORD_LEAD;
+        $rule = 'quiet_lead_in';
+        if (($after['smeared'] ?? false) === true) {
+            $bounded = $this->smearedStart->boundBySound($evidence, $levels, $time, $after['end']);
+            [$placed, $rule] = $bounded < $after['end'] ? [$bounded, 'smeared_word_sound']
+                : [$this->smearedStart->beforeTheWord($evidence, $levels, $time, $after['end']) ?? $placed, 'smeared_word'];
+        } elseif (! $levels->quietThroughout($time, $placed)) {
             return $result;
         }
 
-        $bounded = $smeared ? $this->smearedStart->boundBySound($evidence, $levels, $time, $placed) : $placed;
-        if ($bounded <= $time) {
-            return $result;
-        }
-
-        $rule = $smeared ? 'smeared_word' : 'quiet_lead_in';
-
-        return [...$result, 'kind' => 'first_word', 'time' => $bounded, 'rule' => $bounded < $placed ? 'smeared_word_sound' : $rule];
+        return $placed <= $time ? $result : [...$result, 'kind' => 'first_word', 'time' => $placed, 'rule' => $rule];
     }
 }

@@ -34,19 +34,36 @@ class SmearedStart
         $timeline = $evidence->timeline();
         foreach ($samples as $sample) {
             if ($this->isStrongSpeech($levels, $timeline, $sample)) {
-                $began = $levels->soundBegan($from, $sample['time']);
-                if ($began === null) {
-                    return $levels->quietestBetween($from, $sample['time']) ?? $from;
-                }
-                $began = $levels->firstSoundRising($from, $this->speechRunsFrom($timeline, $from, $sample['time']), $began) ?? $began;
-                $lead = max($from, $began - EdgeTimings::FIRST_WORD_LEAD);
-
-                // Not inside a breath or another sound just before the words (977).
-                return $levels->soundBegan($from, $lead) ?? $from;
+                return $this->opening($levels, $timeline, $from, $sample['time']);
             }
         }
 
         return $to;
+    }
+
+    /**
+     * Where a start under a smeared word goes when no strong speech is heard before $word, the next word heard at speaking
+     * pace. The smeared word was said just before it, in the same sound, so the start goes to where that sound began; a
+     * word timed early, over silence, has the first sound after it (988). Null where nothing sounds from the word on.
+     */
+    public function beforeTheWord(OutputEdgeEvidence $evidence, SoundLevels $levels, float $from, float $word): ?float
+    {
+        $sounding = array_find($levels->between($word, INF), static fn (array $sample): bool => $sample['rms'] >= $levels->threshold);
+
+        return $sounding === null ? null : $this->opening($levels, $evidence->timeline(), $from, $sounding['time']);
+    }
+
+    /** The start for speech heard at a time: where its sound began, or an earlier quiet word's, less the usual lead. */
+    private function opening(SoundLevels $levels, ?AudioTimeline $timeline, float $from, float $time): float
+    {
+        $began = $levels->soundBegan($from, $time);
+        if ($began === null) {
+            return $levels->quietestBetween($from, $time) ?? $from;
+        }
+        $began = $levels->firstSoundRising($from, $this->speechRunsFrom($timeline, $from, $time), $began) ?? $began;
+
+        // Not inside a breath or another sound just before the words (977).
+        return $levels->soundBegan($from, max($from, $began - EdgeTimings::FIRST_WORD_LEAD)) ?? $from;
     }
 
     /** @param  array{time: float, rms: float}  $sample */
