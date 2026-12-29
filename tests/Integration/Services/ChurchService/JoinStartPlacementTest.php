@@ -4,11 +4,14 @@ declare(strict_types=1);
 
 namespace Tests\Integration\Services\ChurchService;
 
+use App\Models\MediaProcessingLog;
 use App\Services\ChurchService\CueSafeExtractionPlan;
 use App\Services\ChurchService\OutputEdges\DecodedWords;
 use App\Services\ChurchService\OutputEdges\EdgeReason;
+use App\Services\ChurchService\OutputEdges\OutputEdgeEvidence;
 use App\Services\ChurchService\OutputEdges\SentenceStart;
 use App\Services\ChurchService\OutputEdges\SoundLevels;
+use App\Services\ChurchService\OutputEdges\WordEdges\SmearedStart;
 use App\Services\ChurchService\OutputEdgeWordTimings;
 use App\Services\Media\Audio\EdgeWindowWords;
 use App\Services\Media\Audio\ServiceArtifactStorage;
@@ -109,8 +112,8 @@ class JoinStartPlacementTest extends RuledEndingsTestCase
     {
         $plan = $this->planWithLeadIn('960');
 
-        $this->assertGreaterThanOrEqual(2430.7, $plan['segments'][1]['start_time']);
-        $this->assertLessThanOrEqual(2432.0, $plan['segments'][1]['start_time']);
+        // "At" is first heard at 2432.86, after a quiet.
+        $this->assertEqualsWithDelta(2432.36, $plan['segments'][1]['start_time'], 0.03);
     }
 
     /** 929 still opens with its first words after a long lead-in of quiet service audio. */
@@ -119,7 +122,35 @@ class JoinStartPlacementTest extends RuledEndingsTestCase
     {
         $plan = $this->planWithLeadIn('929');
 
-        $this->assertEqualsWithDelta(2019.32, $plan['segments'][1]['start_time'], 0.03);
+        // The breath before "If" is kept whole.
+        $this->assertEqualsWithDelta(2019.46, $plan['segments'][1]['start_time'], 0.03);
+    }
+
+    /**
+     * Quiet opening words run up to the first loud one, so the start goes back to where that sound began, however long
+     * they last, and not a set time before the loud word (#1548).
+     *
+     * @param  list<array{0: float, 1: float, 2: float}>  $sounds  From, to and level, over a quiet of -70 dB
+     */
+    #[Test]
+    #[TestWith([[[10.0, 15.0, -20.0]], 9.5], 'loud from the first word')]
+    #[TestWith([[[7.0, 10.0, -45.0], [10.0, 15.0, -20.0]], 6.5], 'three seconds of quieter words first')]
+    #[TestWith([[[7.0, 8.0, -45.0], [8.05, 10.0, -45.0], [10.0, 15.0, -20.0]], 6.5], 'a gap inside a word is no pause')]
+    #[TestWith([[[3.0, 4.0, -45.0], [10.0, 15.0, -20.0]], 9.5], 'an earlier sound, parted by a quiet')]
+    #[TestWith([[[9.2, 9.7, -45.0], [10.0, 15.0, -20.0]], 9.2], 'a breath the lead would open inside')]
+    #[TestWith([[[0.0, 6.0, -42.0], [6.0, 6.2, -48.0], [6.2, 10.0, -42.0], [10.0, 15.0, -20.0]], 6.0], 'a noisy room, never quiet (1119)')]
+    public function a_start_bounded_by_sound_opens_where_that_sound_began(array $sounds, float $expected): void
+    {
+        $samples = array_map(static function (int $step) use ($sounds): array {
+            $time = $step * 0.02;
+            $sound = array_find($sounds, static fn (array $sound): bool => $time >= $sound[0] - 0.001 && $time < $sound[1] - 0.001);
+
+            return ['time' => $time, 'rms' => $sound[2] ?? -70.0];
+        }, range(0, 750));
+
+        $start = app(SmearedStart::class)->boundBySound(new OutputEdgeEvidence(new MediaProcessingLog), new SoundLevels($samples, -50.0), 1.0, 14.0);
+
+        $this->assertEqualsWithDelta($expected, $start, 0.03);
     }
 
     /** The operator heard 1091 start correctly after the background noise at the beginning of the recording. */
