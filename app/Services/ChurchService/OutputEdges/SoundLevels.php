@@ -45,7 +45,7 @@ final class SoundLevels
      * peak −46 dB, 4 frames above a −51 dB threshold) matches the noises in 1023's dead stretch
      * (0.4 s, peak −45 dB, 1 frame above −49 dB), so both are kept and no word is lost (2026-10-15).
      */
-    private const HEARD_SECONDS = 0.1;
+    public const HEARD_SECONDS = 0.1;
 
     /** @param  list<array{time: float, rms: float}>  $samples  In time order */
     public function __construct(public readonly array $samples, public readonly float $threshold) {}

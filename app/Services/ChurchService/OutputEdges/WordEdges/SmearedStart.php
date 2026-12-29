@@ -15,9 +15,6 @@ class SmearedStart
     /** Quiet this long parts two people's speech; a speaker's own pauses for breath are shorter. */
     private const PAUSE = 1.0;
 
-    /** How far past the start the speech is looked for. */
-    private const REACH = 5.0;
-
     /** A sound this many decibels under the speech after it was said away from the microphone, and is no part of the item. */
     private const FAINT = 15.0;
 
@@ -36,11 +33,7 @@ class SmearedStart
 
         $timeline = $evidence->timeline();
         foreach ($samples as $sample) {
-            if ($sample['rms'] < $levels->threshold + SoundLevels::ONSET_HEARD_ABOVE) {
-                continue;
-            }
-            if ($timeline === null || ($window = $timeline->windowAt($sample['time'])) === null
-                || $timeline->windows[$window]['speech'] >= AudioTimeline::SPEECH_CUTOFF) {
+            if ($this->isStrongSpeech($levels, $timeline, $sample)) {
                 $began = $levels->soundBegan($from, $sample['time']);
                 if ($began === null) {
                     return $levels->quietestBetween($from, $sample['time']) ?? $from;
@@ -54,6 +47,26 @@ class SmearedStart
         }
 
         return $to;
+    }
+
+    /** @param  array{time: float, rms: float}  $sample */
+    private function isStrongSpeech(SoundLevels $levels, ?AudioTimeline $timeline, array $sample): bool
+    {
+        if ($sample['rms'] < $levels->threshold + SoundLevels::ONSET_HEARD_ABOVE) {
+            return false;
+        }
+        $window = $timeline?->windowAt($sample['time']);
+
+        return $timeline === null || $window === null || $timeline->windows[$window]['speech'] >= AudioTimeline::SPEECH_CUTOFF;
+    }
+
+    /** Whether strong speech is heard between two times for as long as a sound must last to count. */
+    private function speaksBetween(OutputEdgeEvidence $evidence, SoundLevels $levels, float $from, float $to): bool
+    {
+        $timeline = $evidence->timeline();
+        $strong = array_values(array_filter($levels->between($from, $to), fn (array $sample): bool => $this->isStrongSpeech($levels, $timeline, $sample)));
+
+        return $strong !== [] && end($strong)['time'] - $strong[0]['time'] >= SoundLevels::HEARD_SECONDS;
     }
 
     /** Where the unbroken stretch the classifier scores as speech at a time begins, or $from with nothing to say it is not speech. */
@@ -75,7 +88,9 @@ class SmearedStart
      * 25 December). Where the speech was already running, the start goes back to the pause before it: 15 November's
      * sermon was heard from "some very familiar verses", 5 s into its first sentence, all of it timed as " This". Where
      * only a faint word sounds and a pause follows, it goes on to the speech after the pause: that morning's family talk
-     * opened on the end of " Gareth", called from across the room, before "Well, we've come to a short family talk".
+     * opened on the end of " Gareth", called from across the room, before "Well, we've come to a short family talk". A
+     * faint sound that outlasts the stretched word has other words in it, and is kept (1341's "And Alan, perhaps"). So is
+     * one heard as speech in its own right: 1218's first "What is a Christian?", all of it timed as one word.
      *
      * @param  list<array{start: float, end: float, word: string}>  $words  As decoded, the smear left in
      * @param  array{kind: 'kept'|'moved'|'unresolved', time: float, word_before: array<string, mixed>|null, word_after: array<string, mixed>|null, rule?: string}  $result
@@ -90,7 +105,7 @@ class SmearedStart
         if ($levels === null) {
             return $result;
         }
-        $sounds = $this->sounds($levels, $floor, $time + self::REACH);
+        $sounds = $this->sounds($levels, $floor, $time);
         $at = array_find_key($sounds, static fn (array $sound): bool => $sound['end'] >= $time);
         if ($at === null) {
             return $result;
@@ -101,11 +116,12 @@ class SmearedStart
         // If it starts inside running speech, don't pull a preceding word into the opening.
         $previousSound = $sounds[$at - 1] ?? null;
         $previousWord = $words[$index - 1] ?? null;
-        if ($sound['start'] < $time - EdgeTimings::FIRST_WORD_LEAD && $sound['start'] > $floor + self::PAUSE
+        if ($sound['start'] < $time - EdgeTimings::FIRST_WORD_LEAD && $levels->quietBetween($floor, $sound['start'])
             && $across['start'] >= $floor && ($previousSound === null || $previousSound['end'] < $across['start'])
             && ($previousWord === null || $previousWord['end'] <= $sound['start'])) {
             $begins = $sound['start'];
-        } elseif (isset($sounds[$at + 1]) && $sound['end'] - $time < self::PAUSE && $sounds[$at + 1]['peak'] - $sound['peak'] >= self::FAINT) {
+        } elseif (isset($sounds[$at + 1]) && $sound['end'] <= $across['end'] + EdgeTimings::SENTENCE_START_SLACK
+            && $sounds[$at + 1]['peak'] - $sound['peak'] >= self::FAINT && ! $this->speaksBetween($evidence, $levels, max($time, $sound['start']), $sound['end'])) {
             $begins = $sounds[$at + 1]['start'];
         }
 
@@ -113,19 +129,22 @@ class SmearedStart
     }
 
     /**
-     * The stretches of sound between two times, parted by {@see self::PAUSE} of quiet.
+     * The stretches of sound from $from on, parted by {@see self::PAUSE} of quiet, as far as the one after the first still up at $time.
      *
      * @return list<array{start: float, end: float, peak: float}>
      */
-    private function sounds(SoundLevels $levels, float $from, float $to): array
+    private function sounds(SoundLevels $levels, float $from, float $time): array
     {
         $sounds = [];
-        foreach ($levels->between($from, $to) as $sample) {
+        foreach ($levels->between($from, INF) as $sample) {
             if ($sample['rms'] < $levels->threshold) {
                 continue;
             }
             $last = array_key_last($sounds);
             if ($last === null || $sample['time'] - $sounds[$last]['end'] >= self::PAUSE) {
+                if ($last !== null && $last > 0 && $sounds[$last - 1]['end'] >= $time) {
+                    break;
+                }
                 $sounds[] = ['start' => $sample['time'], 'end' => $sample['time'], 'peak' => $sample['rms']];
             } else {
                 $sounds[$last] = [...$sounds[$last], 'end' => $sample['time'], 'peak' => max($sounds[$last]['peak'], $sample['rms'])];

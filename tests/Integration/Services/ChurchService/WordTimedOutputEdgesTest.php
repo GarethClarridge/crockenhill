@@ -1425,6 +1425,22 @@ class WordTimedOutputEdgesTest extends TestCase
                 [['start' => 2994.86, 'end' => 3004.9, 'word' => ' This'], ...array_map(static fn (string $word): array => ['start' => 3004.9, 'end' => 3004.9, 'word' => $word], [' morning,', ' we', ' will', ' be', ' looking', ' at'])], [[2985.0, 2995.0, null]], 2994.5,
             ],
             '32790 §504723: a name called from across the room, a pause, then the talk' => [[], $calledOut, $quietAround(-40.0), 3001.5],
+            'the talk after a wait longer than five seconds' => [
+                [], [...array_slice($calledOut, 0, 2), ['start' => 3007.7, 'end' => 3008.3, 'word' => ' well'], ['start' => 3008.3, 'end' => 3008.8, 'word' => ' we'], ['start' => 3008.8, 'end' => 3009.6, 'word' => ' come']],
+                [[2997.0, 2999.9, null], [2999.9, 3000.4, -40.0], [3000.4, 3009.0, null], [3009.0, 3020.0, -20.0]], 3008.5,
+            ],
+            '1254: a faint sound of more than a second, all inside the one stretched word' => [
+                [], [['start' => 2996.55, 'end' => 2997.06, 'word' => ' Amen'], ['start' => 2997.2, 'end' => 3003.9, 'word' => ' One'], ['start' => 3003.9, 'end' => 3004.2, 'word' => ' of'], ['start' => 3004.2, 'end' => 3004.6, 'word' => ' the'], ['start' => 3004.6, 'end' => 3005.2, 'word' => ' things']],
+                [[2997.0, 2999.9, null], [2999.9, 3001.4, -40.0], [3001.4, 3003.2, null], [3003.2, 3012.0, -20.0]], 3002.7,
+            ],
+            '1218: a whole quiet sentence decoded as one word is speech, however much louder the next' => [
+                [], [['start' => 2996.55, 'end' => 2997.06, 'word' => ' you.'], ['start' => 2997.2, 'end' => 3005.9, 'word' => ' What'], ['start' => 3005.9, 'end' => 3006.2, 'word' => ' is'], ['start' => 3006.2, 'end' => 3006.6, 'word' => ' a'], ['start' => 3006.6, 'end' => 3007.2, 'word' => ' Christian']],
+                [[2997.0, 3000.8, null], [3000.8, 3003.2, -33.0], [3003.2, 3004.5, null], [3004.5, 3012.0, -15.0]], 3000.3,
+            ],
+            '1341: a faint sound that runs on past the stretched word has other words in it' => [
+                [], [['start' => 2996.55, 'end' => 2997.06, 'word' => ' Amen'], ['start' => 2999.0, 'end' => 3000.4, 'word' => ' have'], ['start' => 3000.4, 'end' => 3000.8, 'word' => ' a'], ['start' => 3000.8, 'end' => 3001.2, 'word' => ' reading'], ['start' => 3003.2, 'end' => 3003.7, 'word' => ' Good']],
+                [[2997.0, 2999.6, null], [2999.6, 3000.9, -40.0], [3000.9, 3003.0, null], [3003.0, 3012.0, -20.0]], 3000.0,
+            ],
             "a pause after a word as loud as the rest is the speaker's own" => [[], $calledOut, $quietAround(-25.0), 3000.0],
         ];
     }
