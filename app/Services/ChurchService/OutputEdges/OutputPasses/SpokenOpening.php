@@ -13,13 +13,14 @@ use App\Services\ChurchService\OutputEdges\EdgeTimings;
 use App\Services\ChurchService\OutputEdges\OutputEdgeEvidence;
 use App\Services\ChurchService\OutputEdges\SoundLevels;
 use App\Services\ChurchService\OutputEdges\WordEdges\OpeningSentenceTail;
+use App\Services\ChurchService\OutputEdges\WordEdges\ReadingHandover;
 use App\Services\ChurchService\OutputEdges\WordEdges\SplitJoin;
 use App\Services\ChurchService\Structure\DeadFeedInsideSection;
 
 /** A spoken part that opens before its speaker does: on room noise, a request to sit, or the tail of a lost reading. */
 class SpokenOpening
 {
-    public function __construct(private readonly OpeningSentenceTail $tail) {}
+    public function __construct(private readonly OpeningSentenceTail $tail, private readonly ReadingHandover $handover) {}
 
     /**
      * Three openings the word times cannot place, each moved only on measured evidence:
@@ -83,6 +84,10 @@ class SpokenOpening
                         }
                     }
                 }
+            }
+            if ($time === null && ($handover = $this->handover->after($evidence, $lines, $audit, $i, $start)) !== null) {
+                $time = $handover;
+                $reason = EdgeReason::AfterHandover;
             }
             $opening = $time ?? $start;
             $remaining = array_values(array_filter($lines, static fn (array $line): bool => $line['end'] > $opening && $line['start'] >= $opening - 1.5));

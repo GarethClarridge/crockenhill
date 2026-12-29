@@ -1192,6 +1192,158 @@ class WordTimedOutputEdgesTest extends TestCase
         $this->assertEqualsWithDelta($expected, $plan['segments'][0]['start_time'], 0.001);
     }
 
+    /**
+     * Opening sentences that only thank or invite a reader are left out where a pause follows them (K22). A sentence that also
+     * names or explains the passage is kept whole, with everything before it.
+     *
+     * @param  list<array{float, float, string}>  $lines
+     */
+    #[Test]
+    #[DataProvider('readingHandovers')]
+    public function a_reading_can_leave_the_handover_with_the_previous_item(array $lines, bool $moves, float $quietUntil = 3015.0): void
+    {
+        $log = $this->logWithCues(array_map(static fn (array $line): array => ['start' => $line[0], 'end' => $line[1], 'text' => $line[2]], $lines));
+        ServiceSection::factory()->create(['media_processing_log_id' => $log->id, 'section_type' => ServiceSectionType::BibleReading, 'start_time' => 3000.0, 'end_time' => 3100.0]);
+        $this->withLevels($log, [[3014.0, $quietUntil, -65.0]]);
+        $this->bankStart($log, 3000.0, [['start' => 3000.0, 'end' => 3000.4, 'word' => ' Well,'], ['start' => 3000.4, 'end' => 3000.9, 'word' => ' so']]);
+        $plan = app(CueSafeExtractionPlan::class)->forSpans($log->fresh(), [['start_time' => 3000.0, 'end_time' => 3100.0]]);
+
+        $trail = json_encode($plan['cue_edge_widening'], JSON_THROW_ON_ERROR);
+        self::assertSame($moves, in_array('after_handover', array_column($plan['cue_edge_widening'], 'reason'), true), $trail);
+        $moves
+            ? self::assertEqualsWithDelta(3014.5, $plan['segments'][0]['start_time'], 0.11, $trail)
+            : self::assertLessThanOrEqual(3000.0, $plan['segments'][0]['start_time'], $trail);
+    }
+
+    /** @return array<string, array{0: list<array{float, float, string}>, 1: bool, 2?: float}> */
+    public static function readingHandovers(): array
+    {
+        $reading = [3015.0, 3020.0, 'This is how the birth of Jesus the Messiah came about.'];
+        $opening = static fn (string ...$lines): array => [...array_map(
+            static fn (int $i, string $line): array => [3000.0 + 2 * $i, 3002.0 + 2 * $i, $line], array_keys($lines), $lines,
+        ), $reading];
+
+        return [
+            'an invitation and thanks' => [$opening("I've asked John to come and do the Bible reading this morning.", 'Thank you, John.'), true],
+            'an aside in the invitation' => [$opening("Well, I didn't want to let Dennis off the hook,", "so I've asked him to come and do the Bible reading.", 'Thank you, Dennis.'), true],
+            'thanks to the last person first' => [$opening('Thank you Laurie.', 'Jade is going to come up to the front now and read', "from God's word to us.", 'Thank you Jade.'), true],
+            'the reading announced, then handed over' => [$opening("Well, let's have our Bible reading now.", "And I'm going to ask Ruth to come up and read that for us. Thank you."), true],
+            'a reader named like a book' => [$opening("Well, we're going to have our Bible reading now, and Peter is going to come and do that for us.", 'Thank you, Peter.'), true],
+            'the last word before it touching the start' => [[[2998.0, 3000.04, 'Amen.'], ...$opening("I've asked John to come and do the Bible reading.", 'Thank you, John.')], true],
+            'thanks alone' => [$opening('Thank you, Andrew.'), true],
+            'a pronoun for the reader' => [$opening("I've asked Sue to come and do the Bible reading.", "And she's going to do that. Thank you, Sue."), true],
+            'an unnamed thank you alone' => [$opening('Thank you.'), false],
+            'an announcement alone' => [$opening("Well, let's have our Bible reading now."), false],
+            'the passage in the invitation' => [$opening("I've asked John to come and do the Bible reading, which is from Matthew chapter 1.", 'Thank you, John.'), false],
+            'a book named with no chapter' => [$opening("I've asked John to come and read Galatians for us.", 'Thank you, John.'), false],
+            'the passage in a second invitation' => [$opening('Dave is going to come and bring our Bible reading to us.', "And he's going to read from Job chapter 23.", 'Thank you, Dave.'), false],
+            'a remark about the passage' => [$opening('This is about grace.', "I've asked John to do the Bible reading.", 'Thank you, John.'), false],
+            'the preacher, not a reader' => [$opening("Mark's going to come and preach in a minute."), false],
+            'the preacher, then the speaker reading' => [$opening("While Mark is going to come and preach in a minute, I'm going to do a reading beforehand."), false],
+            "Let's, not a reader called Let" => [$opening("Let's start with a short Bible reading."), false],
+            'God, not a reader' => [$opening('God is going to do that for us.'), false],
+            'no pause in the sound' => [$opening("I've asked John to come and do the Bible reading.", 'Thank you, John.'), false, 3014.1],
+        ];
+    }
+
+    #[Test]
+    public function a_handover_running_straight_into_the_reading_is_kept(): void
+    {
+        $log = $this->logWithCues([
+            ['start' => 3000.0, 'end' => 3001.0, 'text' => 'Thank you, Peter.'],
+            ['start' => 3001.1, 'end' => 3007.0, 'text' => "Let's turn in our Bibles to Luke"],
+        ]);
+        ServiceSection::factory()->create(['media_processing_log_id' => $log->id, 'section_type' => ServiceSectionType::BibleReading, 'start_time' => 3000.0, 'end_time' => 3100.0]);
+        $this->withLevels($log, [[3000.7, 3001.1, -65.0]]);
+        $this->bankStart($log, 3000.0, [['start' => 3000.0, 'end' => 3000.4, 'word' => ' Thank'], ['start' => 3000.4, 'end' => 3000.6, 'word' => ' you,']]);
+        $plan = app(CueSafeExtractionPlan::class)->forSpans($log->fresh(), [['start_time' => 3000.0, 'end_time' => 3100.0]]);
+
+        self::assertNotContains('after_handover', array_column($plan['cue_edge_widening'], 'reason'));
+    }
+
+    #[Test]
+    #[DataProvider('thanksBeforeReading')]
+    public function thanks_before_a_reading_in_one_cue_require_a_break_before_the_passage_announcement(float $level, bool $moves): void
+    {
+        $log = $this->logWithCues([['start' => 3000.0, 'end' => 3005.0, 'text' => "Thank you, John. I'm going to read Psalm 1."]]);
+        ServiceSection::factory()->create(['media_processing_log_id' => $log->id, 'section_type' => ServiceSectionType::BibleReading, 'start_time' => 3000.0, 'end_time' => 3100.0]);
+        $this->withLevels($log, [[3001.0, 3001.4, $level]]);
+        $this->bankStart($log, 3000.0, [
+            ['start' => 3000.0, 'end' => 3000.3, 'word' => ' Thank'],
+            ['start' => 3000.3, 'end' => 3000.5, 'word' => ' you'],
+            ['start' => 3000.5, 'end' => 3001.0, 'word' => ' John.'],
+            ['start' => 3001.4, 'end' => 3002.0, 'word' => " I'm"],
+            ['start' => 3002.0, 'end' => 3002.3, 'word' => ' going'],
+            ['start' => 3002.3, 'end' => 3002.6, 'word' => ' to'],
+            ['start' => 3002.6, 'end' => 3003.0, 'word' => ' read'],
+            ['start' => 3003.0, 'end' => 3003.5, 'word' => ' Psalm'],
+        ]);
+        $plan = app(CueSafeExtractionPlan::class)->forSpans($log->fresh(), [['start_time' => 3000.0, 'end_time' => 3100.0]]);
+
+        if ($moves) {
+            self::assertGreaterThanOrEqual(3001.0, $plan['segments'][0]['start_time']);
+            self::assertLessThan(3001.4, $plan['segments'][0]['start_time']);
+        } else {
+            self::assertLessThanOrEqual(3000.0, $plan['segments'][0]['start_time']);
+        }
+    }
+
+    /** @return array<string, array{float, bool}> */
+    public static function thanksBeforeReading(): array
+    {
+        return ['a clear break' => [-60.0, true], 'continuous speech' => [-30.0, false]];
+    }
+
+    /**
+     * The second Amen is taken out where it is still heard after the start (948). A start already in the quiet after it
+     * keeps the reader's breath (1221).
+     *
+     * @param  array{float, float, float}  $quiet
+     */
+    #[Test]
+    #[DataProvider('secondAmens')]
+    public function a_second_amen_is_not_pulled_back_into_the_reading_by_the_lead_in(array $quiet, bool $moves): void
+    {
+        $log = $this->logWithCues([
+            ['start' => 2994.08, 'end' => 2999.92, 'text' => "And we ask these things in Jesus' name. Amen. Amen. Let's"],
+            ['start' => 2999.92, 'end' => 3002.22, 'text' => 'turn in our Bibles once again to Matthew'],
+        ]);
+        ServiceSection::factory()->create(['media_processing_log_id' => $log->id, 'section_type' => ServiceSectionType::BibleReading, 'start_time' => 2999.92, 'end_time' => 4200.0]);
+        $this->withLevels($log, [$quiet]);
+        $tail = [
+            ['start' => 2999.4, 'end' => 2999.51, 'word' => ' in'],
+            ['start' => 2999.51, 'end' => 2999.97, 'word' => ' our'],
+            ['start' => 2999.97, 'end' => 3000.92, 'word' => ' Bibles'],
+        ];
+        $this->bankStart($log, 2999.92, [
+            ['start' => 2997.35, 'end' => 2997.84, 'word' => ' Amen.'],
+            ['start' => 2999.26, 'end' => 2999.26, 'word' => " Let's"],
+            ['start' => 2999.26, 'end' => 2999.26, 'word' => ' turn'],
+            ...$tail,
+        ], [
+            ['start' => 2996.93, 'end' => 2997.98, 'word' => ' Amen'],
+            ['start' => 2998.14, 'end' => 2998.7, 'word' => " Let's"],
+            ['start' => 2999.03, 'end' => 2999.36, 'word' => ' turn'],
+            ...$tail,
+        ]);
+
+        $plan = app(CueSafeExtractionPlan::class)->forSpans($log->fresh(), [['start_time' => 2999.92, 'end_time' => 4200.0]]);
+
+        $trail = json_encode($plan['cue_edge_widening'], JSON_THROW_ON_ERROR);
+        $start = $plan['segments'][0]['start_time'];
+        $this->assertSame($moves, in_array('after_handover', array_column($plan['cue_edge_widening'], 'reason'), true), $trail);
+        $moves ? $this->assertEqualsWithDelta(2999.6, $start, 0.01, $trail) : $this->assertLessThan(2998.2, $start, $trail);
+    }
+
+    /** @return array<string, array{array{float, float, float}, bool}> */
+    public static function secondAmens(): array
+    {
+        return [
+            'still heard after the start' => [[2998.8, 2999.6, -60.0], true],
+            'already over at the start' => [[2997.5, 2999.6, -60.0], false],
+        ];
+    }
+
     #[Test]
     #[DataProvider('splitOpeningEvidence')]
     public function a_sentence_split_across_two_cues_can_start_in_the_quiet_between_stretched_words(float $level, string $opening, float $expected): void
