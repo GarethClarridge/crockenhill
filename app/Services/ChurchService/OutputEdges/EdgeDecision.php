@@ -52,6 +52,18 @@ final readonly class EdgeDecision
     }
 
     /**
+     * Whether the operator placed an edge, by an answer to a refusal or by ear, so that no rule moves it.
+     *
+     * @param  list<array<string, mixed>>  $audit
+     * @param  'start'|'end'  $edge
+     */
+    public static function isTheOperators(array $audit, int $spanIndex, string $edge): bool
+    {
+        return array_any($audit, static fn (array $entry): bool => $entry['span_index'] === $spanIndex && $entry['edge'] === $edge
+            && EdgeReason::of($entry)?->isTheOperators() === true);
+    }
+
+    /**
      * The audit with an edge moved by a later rule: its entry amended, or a new one where nothing had placed the edge.
      *
      * @param  list<array<string, mixed>>  $audit
