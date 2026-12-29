@@ -5,13 +5,11 @@ declare(strict_types=1);
 namespace App\Services\ChurchService;
 
 use App\Actions\HoldSectionForContentReview;
-use App\Actions\TrimSermonLeadingQuiet;
 use App\Data\ChurchServiceTranscript;
 use App\Enums\ServiceSectionType;
 use App\Models\MediaProcessingLog;
 use App\Models\ServiceSection;
 use App\Models\Song;
-use App\Services\ChurchService\OutputEdges\EdgeDecision;
 use App\Services\ChurchService\OutputEdges\EdgeReason;
 use App\Services\ChurchService\OutputEdges\OutputEdgeEvidence;
 use App\Services\ChurchService\OutputEdges\OutputPasses;
@@ -28,7 +26,6 @@ use App\Services\ChurchService\OutputEdges\SpokenEnds\SermonBesideSong;
 use App\Services\ChurchService\OutputEdges\SpokenStartPlanner;
 use App\Services\ChurchService\OutputEdges\WordEdges\SplitJoin;
 use App\Services\Media\Audio\AudioTimeline;
-use App\Services\Media\Audio\LeadingQuietAssessment;
 use Throwable;
 
 /**
@@ -87,41 +84,9 @@ class CueSafeExtractionPlan
         if (! in_array($section->section_type, [ServiceSectionType::Sermon, ServiceSectionType::ShortTalk], true)) {
             return $plan;
         }
-        if ($section->section_type === ServiceSectionType::ShortTalk) {
-            $plan = [...$plan, ...$this->startingAtTheVoice($evidence, $plan['segments'], $plan['cue_edge_widening'], $plan['unresolved_intervals'] ?? [])];
-        }
         $excision = app(DeadFeedExcision::class)->excise($evidence->deadFeed(), $sections, $plan['segments']);
 
         return [...$plan, ...$excision, 'dead_feed_input_identity' => $evidence->deadFeedInputIdentity()];
-    }
-
-    /**
-     * A talk that opens on a long near-silence starts a second ahead of the voice, by the rule a sermon's cut follows
-     * ({@see TrimSermonLeadingQuiet}). It is part of a talk's plan, not a step after it, because every
-     * check on a talk's media compares it with this plan. A start the operator set stays, and so does speech nobody could
-     * transcribe.
-     *
-     * @param  list<array{start_time: float, end_time: float}>  $segments
-     * @param  list<array<string, mixed>>  $audit
-     * @param  list<array{interval: array{0: float, 1: float}, section_id: int}>  $unresolved  The plan's `unresolved_intervals`
-     * @return array{segments: list<array{start_time: float, end_time: float}>, cue_edge_widening: list<array<string, mixed>>}
-     */
-    private function startingAtTheVoice(OutputEdgeEvidence $evidence, array $segments, array $audit, array $unresolved): array
-    {
-        $first = $segments[0] ?? null;
-        $levels = $first === null ? null : $evidence->levels();
-        if ($first === null || $levels === null || array_any($audit, static fn (array $entry): bool => $entry['edge'] === 'start'
-            && $entry['span_index'] === 0 && EdgeReason::of($entry)?->isTheOperators() === true)) {
-            return ['segments' => $segments, 'cue_edge_widening' => $audit];
-        }
-        $quiet = app(LeadingQuietAssessment::class)->assess($levels->samples, $first['start_time'], $first['end_time'], $evidence->recordedCues(), array_column($unresolved, 'interval'));
-        if ($quiet['new_start'] === null) {
-            return ['segments' => $segments, 'cue_edge_widening' => $audit];
-        }
-        $audit[] = EdgeDecision::placed(0, 'start', $first['start_time'], $quiet['new_start'], EdgeReason::TalkLeadingQuiet,
-            [...EdgeDecision::NO_WORDS, 'leading_quiet' => $quiet])->toArray();
-
-        return ['segments' => [['start_time' => $quiet['new_start'], 'end_time' => $first['end_time']], ...array_slice($segments, 1)], 'cue_edge_widening' => $audit];
     }
 
     /**

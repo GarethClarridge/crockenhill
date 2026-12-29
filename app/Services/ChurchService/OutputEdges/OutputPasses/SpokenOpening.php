@@ -40,7 +40,7 @@ class SpokenOpening
         foreach ($spans as $i => $span) {
             $start = $span['start_time'];
             $previous = $spans[$i - 1]['end_time'] ?? null;
-            if (array_any($audit, static fn (array $entry): bool => $entry['span_index'] === $i && $entry['edge'] === 'start' && EdgeReason::of($entry)?->isTheOperators() === true)) {
+            if (EdgeDecision::isTheOperators($audit, $i, 'start')) {
                 continue;
             }
             if ($previous !== null && $start - $previous < EdgeTimings::CUE_BOUNDARY_TOLERANCE) {

@@ -10,6 +10,7 @@ use App\Services\ChurchService\OutputEdges\OutputPasses\AnswerIdentity;
 use App\Services\ChurchService\OutputEdges\OutputPasses\AudibleCueOpenings;
 use App\Services\ChurchService\OutputEdges\OutputPasses\DeadFeedOpeningCheck;
 use App\Services\ChurchService\OutputEdges\OutputPasses\DependentOpening;
+use App\Services\ChurchService\OutputEdges\OutputPasses\OpeningQuiet;
 use App\Services\ChurchService\OutputEdges\OutputPasses\OperatorEdges;
 use App\Services\ChurchService\OutputEdges\OutputPasses\OutOfDeadFeed;
 use App\Services\ChurchService\OutputEdges\OutputPasses\PastTheSongsLastNote;
@@ -99,6 +100,7 @@ class EveryCutRuleHasATestTest extends TestCase
         AudibleCueOpenings::class => [WordTimedOutputEdgesTest::class, 'an_early_spoken_cue_keeps_its_audible_opening'],
         DeadFeedOpeningCheck::class => [RuledEndingsRegressionTest::class, 'an_opening_mic_check_can_be_removed_without_losing_the_sermon_introduction'],
         DependentOpening::class => [WordTimedOutputEdgesTest::class, 'a_song_drops_only_a_matching_non_looping_linking_announcement'],
+        OpeningQuiet::class => [WordTimedOutputEdgesTest::class, 'a_talk_that_opens_on_a_long_silence_starts_just_ahead_of_the_voice'],
         OperatorEdges::class => [OperatorOutputEdgeTest::class, 'an_end_set_by_ear_is_not_moved_by_word_timings'],
         OutOfDeadFeed::class => [SongEndEdgesCandidateTest::class, 'only_a_verified_zero_prefix_moves_the_song_start'],
         PastTheSongsLastNote::class => [WordTimedOutputEdgesTest::class, 'a_spoken_start_waits_for_the_songs_last_note_to_die_away'],
