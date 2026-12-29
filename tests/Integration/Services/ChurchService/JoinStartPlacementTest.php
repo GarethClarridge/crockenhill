@@ -8,11 +8,13 @@ use App\Services\ChurchService\CueSafeExtractionPlan;
 use App\Services\ChurchService\OutputEdges\DecodedWords;
 use App\Services\ChurchService\OutputEdges\EdgeReason;
 use App\Services\ChurchService\OutputEdges\SentenceStart;
+use App\Services\ChurchService\OutputEdges\SoundLevels;
 use App\Services\ChurchService\OutputEdgeWordTimings;
 use App\Services\Media\Audio\EdgeWindowWords;
 use App\Services\Media\Audio\ServiceArtifactStorage;
 use App\Services\Sermon\SermonExtractionPlanResolver;
 use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\Attributes\TestWith;
 use Tests\Support\RuledEndingsTestCase;
 
 /**
@@ -129,14 +131,33 @@ class JoinStartPlacementTest extends RuledEndingsTestCase
         $this->assertEqualsWithDelta(16.05, $plan['segments'][0]['start_time'], 0.02);
     }
 
-    /** A pause too long to be inside a sentence, with the first word after it, is a sentence start. */
+    /**
+     * What makes a start a sentence start is the transcript opening a sentence there and the sound going quiet before
+     * it, however long the pause (#1548). 1040's "Last Sunday morning, Gareth | was preaching" was timed 1.4 s early.
+     */
     #[Test]
-    public function a_start_in_a_long_pause_before_a_word_is_kept(): void
+    #[TestWith([0.6], 'a pause for breath')]
+    #[TestWith([2.99], 'just under the three seconds once asked for')]
+    #[TestWith([3.01], 'just over it')]
+    #[TestWith([20.0], 'a long wait')]
+    public function a_start_where_the_transcript_opens_a_sentence_after_a_quiet_is_kept(float $gap): void
     {
-        $words = [['start' => 1.0, 'end' => 1.3, 'word' => 'me'], ['start' => 9.0, 'end' => 9.3, 'word' => 'Now']];
+        $resume = 2.0 + $gap;
+        $words = [['start' => 0.0, 'end' => 0.4, 'word' => 'Amen.'], ['start' => 1.0, 'end' => 1.5, 'word' => 'Last'], ['start' => 1.5, 'end' => 2.0, 'word' => 'Sunday'],
+            ['start' => $resume, 'end' => $resume + 0.4, 'word' => 'morning']];
+        $time = $resume - 0.1;
+        $cues = [['start' => 0.0, 'end' => 0.4, 'text' => 'Amen.'], ['start' => $resume - 0.05, 'end' => $resume + 3.0, 'text' => 'Last Sunday morning Gareth was preaching']];
+        $place = static fn (array $lines, SoundLevels $levels): string => SentenceStart::sentenceStartFor($words, $time, 0.0, false, $lines, $levels)['kind'];
+        $quiet = $this->levelsQuietBetween(2.1, $resume);
 
-        $this->assertSame('kept', SentenceStart::sentenceStartFor($words, 5.0, 0.0)['kind']);
-        $this->assertSame('moved', SentenceStart::sentenceStartFor([...$words, ['start' => 2.0, 'end' => 2.3, 'word' => 'and']], 2.2, 0.0)['kind']);
+        $this->assertSame('kept', $place($cues, $quiet));
+        $this->assertSame('moved', $place($cues, $this->levelsQuietBetween(0.0, 0.0)), 'speech runs on into the start');
+        $words[2]['end'] = $time;
+        $this->assertSame('kept', SentenceStart::sentenceStartFor($words, $time, 0.0, false, $cues, $this->levelsQuietBetween(1.4, $resume))['kind'], 'a word drawn out over silence was not said there');
+        $this->assertSame('moved', SentenceStart::sentenceStartFor($words, $time, 0.0, false, $cues, $this->levelsQuietBetween(1.8, $resume))['kind'], 'a word heard there was');
+        $this->assertSame('moved', $place([$cues[0], [...$cues[1], 'text' => '...grace, seasoned with salt']], $quiet), 'the transcript says its line carries on (1308)');
+        $this->assertSame('moved', $place([['start' => 0.0, 'end' => 0.4, 'text' => 'and'], [...$cues[1], 'text' => 'morning Gareth was preaching']], $quiet), 'no sentence opens there');
+        $this->assertSame('moved', $place([['start' => 1.0, 'end' => $resume + 3.0, 'text' => 'Last Sunday morning']], $quiet), 'the line was already being said');
     }
 
     /** Smear: a word opening a run decoded over 1 s, or any word over 3 s, was said at the end, 0.33 s before the next word. */
@@ -194,7 +215,7 @@ class JoinStartPlacementTest extends RuledEndingsTestCase
             ];
             $cues = [['start' => 1.0, 'end' => $resume + 0.4, 'text' => 'Maybe it was right.']];
 
-            $result = SentenceStart::sentenceStartFor($words, $resume - 0.2, 0.0, false, $cues);
+            $result = SentenceStart::sentenceStartFor($words, $resume - 0.2, 0.0, false, $cues, $this->levelsQuietBetween(2.1, $resume));
 
             $this->assertSame('moved', $result['kind'], "Pause of {$gap} seconds");
             $this->assertSame('sentence_stop', $result['rule']);
@@ -343,6 +364,12 @@ class JoinStartPlacementTest extends RuledEndingsTestCase
 
         $this->assertSame([], $this->startEntries($plan), json_encode($this->startEntries($plan), JSON_THROW_ON_ERROR));
         $this->assertGreaterThanOrEqual(1808.0, $plan['segments'][1]['start_time'], 'at "Justice consists", not inside the resumed sentence');
+    }
+
+    /** Levels every 0.05 s for 30 s, sounding except between two times. */
+    private function levelsQuietBetween(float $from, float $to): SoundLevels
+    {
+        return new SoundLevels(array_map(static fn (int $step): array => ['time' => $step * 0.05, 'rms' => $step * 0.05 >= $from && $step * 0.05 < $to ? -70.0 : -20.0], range(0, 600)), -50.0);
     }
 
     /** @return array<string, mixed> */

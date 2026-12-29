@@ -97,9 +97,6 @@ final class EdgeTimings
      */
     public const OBSERVED_PAUSE = 0.5;
 
-    /** A start in a pause this long, with the sentence's first word after it, is at a sentence start: speakers do not pause so within one. */
-    public const SENTENCE_START_LONG_PAUSE = 3.0;
-
     /** The quiet after an Amen that a start waits out: shorter ones sit inside speech. */
     public const AMEN_QUIET_SECONDS = 1.0;
 

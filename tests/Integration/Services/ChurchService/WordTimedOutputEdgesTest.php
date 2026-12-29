@@ -47,6 +47,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\Attributes\TestWith;
 use Tests\Support\AudioTimelineFixture;
+use Tests\Support\OpeningTrace;
 use Tests\TestCase;
 
 class WordTimedOutputEdgesTest extends TestCase
@@ -1610,7 +1611,7 @@ class WordTimedOutputEdgesTest extends TestCase
                 [['start' => 12.46, 'end' => 13.64, 'text' => "You're going to stand there, are you? Okay."], ['start' => 13.72, 'end' => 13.72, 'text' => 'Okay'], ['start' => 17.78, 'end' => 18.83, 'text' => 'Genesis 29'], ['start' => 23.52, 'end' => 24.67, 'text' => 'Top of the verse 31']],
                 [['start' => 17.9, 'end' => 18.3, 'word' => ' Genesis'], ['start' => 18.3, 'end' => 18.8, 'word' => ' 29']],
                 [['start' => 12.5, 'end' => 12.64, 'word' => " you're"], ['start' => 12.64, 'end' => 12.76, 'word' => ' going'], ['start' => 12.76, 'end' => 12.8, 'word' => ' to'], ['start' => 12.8, 'end' => 12.92, 'word' => ' stand'], ['start' => 12.92, 'end' => 13.06, 'word' => ' there'], ['start' => 13.06, 'end' => 13.18, 'word' => ' are'], ['start' => 13.18, 'end' => 13.3, 'word' => ' you?'], ['start' => 13.57, 'end' => 13.66, 'word' => ' okay']],
-                [], 17.78, 16.7, 17.9,
+                [[13.7, 17.7, -70.0]], 17.78, 16.7, 17.9,
             ],
             '1379: inside the drawn-out last word of the sentence before' => [
                 [['start' => 2646.0, 'end' => 2653.72, 'text' => "and the focus is on how they point us to Jesus. Because Jesus said, didn't he, that"], ['start' => 2653.72, 'end' => 2658.14, 'text' => 'The whole of the Old Testament was about him.']],
@@ -1706,6 +1707,11 @@ class WordTimedOutputEdgesTest extends TestCase
         $this->assertSame([[$from, $to]], array_column($plan['unresolved_intervals'] ?? [], 'interval'));
         $this->assertNull(collect($plan['cue_edge_widening'])->firstWhere('reason', EdgeReason::TalkLeadingQuiet->value));
         $this->assertSame($expected, $plan['segments'][0]['start_time'], json_encode($plan['cue_edge_widening'], JSON_THROW_ON_ERROR));
+
+        // No recording in the archive has such speech, so tracing one is shown on this plan.
+        $trace = OpeningTrace::of(['type' => 'short_talk', 'plan' => $plan]);
+        $this->assertSame([$expected, [sprintf('speech nobody could transcribe, %.2f to %.2f', $from, $to)]], [$trace['start'] ?? null, $trace['protections'] ?? null]);
+        $this->assertNotNull($trace['placed_by'] ?? null);
     }
 
     /** Preparation asks for the words at the end the planner then places: after a closing thought, or before the announcement. */
@@ -2781,7 +2787,7 @@ class WordTimedOutputEdgesTest extends TestCase
         config(['media-processing.segmentation.adaptive_thresholds.enabled' => false, 'media-processing.segmentation.rms_threshold' => -45.0]);
         $lines = [];
 
-        for ($tenth = 20000; $tenth < 43000; $tenth++) {
+        for ($tenth = (int) floor(10 * min([2000.0, ...array_column($stretches, 0)])); $tenth < 43000; $tenth++) {
             $time = $tenth / 10;
             $level = '-30.0';
 
