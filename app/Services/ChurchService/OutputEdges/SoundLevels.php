@@ -199,6 +199,48 @@ final class SoundLevels
     }
 
     /**
+     * Where the sound at a time began: its first level over the threshold since a quiet of {@see self::SAME_WORD_QUIET}
+     * or longer. The time itself where it is quiet; null where no such quiet parts it from $from.
+     */
+    public function soundBegan(float $from, float $time): ?float
+    {
+        $began = $time;
+        foreach (array_reverse($this->between($from, $time)) as $sample) {
+            if (is_finite($sample['rms']) && $sample['rms'] >= $this->threshold) {
+                $began = $sample['time'];
+            } elseif ($began - $sample['time'] >= self::SAME_WORD_QUIET) {
+                return $began;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Where the first sound still up after $within began, of those that rise out of a quiet of
+     * {@see self::SAME_WORD_QUIET} after $from and last {@see self::HEARD_SECONDS}. A sound already up at $from belongs to what came before.
+     */
+    public function firstSoundRising(float $from, float $within, float $until): ?float
+    {
+        $began = null;
+        $last = $from;
+        foreach ($this->between($from, $until) as $sample) {
+            if (! is_finite($sample['rms']) || $sample['rms'] < $this->threshold) {
+                continue;
+            }
+            if ($sample['time'] - $last >= self::SAME_WORD_QUIET) {
+                $began = $sample['time'];
+            }
+            $last = $sample['time'];
+            if ($began !== null && $last >= $within && $last - $began >= self::HEARD_SECONDS - 0.0001) {
+                return $began;
+            }
+        }
+
+        return null;
+    }
+
+    /**
      * @return list<array{time: float, rms: float}>
      */
     public function between(float $from, float $to): array

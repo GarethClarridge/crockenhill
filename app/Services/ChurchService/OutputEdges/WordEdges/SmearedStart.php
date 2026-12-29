@@ -12,9 +12,6 @@ use App\Services\Media\Audio\AudioTimeline;
 /** A start whose first word the decode drew out over silence, put just before its sound. */
 class SmearedStart
 {
-    /** Allow for quiet opening words before the first strong speech frame (960, 1257). */
-    private const SMEARED_START_SOUND_LEAD = 1.0;
-
     /** Quiet this long parts two people's speech; a speaker's own pauses for breath are shorter. */
     private const PAUSE = 1.0;
 
@@ -24,6 +21,12 @@ class SmearedStart
     /** A sound this many decibels under the speech after it was said away from the microphone, and is no part of the item. */
     private const FAINT = 15.0;
 
+    /**
+     * How far a start may move on: to where the first strong speech began to sound, less the lead every spoken start
+     * has. Quieter opening words run up to the strong one (960), so the sound is followed back to the last quiet. A sound
+     * before that quiet may be an opening word too, where the classifier hears speech from it to the strong one. In a room
+     * that is never quiet the start goes to the quietest point before the speech (1119).
+     */
     public function boundBySound(OutputEdgeEvidence $evidence, SoundLevels $levels, float $from, float $to): float
     {
         $samples = $levels->between($from, $to);
@@ -38,11 +41,33 @@ class SmearedStart
             }
             if ($timeline === null || ($window = $timeline->windowAt($sample['time'])) === null
                 || $timeline->windows[$window]['speech'] >= AudioTimeline::SPEECH_CUTOFF) {
-                return max($from, $sample['time'] - self::SMEARED_START_SOUND_LEAD);
+                $began = $levels->soundBegan($from, $sample['time']);
+                if ($began === null) {
+                    return $levels->quietestBetween($from, $sample['time']) ?? $from;
+                }
+                $began = $levels->firstSoundRising($from, $this->speechRunsFrom($timeline, $from, $sample['time']), $began) ?? $began;
+                $lead = max($from, $began - EdgeTimings::FIRST_WORD_LEAD);
+
+                // Not inside a breath or another sound just before the words (977).
+                return $levels->soundBegan($from, $lead) ?? $from;
             }
         }
 
         return $to;
+    }
+
+    /** Where the unbroken stretch the classifier scores as speech at a time begins, or $from with nothing to say it is not speech. */
+    private function speechRunsFrom(?AudioTimeline $timeline, float $from, float $time): float
+    {
+        $window = $timeline?->windowAt($time);
+        if ($timeline === null || $window === null) {
+            return $from;
+        }
+        while ($window > 0 && $timeline->windows[$window - 1]['speech'] >= AudioTimeline::SPEECH_CUTOFF) {
+            $window--;
+        }
+
+        return max($from, $timeline->windows[$window]['start']);
     }
 
     /**
