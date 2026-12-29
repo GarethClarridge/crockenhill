@@ -69,11 +69,18 @@ class ChurchServiceEvidenceReviewTest extends DuskTestCase
             'needs_manual_review' => true,
             'extracted_audio_path' => $path,
             'asset_disk' => 'public',
-            'metadata' => ['publication_candidate_extraction' => ['segments' => [
+            'metadata' => ['publication_candidate_extraction' => ['processing_id' => $log->processing_id, 'segments' => [
                 ['start_time' => 710, 'end_time' => 720], // Preceding reading.
                 ['start_time' => 725, 'end_time' => 745], // Five seconds removed at the join.
-            ]]],
+            ]], 'short_talk_boundary' => ['following_sections' => [['title' => 'Prayer for the persecuted church']]]],
         ]);
+        $transcript = 'temp/service_transcript_'.$log->processing_id.'.json';
+        Storage::disk('local')->put($transcript, json_encode(['duration' => 900, 'source' => 'mock', 'cues' => [
+            ['start' => 730, 'end' => 740, 'text' => 'Jesus gives his people the keys of the kingdom of heaven.'],
+            ['start' => 743, 'end' => 747, 'text' => 'So remember that this week, whatever else you may be doing.'],
+            ['start' => 747.5, 'end' => 750, 'text' => 'Well, let’s turn to prayer.'],
+        ]], JSON_THROW_ON_ERROR));
+        $log->putServiceTranscriptPath($transcript);
 
         // Thirty seconds of silent 8 kHz PCM, so the browser can seek without a network fixture.
         $bytes = 8000 * 30;
@@ -88,7 +95,12 @@ class ChurchServiceEvidenceReviewTest extends DuskTestCase
                     ->visit("/admin/services/{$service->id}")
                     ->click("@adjust-{$talk->id}")
                     ->waitFor($field)
+                    ->assertSee('How this clip ends')
+                    ->assertSee('Jesus gives his people the keys')
+                    ->assertSee('The clip cuts across this line')
+                    ->assertDontSeeIn("[data-talk-ending='{$talk->id}']", 'let’s turn to prayer')
                     ->assertInputValue($field, '12:30.000')
+                    ->scrollIntoView("[data-talk-ending='{$talk->id}']")->screenshot('talk-ending-phone')
                     ->press('Play last 20 seconds')
                     ->waitUntil("document.querySelector('[data-check] audio').currentTime >= 10");
                 $browser->script("const audio = document.querySelector('[data-check] audio'); audio.pause(); audio.currentTime = 25");
@@ -105,6 +117,7 @@ class ChurchServiceEvidenceReviewTest extends DuskTestCase
             });
         } finally {
             Storage::disk('public')->delete($path);
+            Storage::disk('local')->delete($transcript);
         }
 
         $this->assertSame(750.0, (float) $talk->refresh()->end_time);

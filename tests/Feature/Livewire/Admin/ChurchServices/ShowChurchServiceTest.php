@@ -7,6 +7,7 @@ namespace Tests\Feature\Livewire\Admin\ChurchServices;
 use App\Actions\ConfirmLivestreamSermonSegment;
 use App\Actions\HoldSectionForContentReview;
 use App\Actions\SaveChurchServiceFromAdmin;
+use App\Data\ServiceSectionMetadata;
 use App\Enums\AudioProfile;
 use App\Enums\ChurchServiceItemSource;
 use App\Enums\MediaType;
@@ -35,6 +36,7 @@ use App\Queries\ServiceRecordingsQuery;
 use App\Services\ChurchService\CueSafeExtractionPlan;
 use App\Services\ChurchService\OutputEdgeAnswers;
 use App\Services\ChurchService\OutputEdges\EdgeReason;
+use App\Services\ChurchService\SectionPublication\ShortTalkBoundaryEvidenceService;
 use App\Services\ChurchService\Structure\ServiceStructureValidator;
 use App\Support\ChurchServiceProcessingTimeline;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -42,6 +44,7 @@ use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use Livewire\Livewire;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\Support\PublicationCandidateFixture;
 use Tests\TestCase;
@@ -843,12 +846,134 @@ class ShowChurchServiceTest extends TestCase
 
         Livewire::actingAs($this->admin)
             ->test(ShowChurchService::class, ['churchService' => $service])
-            ->assertSee('How the recording ends')
+            ->assertSee('Words near the proposed ending')
             ->assertSee('before publication')
             ->assertSee('Let us pray together now.')
             ->assertSee('Where should the talk finish?')
             ->assertSee('Use minutes:seconds')
             ->assertSet('sectionEdits.'.$section->id.'.end_time', sprintf('%d:%06.3f', intdiv((int) $section->end_time, 60), fmod((float) $section->end_time, 60)));
+    }
+
+    /**
+     * §4053 (run 1319): the clip stopped at 875.54 and the page quoted the prayer's invitation, which
+     * starts there, as how the recording ends (#1564 part 4).
+     */
+    #[Test]
+    public function a_talk_with_a_clip_shows_the_words_of_its_own_cut(): void
+    {
+        [$service, $talk] = $this->talkWithTranscript(cutEnd: 875.54);
+
+        $ending = $this->talkEndingShownFor($service, $talk);
+
+        $this->assertStringContainsString('How this clip ends', $ending);
+        $this->assertStringContainsString('what we’ll be endeavouring to do', $ending);
+        $this->assertStringNotContainsString('let’s turn to God’s word', $ending);
+        $this->assertStringNotContainsString('cuts across', $ending);
+    }
+
+    #[Test]
+    public function a_clip_cut_later_than_the_section_shows_the_words_after_the_section(): void
+    {
+        [$service, $talk] = $this->talkWithTranscript(cutEnd: 884.0);
+
+        $this->assertStringContainsString('Let us pray.', $this->talkEndingShownFor($service, $talk));
+    }
+
+    #[Test]
+    public function a_line_the_clip_cuts_across_is_marked_rather_than_shown_as_heard(): void
+    {
+        [$service, $talk] = $this->talkWithTranscript(cutEnd: 877.0);
+
+        $this->assertMatchesRegularExpression(
+            '/let’s turn to God’s word, shall we.*The clip cuts across this line, so you may hear only part of it\./s',
+            $this->talkEndingShownFor($service, $talk),
+        );
+    }
+
+    /**
+     * Shortening a talk clears its files and leaves the old cut's record behind; a clip cut before
+     * cuts were recorded has files and no record; another run's record is not this clip's.
+     *
+     * @param  array<string, mixed>  $changes
+     */
+    #[Test]
+    #[DataProvider('talksWithNoMatchedClip')]
+    public function words_that_cannot_be_matched_to_a_clip_are_labelled_as_proposed(array $changes, ?string $cutBy = null): void
+    {
+        [$service, $talk] = $this->talkWithTranscript(cutEnd: 875.54, changes: $changes, cutBy: $cutBy);
+
+        $ending = $this->talkEndingShownFor($service, $talk);
+
+        $this->assertStringNotContainsString('How this clip ends', $ending);
+        $this->assertStringContainsString('Words near the proposed ending', $ending);
+        $this->assertStringContainsString('We can’t match these words to a clip', $ending);
+        $this->assertStringContainsString('let’s turn to God’s word', $ending);
+        $this->assertStringContainsString('Where should the talk finish?', $ending);
+    }
+
+    /** @return array<string, array{0: array<string, mixed>, 1?: string}> */
+    public static function talksWithNoMatchedClip(): array
+    {
+        return [
+            'no files' => [['extracted_audio_path' => null]],
+            'no record of the cut' => [['metadata' => []]],
+            'a record from another run' => [[], 'another-run'],
+        ];
+    }
+
+    /**
+     * A pending talk detected as ending at 878.88.
+     *
+     * @param  array<string, mixed>  $changes
+     * @return array{0: ChurchService, 1: ServiceSection}
+     */
+    private function talkWithTranscript(float $cutEnd, array $changes = [], ?string $cutBy = null): array
+    {
+        Storage::fake('local');
+        config(['media-processing.storage.temp_disk' => 'local', 'media-processing.storage.transcript_disk' => 'local']);
+        [$service, $run] = $this->workbenchServiceWithRun();
+        $path = 'service-transcripts/talk-'.$run->processing_id.'.normalized.json';
+        Storage::disk('local')->put($path, json_encode(['duration' => 1100.0, 'source' => 'mock', 'cues' => [
+            ['start' => 860.0, 'end' => 875.5, 'text' => 'So that’s what we’ll be endeavouring to do a bit later.'],
+            ['start' => 875.54, 'end' => 878.88, 'text' => 'Well, let’s turn to God’s word, shall we, in prayer once'],
+            ['start' => 880.0, 'end' => 883.0, 'text' => 'Let us pray.'],
+        ]], JSON_THROW_ON_ERROR));
+        $run->putServiceTranscriptPath($path);
+
+        $talk = ServiceSection::factory()->create([
+            'media_processing_log_id' => $run->id,
+            'section_type' => ServiceSectionType::ShortTalk->value,
+            'title' => 'The church overseas',
+            'start_time' => 600.0,
+            'end_time' => 878.88,
+            'needs_manual_review' => false,
+            'publication_status' => ServiceSectionPublicationStatus::PendingApproval->value,
+            'extracted_audio_path' => 'section-publications/talk.mp3',
+            'metadata' => ['publication_candidate_extraction' => [
+                'processing_id' => $cutBy ?? $run->processing_id,
+                'segments' => [['start_time' => 600.0, 'end_time' => $cutEnd]],
+            ]],
+            ...$changes,
+        ]);
+        $talk->metadata = ServiceSectionMetadata::fromArray([
+            ...($talk->metadata?->toArray() ?? []),
+            ShortTalkBoundaryEvidenceService::METADATA_KEY => app(ShortTalkBoundaryEvidenceService::class)->assess($talk),
+        ]);
+        $talk->save();
+
+        return [$service, $talk];
+    }
+
+    private function talkEndingShownFor(ChurchService $service, ServiceSection $talk): string
+    {
+        $html = Livewire::actingAs($this->admin)
+            ->test(ShowChurchService::class, ['churchService' => $service])
+            ->assertSeeHtml('section-review-panel-'.$talk->id)
+            ->html();
+
+        $this->assertSame(1, preg_match('/data-talk-ending="'.$talk->id.'".*?Where should the talk finish\?/s', $html, $shown), 'The talk’s ending is not shown.');
+
+        return html_entity_decode($shown[0], ENT_QUOTES);
     }
 
     #[Test]
