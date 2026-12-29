@@ -54,6 +54,7 @@ use App\Services\ChurchService\OutputEdges\WordEdges\HeardOpening;
 use App\Services\ChurchService\OutputEdges\WordEdges\HeardStart;
 use App\Services\ChurchService\OutputEdges\WordEdges\OpeningInvitation;
 use App\Services\ChurchService\OutputEdges\WordEdges\OpeningSentenceTail;
+use App\Services\ChurchService\OutputEdges\WordEdges\ReadingHandover;
 use App\Services\ChurchService\OutputEdges\WordEdges\SentenceCheckedEdge;
 use App\Services\ChurchService\OutputEdges\WordEdges\SmearedStart;
 use App\Services\ChurchService\OutputEdges\WordEdges\SongOpeningSentence;
@@ -145,6 +146,7 @@ class EveryCutRuleHasATestTest extends TestCase
         OpeningInvitation::class => [WordTimedOutputEdgesTest::class, 'a_start_moved_inward_keeps_an_opening_invitation_and_never_opens_inside_a_sentence'],
         OpeningSentenceTail::class => [WordTimedOutputEdgesTest::class, 'a_fragment_the_recording_opens_on_is_not_recovered'],
         SentenceCheckedEdge::class => [SpokenEdgeSentenceCheckTest::class, 'an_agreed_move_keeps_a_split_thought_whole'],
+        ReadingHandover::class => [WordTimedOutputEdgesTest::class, 'a_reading_can_leave_the_handover_with_the_previous_item'],
         SmearedStart::class => [JoinStartPlacementTest::class, 'a_start_over_a_smeared_first_word_begins_at_the_word_not_the_smear'],
         SongOpeningSentence::class => [RuledEndingsRegressionTest::class, 'a_song_start_inside_an_announcement_moves_after_its_sentence'],
         SongStartSentence::class => [RuledEndingsRegressionTest::class, 'a_song_start_inside_an_announcement_moves_after_its_sentence'],

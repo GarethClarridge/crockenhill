@@ -30,6 +30,9 @@ enum EdgeReason: string
     /** A line that only tells people to sit is left out, and the part starts in the pause after it. */
     case AfterSeating = 'after_seating';
 
+    /** A prayer response or an invitation to the reader ends before the reading itself. */
+    case AfterHandover = 'after_handover';
+
     /** The opening reading lost its start to the feed, so the part starts at the next whole reading. */
     case IntactReading = 'intact_reading';
 

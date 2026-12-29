@@ -180,6 +180,28 @@ class JoinStartPlacementTest extends RuledEndingsTestCase
         $this->assertSame(10.7, $result['time']);
     }
 
+    #[Test]
+    public function a_pause_cannot_split_a_phrase_confirmed_by_the_transcript(): void
+    {
+        foreach ([2.99, 3.0, 3.01, 6.0] as $gap) {
+            $resume = 2.0 + $gap;
+            $words = [
+                ['start' => 0.0, 'end' => 0.4, 'word' => 'Earlier.'],
+                ['start' => 1.0, 'end' => 1.3, 'word' => 'Maybe'],
+                ['start' => 1.3, 'end' => 1.6, 'word' => 'it'],
+                ['start' => 1.6, 'end' => 2.0, 'word' => 'was'],
+                ['start' => $resume, 'end' => $resume + 0.4, 'word' => 'right.'],
+            ];
+            $cues = [['start' => 1.0, 'end' => $resume + 0.4, 'text' => 'Maybe it was right.']];
+
+            $result = SentenceStart::sentenceStartFor($words, $resume - 0.2, 0.0, false, $cues);
+
+            $this->assertSame('moved', $result['kind'], "Pause of {$gap} seconds");
+            $this->assertSame('sentence_stop', $result['rule']);
+            $this->assertLessThan(1.0, $result['time']);
+        }
+    }
+
     /** A pause alone does not make a start a sentence start ("was | right."): only a stop does. */
     #[Test]
     public function a_pause_inside_a_sentence_is_not_a_start_where_a_stop_is_in_reach(): void

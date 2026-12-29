@@ -789,6 +789,15 @@ RULED = [
      'Operator 11-05 on "Where The Second Song Starts" (round-1378-song2-start-20261105; A the 10-22 ruled start in the '
      'silence after "What love could remember", B the 11-02 round\'s start on the fourth of four faint sounds before the '
      'music): "Either start is fine. They are noise, but it doesn\'t really matter."'),
+    ('operator-20261229:1229-sermon-start', '2026-12-29T10:32:00Z', 1229, None, 'start', (1737.59, 1757.03),
+     'Operator 12-29 (#1548), under K22: the sermon may open with or without the leader\'s invitation to the reader, '
+     '"I\'ll ask John, if you will, to come and do our Bible reading this morning."'),
+    ('operator-20261229:1310-sermon-start', '2026-12-29T10:32:00Z', 1310, None, 'start', (1483.63, 1494.1),
+     'Operator 12-29 (#1548), under K22: the sermon may open with or without the leader\'s invitation to the reader, '
+     '"Well, I\'ve asked Anne if she\'ll come and bring our Bible reading to us this morning."'),
+    ('operator-20261229:1325-sermon-start', '2026-12-29T10:32:00Z', 1325, None, 'start', (1406.77, 1432.4),
+     'Operator 12-29 (#1548), under K22: the sermon may open with or without the leader\'s invitation to the reader, '
+     '"Gareth is going to come and bring us our Bible reading now."'),
 ]
 # 10-24: song starts set by the operator's Intro Rule, Song Intros and Song Openings answers
 # (listening-intro-rule-20261024/record-starts.php; register D6 amended 10-24). They were stored as operator

@@ -24,9 +24,10 @@ final class SentenceStart
      * ({@see self::transcriptSentenceEndsAt()}).
      *
      * @param  list<array{start: float, end: float, word: string}>  $words  Lexical words, punctuation joined
+     * @param  list<array{start: float, end: float, text: string}>  $cues
      * @return array{kind: 'kept'|'moved'|'unresolved', time: float, word_before: array{start: float, end: float, word: string}|null, word_after: array{start: float, end: float, word: string, smeared?: bool}|null, rule?: string}
      */
-    public static function sentenceStartFor(array $words, float $time, float $floor, bool $sentenceEndsHere = true): array
+    public static function sentenceStartFor(array $words, float $time, float $floor, bool $sentenceEndsHere = true, array $cues = []): array
     {
         usort($words, static fn (array $a, array $b): int => $a['start'] <=> $b['start']);
         $count = count($words);
@@ -49,7 +50,8 @@ final class SentenceStart
         }
         $previous = $words[$next - 1] ?? null;
         if (! $inside && ($previous === null || self::closesSentenceOrPrayer($previous['word'])
-            || ($words[$next]['start'] ?? $time) - $previous['end'] >= EdgeTimings::SENTENCE_START_LONG_PAUSE)) {
+            || (($words[$next]['start'] ?? $time) - $previous['end'] >= EdgeTimings::SENTENCE_START_LONG_PAUSE
+                && ! self::continuesPhrase($cues, $words, $next, $time)))) {
             return self::sentenceStartResult('kept', $time, $previous, $words[$next] ?? null);
         }
 
@@ -76,6 +78,42 @@ final class SentenceStart
         }
 
         return self::sentenceStartResult('unresolved', $time, $previous, $words[$next] ?? null);
+    }
+
+    /**
+     * A long pause does not break a phrase the transcript also heard across the gap.
+     * Require neighbours on both sides in one sentence, excluding unreliable word times.
+     *
+     * @param  list<array{start: float, end: float, text: string}>  $cues
+     * @param  list<array{start: float, end: float, word: string, smeared?: bool}>  $words
+     */
+    private static function continuesPhrase(array $cues, array $words, int $next, float $time): bool
+    {
+        if ($next < 2 || ! isset($words[$next])) {
+            return false;
+        }
+        $phrase = array_slice($words, $next - 2, 3);
+        foreach ($phrase as $word) {
+            if (($word['smeared'] ?? false) || $word['end'] <= $word['start']) {
+                return false;
+            }
+        }
+        $tokens = TranscriptCueEvidence::tokens(implode(' ', array_column($phrase, 'word')));
+        if (count($tokens) < 3) {
+            return false;
+        }
+        foreach ($cues as $cue) {
+            if ($cue['start'] > $time || $cue['end'] < $time) {
+                continue;
+            }
+            foreach (preg_split('/[.!?…]+/u', $cue['text']) ?: [] as $sentence) {
+                if (str_contains(' '.implode(' ', TranscriptCueEvidence::tokens($sentence)).' ', ' '.implode(' ', $tokens).' ')) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     /**
