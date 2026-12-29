@@ -1097,7 +1097,7 @@ class SongEndEdgesTest extends TestCase
      * 1250 §3131: "Marlene" is decoded over 4.4 s of the song's fading music, so the reading
      * started at the song's cut on 3.5 s of music ("Both have music. Should be more like 28:59",
      * 10-29). The song's own cut is right (canary 13); the reading starts where its first word was
-     * said, a spoken word's length before the next word heard at speaking pace.
+     * said, before the next word heard at speaking pace by the time her name takes at the pace of the words after it.
      */
     #[Test]
     public function a_spoken_part_whose_first_word_is_smeared_over_the_songs_music_starts_where_it_was_said(): void
@@ -1127,7 +1127,7 @@ class SongEndEdgesTest extends TestCase
         $plan = app(CueSafeExtractionPlan::class)->forSection($reading->fresh());
 
         $this->assertLessThan(1736.0, $songCut, 'the song keeps its own cut');
-        $this->assertEqualsWithDelta(1738.97, $plan['segments'][0]['start_time'], 0.01);
+        $this->assertEqualsWithDelta(1738.93, $plan['segments'][0]['start_time'], 0.01);
         $start = collect($plan['cue_edge_widening'])->first(static fn (array $entry): bool => $entry['edge'] === 'start');
         $this->assertSame(['heard' => 'is', 'smeared' => 1], array_intersect_key($start['after_song_sound']['smeared_opening'], ['heard' => true, 'smeared' => true]));
     }

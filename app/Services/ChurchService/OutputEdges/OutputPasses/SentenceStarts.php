@@ -111,9 +111,10 @@ class SentenceStarts
                 $result = $this->smearedStart->whereTheSpeechBegins($evidence, $payload['words'], $result, $time, $floor);
             }
             if ($result['kind'] === 'kept') {
-                if ($result['word_after'] === null || ! DecodedWords::stackedAfter($words, (float) $result['word_after']['start'])) {
-                    $result = $this->onFirstHeardWord($evidence, $result, $time);
-                }
+                // A drawn-out word before a stack is put on the stack itself, so it is counted with the rest.
+                $first = $result['word_after'];
+                $stacked = $first !== null && DecodedWords::stackedAfter($words, $first['start'] - (($first['smeared'] ?? false) ? EdgeTimings::SENTENCE_START_SLACK : 0.0));
+                $result = $this->onFirstHeardWord($evidence, $result, $time, $stacked);
                 if ($result['kind'] === 'kept') {
                     continue;
                 }
@@ -205,8 +206,8 @@ class SentenceStarts
         if ($levels === null || $sounding === null) {
             return $result;
         }
-        // A drawn-out next word was said at its end, so the pause runs on into it.
-        $until = $after['end'] - $after['start'] > EdgeTimings::LONGEST_SPOKEN_WORD ? $after['end'] - EdgeTimings::SMEARED_WORD_SECONDS : $after['start'];
+        // A drawn-out next word was said at its end, so the pause runs on into it as far as the sound it was said in.
+        $until = $after['end'] - $after['start'] > EdgeTimings::LONGEST_SPOKEN_WORD ? ($levels->soundBegan($after['start'], $after['end']) ?? $after['end']) : $after['start'];
         $quiet = $levels->firstQuiet($sounding['time'], min($until, $before['end'] + EdgeTimings::DROPPED_WORD_REACH), EdgeTimings::DROPPED_WORD_QUIET);
         if ($quiet !== null) {
             return [...$result, 'time' => max($result['time'], $quiet['start'])];
@@ -222,12 +223,13 @@ class SentenceStarts
      * J3 moves a spoken start towards the first word when the levels show a quiet lead-in.
      * A smeared decode can time several opening words over silence (960), so a strong frame in
      * a speech window limits how far the start moves. The classifier distinguishes speech
-     * from a song's outro or background noise (948 and 1091).
+     * from a song's outro or background noise (948 and 1091). A decode that stacked its words has no
+     * times to go by, only the sound: four sermons opened on up to 19 s of an empty room (18431).
      *
      * @param  array{kind: 'kept'|'moved'|'unresolved', time: float, word_before: array<string, mixed>|null, word_after: array<string, mixed>|null, rule?: string}  $result
      * @return array{kind: 'kept'|'moved'|'unresolved'|'first_word', time: float, word_before: array<string, mixed>|null, word_after: array<string, mixed>|null, rule?: string}
      */
-    private function onFirstHeardWord(OutputEdgeEvidence $evidence, array $result, float $time): array
+    private function onFirstHeardWord(OutputEdgeEvidence $evidence, array $result, float $time, bool $stacked): array
     {
         $after = $result['word_after'];
         if ($after === null || $after['start'] - $time <= EdgeTimings::FIRST_WORD_LEAD) {
@@ -241,9 +243,12 @@ class SentenceStarts
         $rule = 'quiet_lead_in';
         if (($after['smeared'] ?? false) === true) {
             $bounded = $this->smearedStart->boundBySound($evidence, $levels, $time, $after['end']);
+            if ($stacked && $bounded >= $after['end']) {
+                return $result;
+            }
             [$placed, $rule] = $bounded < $after['end'] ? [$bounded, 'smeared_word_sound']
                 : [$this->smearedStart->beforeTheWord($evidence, $levels, $time, $after['end']) ?? $placed, 'smeared_word'];
-        } elseif (! $levels->quietThroughout($time, $placed)) {
+        } elseif ($stacked || ! $levels->quietThroughout($time, $placed)) {
             return $result;
         }
 

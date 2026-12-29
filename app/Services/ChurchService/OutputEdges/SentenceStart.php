@@ -24,7 +24,7 @@ final class SentenceStart
      * last word moves on to the next sentence's first word, where `sentenceEndsHere` says the transcript agrees
      * ({@see self::transcriptSentenceEndsAt()}).
      *
-     * @param  list<array{start: float, end: float, word: string}>  $words  Lexical words, punctuation joined
+     * @param  list<array{start: float, end: float, word: string, smeared?: bool}>  $words  Lexical words, punctuation joined
      * @param  list<array{start: float, end: float, text: string}>  $cues
      * @return array{kind: 'kept'|'moved'|'unresolved', time: float, word_before: array{start: float, end: float, word: string}|null, word_after: array{start: float, end: float, word: string, smeared?: bool}|null, rule?: string}
      */
@@ -49,6 +49,8 @@ final class SentenceStart
                 return self::sentenceStartResult('moved', $placed, $words[$next], $words[$next + 1], 'after_stop');
             }
         }
+        // Where a drawn-out word was put is an estimate, and cannot show that a start falls inside it (32790 §504723).
+        $inside = $inside && ! ($words[$next]['smeared'] ?? false);
         $previous = $words[$next - 1] ?? null;
         if (! $inside && ($previous === null || self::closesSentenceOrPrayer($previous['word'])
             || self::opensAfterAQuiet($cues, $levels, $previous, $time))) {

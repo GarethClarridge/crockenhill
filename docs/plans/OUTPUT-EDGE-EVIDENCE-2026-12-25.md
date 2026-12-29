@@ -166,6 +166,27 @@ the same way. A refactor must pass with `--parity`, which allows no difference a
 asks the services the pipeline asks, including the trims `ExtractSermon` makes after planning, and
 gives every output an outcome and a reason.
 
+### Moving the word timings
+
+```bash
+DRIFT=late:0.1 scripts/ruled-endings/capture-archive.sh late 7     # or early:0.1, or mixed:0.1
+```
+
+This moves every saved word time by that much, never outside the audio that was transcribed. The sound is not moved and
+nothing is saved.
+
+**Result, 29 December, 0.1 s late and early** (2,698 outputs, 5,558 edges, #1548's changes included):
+
+| | Late | Early |
+|---|---:|---:|
+| Edges that move more than 0.5 s | 369 | 378 |
+| Outputs that change between ready and held | 15 | 33 |
+
+Many of the moved edges are songs whose saved timings are filed by exact cut time, so a moved cut finds none. Those count
+as missing inputs, not as sensitivity. For spoken outputs with complete evidence, 221 different moved edges were
+transcribed: 149 keep the same words and **72 change them** (47 starts, 25 ends). So a tenth of a second can still change
+what a listener hears. The usual loss or gain is one opening or closing sentence.
+
 ### Checking later corrections · [#1564](https://github.com/GarethClarridge/crockenhill/issues/1564)
 
 Parts 1–3 merged through [#1571](https://github.com/GarethClarridge/crockenhill/issues/1571). The reviewer change is present in local commit
@@ -254,6 +275,11 @@ valid silence and an exhausted retry budget with a fake provider. Vary the input
 retry. Exclude unusable timings from placement and hold uncertain cuts. Check for speech
 before moving forward. Test a recording that resumes mid-sentence separately and retain a
 reading’s only announcement. Compare changed outputs under §3 before acceptance.
+
+**Assumed word length removed, 29 December.** No rule now assumes 0.33 s for a mistimed word. A drawn-out word is placed
+before the next word by its number of letters, at the pace that speaker is talking. That place is an estimate, so it
+cannot show that a start falls inside a word. The 1.0 s pause between two sounds (`SmearedStart::PAUSE`) stays: every
+value tried from 0.5 to 3.0 s changed some cuts, and nothing better was found to replace it.
 
 ### Simplify the spoken-start decision
 

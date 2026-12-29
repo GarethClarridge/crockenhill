@@ -1384,6 +1384,26 @@ class WordTimedOutputEdgesTest extends TestCase
     }
 
     /**
+     * A decode that draws its first word over an empty room and stacks the rest at one instant has no times to go by: four
+     * sermons opened on up to 19 s of nothing (1202, 18421, 18431 and 1165). The sound says where the speaker begins.
+     */
+    #[Test]
+    #[TestWith([[[2985.0, 3014.6, -60.0]], 3014.1], 'an empty room, then the speaker')]
+    #[TestWith([[[2985.0, 3040.0, -60.0]], 3000.0], 'nothing loud enough to be the speaker')]
+    public function a_start_whose_words_are_all_stacked_after_an_empty_room_opens_where_the_speaker_is_heard(array $levels, float $expected): void
+    {
+        $log = $this->logWithCues([['start' => 3000.0, 'end' => 3022.9, 'text' => 'A friend of mine in ministry told me a little while ago']]);
+        $this->withLevels($log, $levels);
+        $words = [['start' => 3000.01, 'end' => 3023.85, 'word' => ' A'],
+            ...array_map(static fn (string $word): array => ['start' => 3023.85, 'end' => 3023.85, 'word' => $word], [' friend', ' of', ' mine', ' in', ' ministry', ' told'])];
+        $this->bankStart($log, 3000.0, $words);
+
+        $plan = app(CueSafeExtractionPlan::class)->forSpans($log->fresh(), [['start_time' => 3000.0, 'end_time' => 4200.0]]);
+
+        $this->assertEqualsWithDelta($expected, $plan['segments'][0]['start_time'], 0.11, json_encode($plan['cue_edge_widening'], JSON_THROW_ON_ERROR));
+    }
+
+    /**
      * One word decoded across the start says nothing of where the speech begins, so the sound does (operator, 25
      * December). 15 November's sermon opened on "some very familiar verses", its first 5 s all timed as " This"; that
      * morning's family talk opened on the end of a name called from across the room.
@@ -1901,6 +1921,11 @@ class WordTimedOutputEdgesTest extends TestCase
                 [['start' => 2988.19, 'end' => 2990.7, 'text' => 'very prevalent at this time.'], ['start' => 2991.26, 'end' => 2994.0, 'text' => 'So I thought it would be good']],
                 [['start' => 2987.33, 'end' => 2989.03, 'word' => ' need that is very'], ['start' => 2989.03, 'end' => 2990.19, 'word' => ' prevalent at'], ['start' => 2990.19, 'end' => 2990.35, 'word' => ' this'], ['start' => 2990.35, 'end' => 2991.69, 'word' => ' time.'], ['start' => 2991.69, 'end' => 2991.69, 'word' => ' So']],
                 [[2990.9, 2991.3, -60.0]], 2990.7, 2990.9, 2991.3,
+            ],
+            '1286: a drawn-out last word that opens on the end of the word before it is not dropped for the pause before it is said' => [
+                [['start' => 2981.36, 'end' => 2985.86, 'text' => 'and Mark will come and preach on those verses soon.'], ['start' => 2985.86, 'end' => 2987.76, 'text' => "We're going to sing two songs now,"]],
+                [['start' => 2983.54, 'end' => 2984.01, 'word' => ' on those'], ['start' => 2984.01, 'end' => 2984.44, 'word' => ' verses'], ['start' => 2984.44, 'end' => 2985.88, 'word' => ' soon.'], ['start' => 2985.88, 'end' => 2988.75, 'word' => " We're"]],
+                [[2984.5, 2985.3, -60.0]], 2985.86, 2985.88, 2985.88,
             ],
             "1195: a reading's last line is not dropped for the pause before its first word" => [
                 [['start' => 2360.0, 'end' => 2367.4, 'text' => 'Having been warned in a dream not to go back to Herod,'], ['start' => 2368.5, 'end' => 2371.44, 'text' => 'they returned to their country by another route.']],

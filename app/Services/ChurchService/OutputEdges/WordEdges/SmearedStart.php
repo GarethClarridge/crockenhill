@@ -62,8 +62,16 @@ class SmearedStart
         }
         $began = $levels->firstSoundRising($from, $this->speechRunsFrom($timeline, $from, $time), $began) ?? $began;
 
-        // Not inside a breath or another sound just before the words (977).
-        return $levels->soundBegan($from, max($from, $began - EdgeTimings::FIRST_WORD_LEAD)) ?? $from;
+        // Not inside a breath or another sound just before the words (977), nor on its very onset, which clips it where it
+        // is a quieter word of the opening (1233's "Our | preacher"): in the quiet before it.
+        $lead = max($from, $began - EdgeTimings::FIRST_WORD_LEAD);
+        $before = $levels->soundBegan($from, $lead);
+
+        return match (true) {
+            $before === null => $from,
+            $before < $lead => $levels->quietestBetween(max($from, $before - EdgeTimings::FIRST_WORD_LEAD), $before) ?? $before,
+            default => $before,
+        };
     }
 
     /** @param  array{time: float, rms: float}  $sample */
