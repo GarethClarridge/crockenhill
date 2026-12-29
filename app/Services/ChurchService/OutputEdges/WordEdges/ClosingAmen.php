@@ -61,7 +61,7 @@ class ClosingAmen
         }
 
         $quietFrom = null;
-        foreach ($levels->between($result['time'], $detectedStart + EdgeTimings::SENTENCE_START_LONG_PAUSE) as $sample) {
+        foreach ($levels->between($result['time'], INF) as $sample) {
             if (! is_finite($sample['rms']) || $sample['rms'] < $levels->threshold) {
                 $quietFrom ??= $sample['time'];
 
@@ -72,6 +72,10 @@ class ClosingAmen
                 $placed = $sample['time'] - EdgeTimings::FIRST_WORD_LEAD;
 
                 return $placed > $result['time'] ? [...$result, 'time' => $placed, 'rule' => 'after_amen_quiet'] : $result;
+            }
+            // Only a quiet that began before the detected start counts, so the first sound after it ends the search.
+            if ($sample['time'] >= $detectedStart) {
+                break;
             }
             $quietFrom = null;
         }

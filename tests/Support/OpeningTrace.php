@@ -59,6 +59,12 @@ final class OpeningTrace
             }
         }
 
+        foreach ($audit as $entry) {
+            if ($entry['span_index'] === 0 && $entry['edge'] === 'start' && $entry['reason'] === EdgeReason::OperatorSetEdge->value) {
+                $moves = self::withTheOperatorsLast($moves, $entry);
+            }
+        }
+
         foreach ($plan['unresolved_intervals'] ?? $plan['metadata']['unresolved_intervals'] ?? [] as $needed) {
             $protections[] = sprintf('speech nobody could transcribe, %.2f to %.2f', ...$needed['interval']);
         }
@@ -76,15 +82,36 @@ final class OpeningTrace
     }
 
     /**
-     * Where an entry's own rule put the start, or null where dead feed has written over it.
+     * Where an entry's own rule put the start, or null where dead feed or the operator has written over it.
      *
      * @param  array<string, mixed>  $entry
      */
     private static function placedTime(array $entry): ?float
     {
-        $deadFeed = $entry['dead_feed'] ?? null;
+        return isset($entry['dead_feed']) || $entry['reason'] === EdgeReason::OperatorSetEdge->value ? null : (float) $entry['time'];
+    }
 
-        return $deadFeed !== null && $entry['reason'] !== EdgeReason::OperatorSetEdge->value ? null : (float) $entry['time'];
+    /**
+     * The operator's start is applied after every rule, but it is written over the edge's first entry, which says what
+     * that rule was and where the last rule had left the start.
+     *
+     * @param  list<array{reason: string, to: float|null}>  $moves
+     * @param  array<string, mixed>  $entry
+     * @return list<array{reason: string, to: float|null}>
+     */
+    private static function withTheOperatorsLast(array $moves, array $entry): array
+    {
+        $first = array_find_key($moves, static fn (array $move): bool => $move['reason'] === EdgeReason::OperatorSetEdge->value);
+        $planned = $entry['planned_reason'] ?? null;
+
+        if ($planned === null) {
+            array_splice($moves, $first, 1);
+        } else {
+            $elsewhere = array_any($moves, static fn (array $move): bool => $move['to'] !== null && abs($move['to'] - $entry['planned_time']) <= self::SAME_TIME);
+            $moves[$first] = ['reason' => $planned, 'to' => $moves[$first]['to'] ?? ($elsewhere ? null : (float) $entry['planned_time'])];
+        }
+
+        return [...$moves, ['reason' => EdgeReason::OperatorSetEdge->value, 'to' => (float) $entry['time']]];
     }
 
     /**

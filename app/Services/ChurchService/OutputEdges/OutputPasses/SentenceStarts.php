@@ -75,13 +75,13 @@ class SentenceStarts
             $floor = max($window['start'], (float) ($spans[$index - 1]['end_time'] ?? 0.0));
             // A start is not carried back into the sound of the song before it.
             $floor = max($floor, $this->songCutBefore->at($evidence, $cues, $original)['time'] ?? 0.0);
-            $result = SentenceStart::sentenceStartFor($words, $time, $floor, SentenceStart::transcriptSentenceEndsAt($cues, $time), $cues);
+            $result = SentenceStart::sentenceStartFor($words, $time, $floor, SentenceStart::transcriptSentenceEndsAt($cues, $time), $cues, $evidence->levels());
             // Detection put the start between two sentences, and the pause rule pulled it back inside the first (1137's
-            // "…as soon as | possible. Well, do have your Bibles open"): it goes back where detection put it. A sentence that opens
-            // after a long pause is the item's own (1259's "It's great going on holiday, isn't it?").
+            // "…as soon as | possible. Well, do have your Bibles open"): it goes back where detection put it. A sentence the
+            // transcript gives a line of its own before then is the item's own (1259's "It's great going on holiday, isn't it?").
             if ($result['kind'] !== 'kept' && $time < $original - EdgeTimings::SENTENCE_START_SLACK && SentenceStart::transcriptSentenceGapAt($cues, $original)
-                && ! ($result['kind'] === 'moved' && SentenceStart::opensAfterALongPause($cues, $result['time']))) {
-                $between = SentenceStart::sentenceStartFor($words, $original, $floor, SentenceStart::transcriptSentenceEndsAt($cues, $original), $cues);
+                && ! ($result['kind'] === 'moved' && SentenceStart::opensItsOwnLineBefore($cues, $result['time'], $original))) {
+                $between = SentenceStart::sentenceStartFor($words, $original, $floor, SentenceStart::transcriptSentenceEndsAt($cues, $original), $cues, $evidence->levels());
                 $result = $between['kind'] === 'kept' ? SentenceStart::sentenceStartResult('moved', $original, $between['word_before'], $between['word_after'], 'detected_gap') : $result;
             }
             // A decode that heard no speech never carries a start back or asks about it (1164, 12-10).

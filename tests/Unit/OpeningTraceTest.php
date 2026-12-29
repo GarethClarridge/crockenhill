@@ -52,11 +52,24 @@ class OpeningTraceTest extends TestCase
     #[Test]
     public function an_operators_start_and_untranscribed_speech_are_named_as_protections(): void
     {
-        $trace = OpeningTrace::of($this->captured(97.0, EdgeDecision::amend([$this->entry(98.0, EdgeReason::WordPause)], 0, 'start', 100.0, 97.0, EdgeReason::OperatorSetEdge, []),
+        $trace = OpeningTrace::of($this->captured(97.0, EdgeDecision::amend([$this->entry(98.0, EdgeReason::WordPause)], 0, 'start', 100.0, 97.0, EdgeReason::OperatorSetEdge, ['planned_reason' => 'word_pause', 'planned_time' => 98.0]),
             ['unresolved_intervals' => [['interval' => [97.0, 99.5], 'section_id' => 1]]]));
 
         $this->assertSame('operator_set_edge', $trace['placed_by']);
+        $this->assertSame([['reason' => 'word_pause', 'to' => 98.0], ['reason' => 'operator_set_edge', 'to' => 97.0]], $trace['moves']);
         $this->assertSame(['the operator placed it at 97.00', 'speech nobody could transcribe, 97.00 to 99.50'], $trace['protections']);
+    }
+
+    /** 1308's sermon: the operator's start is written over the first entry, though two more rules moved it before them. */
+    #[Test]
+    public function an_operators_start_comes_after_the_rules_it_overruled(): void
+    {
+        $trace = OpeningTrace::of($this->captured(1557.7, EdgeDecision::amend(
+            [$this->entry(1524.4, EdgeReason::NoWordsWholeCue), $this->entry(1516.9, EdgeReason::SpokenStartSentence), $this->entry(1557.66, EdgeReason::IntactReading)],
+            0, 'start', 100.0, 1557.7, EdgeReason::OperatorSetEdge, ['planned_reason' => 'no_words_whole_cue', 'planned_time' => 1557.66])));
+
+        $this->assertSame([['no_words_whole_cue', null], ['spoken_start_sentence', 1516.9], ['intact_reading', 1557.66], ['operator_set_edge', 1557.7]],
+            array_map(static fn (array $move): array => array_values($move), $trace['moves']));
     }
 
     #[Test]
