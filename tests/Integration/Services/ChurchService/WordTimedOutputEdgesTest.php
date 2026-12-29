@@ -1192,6 +1192,44 @@ class WordTimedOutputEdgesTest extends TestCase
         $this->assertEqualsWithDelta($expected, $plan['segments'][0]['start_time'], 0.001);
     }
 
+    #[Test]
+    #[DataProvider('splitOpeningEvidence')]
+    public function a_sentence_split_across_two_cues_can_start_in_the_quiet_between_stretched_words(float $level, string $opening, float $expected): void
+    {
+        $log = $this->logWithCues([
+            ['start' => 2983.0, 'end' => 3000.0, 'text' => 'Over the last few weeks I wanted'],
+            ['start' => 3000.0, 'end' => 3003.0, 'text' => 'to come up and share a little testimony.'],
+        ]);
+        $this->withLevels($log, [[2989.0, 2994.0, $level]]);
+        $words = [
+            ['start' => 2982.5, 'end' => 2987.0, 'word' => $opening],
+            ['start' => 2987.0, 'end' => 2989.5, 'word' => ' the'],
+            ['start' => 2992.0, 'end' => 2996.0, 'word' => ' last'],
+        ];
+        foreach (explode(' ', 'few weeks I wanted to come up and share a little testimony.') as $i => $word) {
+            $words[] = ['start' => 2996.0 + $i * 0.65, 'end' => 2996.6 + $i * 0.65, 'word' => ' '.$word];
+        }
+        $this->bankStart($log, 3000.0, $words, [
+            ['start' => 2985.0, 'end' => 2997.0, 'word' => ' Thank'],
+            ['start' => 2997.0, 'end' => 3004.0, 'word' => ' you.'],
+        ]);
+
+        $plan = app(CueSafeExtractionPlan::class)->forSpans($log->fresh(), [['start_time' => 3000.0, 'end_time' => 4200.0]]);
+
+        $this->assertEqualsWithDelta($expected, $plan['segments'][0]['start_time'], 0.01, json_encode($plan['cue_edge_widening'], JSON_THROW_ON_ERROR));
+    }
+
+    /** @return array<string, array{float, string, float}> */
+    public static function splitOpeningEvidence(): array
+    {
+        return [
+            '1314: the whole sentence agrees and the gap is quiet' => [-60.0, ' Over', 2992.0],
+            'another sound fills the gap' => [-25.0, ' Over', 3003.75],
+            'the first words disagree' => [-60.0, ' Before', 3003.75],
+            'the existing dead feed trim still applies' => [-150.0, ' Over', 2993.7],
+        ];
+    }
+
     /**
      * One word decoded across the start says nothing of where the speech begins, so the sound does (operator, 25
      * December). 15 November's sermon opened on "some very familiar verses", its first 5 s all timed as " This"; that
@@ -1221,10 +1259,16 @@ class WordTimedOutputEdgesTest extends TestCase
             ['start' => 3000.7, 'end' => 3001.35, 'word' => ' well'], ['start' => 3001.35, 'end' => 3001.8, 'word' => ' we'], ['start' => 3001.8, 'end' => 3002.6, 'word' => ' come']];
         $quietAround = static fn (float $level): array => [[2997.0, 2999.9, null], [2999.9, 3000.4, $level], [3000.4, 3002.0, null], [3002.0, 3010.0, -20.0]];
 
+        $atCue = [['start' => 2999.34, 'end' => 2999.52, 'word' => ' very'], ['start' => 2999.69, 'end' => 3000.38, 'word' => ' familiar'], ['start' => 3000.38, 'end' => 3000.9, 'word' => ' verses'],
+            ['start' => 3000.9, 'end' => 3001.4, 'word' => ' from'], ['start' => 3001.4, 'end' => 3002.2, 'word' => ' the'], ['start' => 3002.2, 'end' => 3003.1, 'word' => ' letter'], ['start' => 3003.1, 'end' => 3003.5, 'word' => ' to'], ['start' => 3003.5, 'end' => 3004.0, 'word' => ' the']];
+
         return [
+            'the first timestamp starts 1.01 seconds before the only sound' => [
+                $atCue,
+                [['start' => 2993.99, 'end' => 3004.9, 'word' => ' This'], ...array_map(static fn (string $word): array => ['start' => 3004.9, 'end' => 3004.9, 'word' => $word], [' morning,', ' we', ' will', ' be', ' looking', ' at'])], [[2985.0, 2995.0, null]], 2994.5,
+            ],
             '32790 §504727: the speech was already running' => [
-                [['start' => 2999.34, 'end' => 2999.52, 'word' => ' very'], ['start' => 2999.69, 'end' => 3000.38, 'word' => ' familiar'], ['start' => 3000.38, 'end' => 3000.9, 'word' => ' verses'],
-                    ['start' => 3000.9, 'end' => 3001.4, 'word' => ' from'], ['start' => 3001.4, 'end' => 3002.2, 'word' => ' the'], ['start' => 3002.2, 'end' => 3003.1, 'word' => ' letter'], ['start' => 3003.1, 'end' => 3003.5, 'word' => ' to'], ['start' => 3003.5, 'end' => 3004.0, 'word' => ' the']],
+                $atCue,
                 [['start' => 2994.86, 'end' => 3004.9, 'word' => ' This'], ...array_map(static fn (string $word): array => ['start' => 3004.9, 'end' => 3004.9, 'word' => $word], [' morning,', ' we', ' will', ' be', ' looking', ' at'])], [[2985.0, 2995.0, null]], 2994.5,
             ],
             '32790 §504723: a name called from across the room, a pause, then the talk' => [[], $calledOut, $quietAround(-40.0), 3001.5],

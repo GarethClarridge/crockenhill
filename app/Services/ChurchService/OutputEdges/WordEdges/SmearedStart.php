@@ -18,9 +18,6 @@ class SmearedStart
     /** Quiet this long parts two people's speech; a speaker's own pauses for breath are shorter. */
     private const PAUSE = 1.0;
 
-    /** How near the sound's own start the decode must begin the drawn-out word for the two to be the same speech. */
-    private const SAME_SPEECH = 1.0;
-
     /** How far past the start the speech is looked for. */
     private const REACH = 5.0;
 
@@ -61,8 +58,9 @@ class SmearedStart
      */
     public function whereTheSpeechBegins(OutputEdgeEvidence $evidence, array $words, array $result, float $time, float $floor): array
     {
-        $across = array_find($words, static fn (array $word): bool => $word['end'] - $word['start'] > EdgeTimings::LONGEST_SPOKEN_WORD
+        $index = array_find_key($words, static fn (array $word): bool => $word['end'] - $word['start'] > EdgeTimings::LONGEST_SPOKEN_WORD
             && $word['start'] < $time - EdgeTimings::SENTENCE_START_SLACK && $word['end'] > $time + EdgeTimings::SENTENCE_START_SLACK);
+        $across = $index === null ? null : $words[$index];
         $levels = $across === null ? null : $evidence->levels();
         if ($levels === null) {
             return $result;
@@ -74,7 +72,13 @@ class SmearedStart
         }
         $sound = $sounds[$at];
         $begins = null;
-        if ($sound['start'] < $time - EdgeTimings::FIRST_WORD_LEAD && $sound['start'] > $floor + self::PAUSE && abs($sound['start'] - $across['start']) <= self::SAME_SPEECH) {
+        // The word may extend back through quiet, but not through another sound.
+        // If it starts inside running speech, don't pull a preceding word into the opening.
+        $previousSound = $sounds[$at - 1] ?? null;
+        $previousWord = $words[$index - 1] ?? null;
+        if ($sound['start'] < $time - EdgeTimings::FIRST_WORD_LEAD && $sound['start'] > $floor + self::PAUSE
+            && $across['start'] >= $floor && ($previousSound === null || $previousSound['end'] < $across['start'])
+            && ($previousWord === null || $previousWord['end'] <= $sound['start'])) {
             $begins = $sound['start'];
         } elseif (isset($sounds[$at + 1]) && $sound['end'] - $time < self::PAUSE && $sounds[$at + 1]['peak'] - $sound['peak'] >= self::FAINT) {
             $begins = $sounds[$at + 1]['start'];
