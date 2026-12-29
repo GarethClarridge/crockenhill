@@ -798,6 +798,9 @@ RULED = [
     ('operator-20261229:1325-sermon-start', '2026-12-29T10:32:00Z', 1325, None, 'start', (1406.77, 1432.4),
      'Operator 12-29 (#1548), under K22: the sermon may open with or without the leader\'s invitation to the reader, '
      '"Gareth is going to come and bring us our Bible reading now."'),
+    ('operator-20261229:1233-s2878-start', '2026-12-29T23:21:36Z', 1233, 2878, 'start', (1418.79, 1420.77),
+     'Operator 12-29 (#1548), offered the start after the song\'s last notes beside the 12-22 start before them: '
+     '"Yes, the new start is fine".'),
 ]
 # 10-24: song starts set by the operator's Intro Rule, Song Intros and Song Openings answers
 # (listening-intro-rule-20261024/record-starts.php; register D6 amended 10-24). They were stored as operator
