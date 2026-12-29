@@ -9,14 +9,14 @@
 > **Since then:** the ordinal fix (1.1) was built on 2026-12-23 ([#1370](https://github.com/GarethClarridge/crockenhill/issues/1370)); its repair of stored titles is
 > [production action 17](PROD-ACTIONS-PENDING.md). Nothing else here has started.
 >
-> **Comprehensive reconciliation (2026-08-12): approved and still not started.** The defects and
+> **Historical scope (2026-08-12).** The November guide and December progress above supersede these instructions. The defects and
 > live-code targets remain present: the ordinal title path, broken Lato bold declaration,
 > synthesised Oswald weight, `featureOutline`, mixed gray/slate ramp, centred prose and stale guide
 > all still exist. No other active plan owns those changes.
 >
 > Delivery is now split more finely. The ordinal fix and font-face repair are independent PRs and
 > may ship immediately. The screenshot runner has one owner—Phase 5—not an “either PR” option.
-> Broad token/prose/artwork changes should land after the currently planned site-search/newcomer
+> Broad token/prose/artwork changes should land after the remaining newcomer
 > header and page work, then the service-workbench visual fixture is created once against the final
 > tokens.
 >

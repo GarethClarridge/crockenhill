@@ -1,3 +1,6 @@
+> **Archived 29 December 2026.** The maintainer chose OpenLP for corrections in [#1416](https://github.com/GarethClarridge/crockenhill/issues/1416). Do not run the website cleanup or SQLite export.
+> Historical evidence only. See the [plans index](../plans/README.md).
+
 # Song title cleanup and durable alternative titles
 
 **Status: planned, 2026-09-22.** Code paths checked; production data has not been
@@ -12,7 +15,7 @@ not contain hymnbook numbers, and corrections survive the next OpenLP sync.
 
 ## Existing work and scope
 
-The [historic video acceptance plan](HISTORIC-VIDEO-DEFECT-DISCOVERY-AND-ACCEPTANCE-2026-08-29.md)
+The [historic video acceptance plan](../plans/HISTORIC-VIDEO-DEFECT-DISCOVERY-AND-ACCEPTANCE-2026-08-29.md)
 records the September 18 investigation under BC-06: 686 of 799 populated
 `alternate_title` values were number-position variants, and six genuine aliases
 were identified from catalogue lyrics. Those are dated measurements, not a fresh

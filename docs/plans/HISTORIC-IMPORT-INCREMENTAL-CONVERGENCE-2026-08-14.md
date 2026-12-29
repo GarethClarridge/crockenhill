@@ -5,12 +5,12 @@
 > verified and sermon 689 is back online. The observation passed on 22 December and the deployment
 > hold is lifted. Weekly processing remains paused.
 >
-> **27 December.** The local trial of six finished with one correct automatic sermon. The re-cut batch remains on hold. The next read-only replay repairs four openings on the existing structures and validates the October drafts. Missing evidence still blocks an independent six-service pass.
+> **27 December.** The local trial of six finished with one correct automatic sermon. The re-cut batch remains on hold. A subsequent read-only replay improved four openings on existing structures and validated the October drafts. Missing evidence still blocks an independent six-service pass.
 > See [video plan §4.9 part 8](HISTORIC-VIDEO-DEFECT-DISCOVERY-AND-ACCEPTANCE-2026-08-29.md#8-trial-of-six-and-decision-audit-2026-12-27) and [#1554](https://github.com/GarethClarridge/crockenhill/issues/1554) for the decision audit (G33).
 >
 > **24 December.** The operator ruled that the import is only an orchestration of the weekly logic (register G30). A review of
 > the processing code found that it has drifted from that: [§0.3](#03-design-rule-bulk-is-only-orchestration) and [#1503](https://github.com/GarethClarridge/crockenhill/issues/1503).
-> The order of work before the batch is in video plan §4.9 part 6.
+> Part 8 of video §4.9 supersedes the pre-trial sequence in part 6.
 
 > **Status (2026-08-14): plan of record for the whole historic-import programme.** This plan
 > supersedes the executable content of the three prior authorities, now archived:
@@ -721,7 +721,7 @@ read its "applied" and "held" lines.
    *Done when* every round is applied and audited and every era is released or held.
 7. [ ] **Prove weekly take-over** ([#1409](https://github.com/GarethClarridge/crockenhill/issues/1409)). Preserve originals from 30 August 2026 onward (those found are
    on Sonnics, with some services missing, [#1468](https://github.com/GarethClarridge/crockenhill/issues/1468); five were tried on 25 December, R24). Resolve
-   production actions 1–4, 9 and 10 in their stated order, including wrong recordings before
+   production actions 3, 4, 9 and 10 using action 9 for the current voice setup, including wrong recordings before
    voice enrolment, and measuring the naming before it is switched on (G32). Verify actual provider, model
    migration and worker capacity (video §4.2, R21). **Check memory on the production server:**
    the denoiser peaked at 1,016 MiB RSS (container 1,234 MiB) on a 2,580 s part in the audio
@@ -730,8 +730,7 @@ read its "applied" and "held" lines.
    production canary through ordinary upload, check completeness, errors, cost and review
    effort, then resume weekly and process the backlog oldest first. Complete IC8 only after
    confirming the retained single-run repair and recovery routes.
-   **Before the canary (added 24 December, G30):** give weekly runs the protections historic ones have ([#1504](https://github.com/GarethClarridge/crockenhill/issues/1504)), and make
-   clips when a service has no sermon ([#1505](https://github.com/GarethClarridge/crockenhill/issues/1505)).
+   **Built 25 December, G30.** Verify the shared run protections ([#1504](https://github.com/GarethClarridge/crockenhill/issues/1504)), and clips for a service with no sermon ([#1505](https://github.com/GarethClarridge/crockenhill/issues/1505)).
    *Done when* the canary passes and the weekly backlog is processed.
 
 #### Decisions, software and deferrals
@@ -1409,7 +1408,7 @@ be unsafe. REV-D4 independently permits the named next source to stage while thi
 |---|---|
 | Fresh production census and final cross-source proposals | Agents, §0.4/IC3/IC5. Recount rather than reuse 223/135; operator receives only surviving irreducible questions. |
 | Missing current-era sources | IC4: agent identifies exact gaps; operator supplies unavailable evidence. |
-| Duplicate catalogue songs and alternative titles | [Song curation](SONG-TITLE-CURATION-AND-OPENLP-SYNC-2026-09-22.md) owns changes; verify its current status before IC5 re-census/IC6 and reproject on changed policy. Old 19-group/138-title counts are not current tasks. |
+| Duplicate catalogue songs and alternative titles | The maintainer moved corrections to OpenLP ([#1416](https://github.com/GarethClarridge/crockenhill/issues/1416)). Check the synced catalogue before IC5 re-census/IC6 and reproject only on changed evidence. Old 19-group/138-title counts are not current tasks. |
 | Hymn artifact and era denominator reconciliation | IC3/IC6; bind exact converged membership and account for every row before apply. |
 | **Storage for the bulk rounds (IR3)** | Operator, who leaned towards a volume on 21 December and asked for the price. Recommended: attach a 100 GiB block volume for quarantine and staging, grow it only as rounds need, and delete it at IC8. [DigitalOcean charges](https://docs.digitalocean.com/products/volumes/details/pricing/) $0.10 per GiB a month (checked 21 December, before any VAT): $10 a month at 100 GiB and $40 at the estimated full 400 GiB. Volumes [can grow but not shrink](https://docs.digitalocean.com/products/volumes/how-to/increase-size/), and billing stops only when the volume is deleted. It needs a mount change but no new code. A private Spaces bucket would cost up to $8 a month for 400 GiB at [$0.02 per GiB](https://docs.digitalocean.com/products/spaces/details/pricing/), but needs new code. **24 December: the operator asked why not Spaces, and the agent now recommends a separate private bucket** as the cheaper choice; not decided. The code to change is at least the free-space check (`HistoricQuarantineSpace`) and the admin previews that open a local path. Either way, published copies stay in Spaces: up to about $6 a month for 290 GiB. Blocks bulk rounds only. |
 | Production enforcement and exact release signatures | §8; policy is decided, verification and batch authority remain. |

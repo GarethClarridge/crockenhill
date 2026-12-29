@@ -1,5 +1,8 @@
 # Historic Video Defect Discovery and Acceptance Plan
 
+**29 December 2026 · Acceptance remains open.** The [shared planner checks](OUTPUT-EDGE-EVIDENCE-2026-12-25.md#checking-later-corrections--1564)
+and [song repair](SONG-ENDINGS-2026-12-28.md) are development evidence. They do not lift the batch hold.
+
 **27 December 2026.** Start at [§4.9 part 8](#8-trial-of-six-and-decision-audit-2026-12-27).
 The local trial finished. One sermon passed automatically. Listening and batch approval remain open.
 [#1554](https://github.com/GarethClarridge/crockenhill/issues/1554) tracks the replay without hand decisions (G33). These six are separate from the production release below.
@@ -3718,6 +3721,18 @@ before relaxing the check. Trace 1049 through the planner. Use shared weekly log
 The target is six correct automatic results. Keep saved decisions as evidence, preserve holds and withhold uncertain
 outputs. A full replay without hand decisions, independent speaker evaluation and checks on unseen services (#1468)
 remain outstanding. This record grants no further dispatch, paid calls, release or restart of weekly processing.
+
+**How to evaluate the next candidate ([#1554](https://github.com/GarethClarridge/crockenhill/issues/1554)).** Freeze the source, revision, evidence and
+set of withheld decisions. Keep known answers for scoring only. Distinguish a replay of saved
+sections from a fresh projection. For each service record correct decisions, wrong inclusions,
+omissions, abstentions and unavailable evidence. Attribute differences to the earliest changed
+step. Compare disputed cuts to the source and preserve existing holds. A missing input cannot
+count as a pass. Use separate results for development cases and unseen services.
+
+**Quiet speech ([#1544](https://github.com/GarethClarridge/crockenhill/issues/1544)).** Compare speech levels within each voice segment against the surrounding
+programme. Include normal voice changes, music, intentional quiet and pauses as controls.
+Determine prevalence before proposing a rule. Compare isolated renders at fixed playback volume
+for intelligibility, clipping and raised noise. Keep the original and require listening before release.
 
 **27 December, next local replay.** The batch remains held. The following are development results in the
 shared planner. No new media was made. Keep the earlier results above as the baseline.

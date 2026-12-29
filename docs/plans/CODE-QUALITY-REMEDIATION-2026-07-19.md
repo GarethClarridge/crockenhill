@@ -408,6 +408,19 @@ needed only before the final config flip:
 Level 10 (1,248 errors at trial): **do not attempt**; reassess after level 9 has held for a few
 weeks of normal development.
 
+## Removal checks
+
+For [#1509](https://github.com/GarethClarridge/crockenhill/issues/1509) and [#1511](https://github.com/GarethClarridge/crockenhill/issues/1511) · 29 December 2026
+
+Check scheduled commands, queued payloads, deployment scripts and recovery procedures as well as
+direct callers. Never run an obsolete repair to test reachability. Respect the IC8 exclusions in
+[AGENTS.md](../../AGENTS.md). A retained recovery dependency blocks that deletion only.
+
+For each format, record the environment, date, reader, current writer and read-only count.
+Treat missing access or an unrecognised variant as unresolved. Compare with the open PR before
+starting a second change. Test the current format and all retained variants. Leave the post-import
+group until [#1407](https://github.com/GarethClarridge/crockenhill/issues/1407). Verify the surviving audit and a representative read after each removal.
+
 ## WP8 — Dead-code detector trial
 
 Tracked in [#1517](https://github.com/GarethClarridge/crockenhill/issues/1517). The maintainer agreed to one trial on 24 December 2026. Keeping the check is a separate decision.

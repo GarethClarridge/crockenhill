@@ -1,3 +1,6 @@
+> **Archived 29 December 2026.** Both deliveries shipped. Preserve the existing search route and navigation.
+> Historical evidence only. See the [plans index](../plans/README.md).
+
 # Site search — keyword discovery
 
 > **Status (2026-12-24): Both deliveries are built. Delivery 1 was first**
@@ -10,7 +13,7 @@
 > `/christ/sermons` redirects there. Read `/christ/sermons` below as `/christ/talks`.
 >
 > **Sequencing dependency:**
-> [architectural maintainability](ARCHITECTURAL-MAINTAINABILITY-DELIVERY-2026-08-12.md) **AM5 had to
+> [architectural maintainability](../plans/ARCHITECTURAL-MAINTAINABILITY-DELIVERY-2026-08-12.md) **AM5 had to
 > land before Delivery 1; both were done on 2026-12-23.** AM5 establishes the single server/reactive document-head contract
 > (title, description, canonical, robots). Delivery 1 consumes that shared event for its `q`/robots
 > behaviour and **must not add a second metadata updater**; this plan owns search semantics, not
@@ -26,7 +29,7 @@ This plan owns deterministic public keyword search:
 - the `/search` page and its desktop/mobile navigation entry;
 - search-state SEO (`noindex, follow` and canonical URLs without `q`).
 
-The [semantic sermon plan](SEMANTIC-SERMON-SEARCH-AND-QA-2026-06-18.md) later adds a semantic
+The [semantic sermon plan](../plans/SEMANTIC-SERMON-SEARCH-AND-QA-2026-06-18.md) later adds a semantic
 branch behind the **same sermon archive** `?q=` UI. It must preserve this keyword route as the
 fallback. The general `/search` page remains deterministic metadata search; its “See all sermon
 results” link may lead to the semantically ranked archive after that feature is enabled.

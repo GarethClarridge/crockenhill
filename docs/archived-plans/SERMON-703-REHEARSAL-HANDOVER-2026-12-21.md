@@ -1,10 +1,13 @@
+> **Archived 29 December 2026.** The rehearsal ended on 21 December. Programme §0.4 owns disposition. Sermon 703 remains held for review.
+> Historical evidence only. See the [plans index](../plans/README.md).
+
 # Claude handover — sermon 703, 21 December 2026
 
 **Completed 21 December 2026.** Outcome recorded in programme §0.4 ("Corrected incumbent 703"); evidence in `round703/evidence.list`.
 
 Continue the isolated rehearsal of the corrected incumbent replacement. Read AGENTS.md,
-[programme §0.4](HISTORIC-IMPORT-INCREMENTAL-CONVERGENCE-2026-08-14.md) and
-[decision X10](HISTORIC-IMPORT-DECISIONS-2026-09-03.md). HEAD at pause was
+[programme §0.4](../plans/HISTORIC-IMPORT-INCREMENTAL-CONVERGENCE-2026-08-14.md) and
+[decision X10](../plans/HISTORIC-IMPORT-DECISIONS-2026-09-03.md). HEAD at pause was
 `e659dc8a1`. Documentation commits `a1d97749a` and `e659dc8a1` record the
 successful 689 round. No application changes. G22 stays frozen, weekly processing
 stays paused. No production mutations, release or main-checkout data work.
