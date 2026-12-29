@@ -136,9 +136,11 @@ class OutputPasses
                 continue;
             }
             // The talk's final level-based trim runs after these passes. Moving
-            // inside its quiet stretch can leave too little quiet to trigger it.
+            // inside its quiet stretch can leave too little quiet to trigger it. It
+            // never trims speech nobody could transcribe, so nor is it expected to.
             if ($index === 0 && $output->talkEnd && ($levels = $evidence->levels()) !== null) {
-                $quiet = app(LeadingQuietAssessment::class)->assess($levels->samples, $old, $span['end_time'], $evidence->recordedCues());
+                $untranscribed = array_column($this->unresolvedIntervals->required($evidence, $output->spans, $audit), 'interval');
+                $quiet = app(LeadingQuietAssessment::class)->assess($levels->samples, $old, $span['end_time'], $evidence->recordedCues(), $untranscribed);
                 if ($quiet['new_start'] !== null && $quiet['new_start'] >= $time) {
                     continue;
                 }

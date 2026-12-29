@@ -30,9 +30,12 @@ use App\Services\ChurchService\PrepareOutputEdgeEvidence;
 use App\Services\ChurchService\PrepareOutputEdgeWordTimings;
 use App\Services\ChurchService\SongEndSpeechOnset;
 use App\Services\ChurchService\Structure\DeadFeedInsideSection;
+use App\Services\ChurchService\Structure\ServiceStructureValidator;
+use App\Services\ChurchService\Structure\UntranscribedSpeechBeforeSection;
 use App\Services\Media\Audio\LocalWhisperServiceTranscriptionService;
 use App\Services\Media\Audio\ServiceArtifactStorage;
 use App\Services\Media\Audio\ServiceAudioWindowExtractor;
+use App\Services\Media\Audio\UntranscribedSpeechRecovery;
 use App\Services\Processing\StorageAdapterHelper;
 use App\Support\MediaProcessingVersion;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
@@ -1474,6 +1477,35 @@ class WordTimedOutputEdgesTest extends TestCase
         $this->assertEqualsWithDelta($expected, $plan['segments'][0]['start_time'], 0.001, json_encode($plan['cue_edge_widening'], JSON_THROW_ON_ERROR));
         $trimmed = array_values(array_filter($plan['cue_edge_widening'], static fn (array $entry): bool => $entry['reason'] === EdgeReason::TalkLeadingQuiet->value));
         $this->assertCount($expected === 2600.0 ? 1 : 0, $trimmed);
+    }
+
+    /**
+     * The retry leaves a quiet opening to the talk's trim. Where the quiet holds speech nobody could transcribe, the trim
+     * does not happen, so the retry must place the start itself or the talk opens on the quiet neither rule took out (#1548).
+     */
+    #[Test]
+    public function a_retry_does_not_wait_for_a_trim_that_untranscribed_speech_prevents(): void
+    {
+        $log = $this->logWithCues([['start' => 2580.0, 'end' => 2584.0, 'text' => 'Praise the Lord.'], ['start' => 2596.34, 'end' => 2604.01, 'text' => "Well, I'm sure that lots of you have enjoyed opening"]]);
+        $this->withLevels($log, [[2595.0, 2603.0, -70.0]]);
+        $this->bankStart($log, 2596.34, [['start' => 2596.34, 'end' => 2601.4, 'word' => 'Well']]);
+        $log->update(['audio_timeline_path' => 'service-transcripts/edge-test.classes.json']);
+        Storage::disk('local')->put('service-transcripts/edge-test.classes.json', AudioTimelineFixture::json([[2595, 2600, 0.1, 0.05], [2600, 2610, 0.1, 0.9]], 5000.0));
+        $words = app(OutputEdgeWordTimings::class);
+        $identity = $words->identity($log, ['start' => 2595.34, 'end' => 2605.01, 'window_rule' => OutputEdgeWordTimings::SPOKEN_RETRY]);
+        app(ServiceArtifactStorage::class)->putJson($log->processing_id, $words->kind($identity), ['identity' => $identity, 'unusable' => true, 'words' => []]);
+        $log->writeProcessingMetadata(static fn (array $metadata): array => [...$metadata,
+            UntranscribedSpeechRecovery::METADATA_KEY => [['start' => 2600.0, 'end' => 2601.5, 'words' => 0, 'cues' => 0]]]);
+        $talk = ServiceSection::factory()->create(['media_processing_log_id' => $log->id, 'section_type' => ServiceSectionType::ShortTalk, 'song_match_type' => null,
+            'start_time' => 2596.34, 'end_time' => 3000.0, 'metadata' => [
+                'review_flags' => [ServiceStructureValidator::FLAG_UNTRANSCRIBED_SPEECH_BEFORE_SECTION],
+                'ai_notes' => [UntranscribedSpeechBeforeSection::note(2600.0, 2601.5)]]]);
+
+        $plan = app(CueSafeExtractionPlan::class)->forSection($talk->fresh());
+
+        $this->assertSame([[2600.0, 2601.5]], array_column($plan['unresolved_intervals'] ?? [], 'interval'));
+        $this->assertNull(collect($plan['cue_edge_widening'])->firstWhere('reason', EdgeReason::TalkLeadingQuiet->value));
+        $this->assertSame(2599.5, $plan['segments'][0]['start_time'], json_encode($plan['cue_edge_widening'], JSON_THROW_ON_ERROR));
     }
 
     /** Preparation asks for the words at the end the planner then places: after a closing thought, or before the announcement. */
