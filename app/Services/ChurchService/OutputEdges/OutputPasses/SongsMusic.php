@@ -77,7 +77,7 @@ class SongsMusic
                 $placed = (float) $spans[$index][$edge.'_time'];
                 if ($edge === 'start') {
                     $before = array_values(array_filter($others, static fn (array $song): bool => $song['start'] < $placed));
-                    $music = $rule->start($timeline, $notes, $placed, $before, $cues);
+                    $music = $rule->start($timeline, $notes, $placed, $before, $cues, $evidence->levels());
                     $first = $music['time'] ?? $placed;
                     $opens = $this->songStartGap->start($evidence, $timeline, $first, ($music['reason'] ?? null) === EdgeReason::SongStartAfterTalking ? $placed : $first);
                     $music ??= $opens - $placed > EdgeTimings::CUE_BOUNDARY_TOLERANCE ? ['time' => $placed, 'reason' => EdgeReason::SongStartAfterLastWord] : null;

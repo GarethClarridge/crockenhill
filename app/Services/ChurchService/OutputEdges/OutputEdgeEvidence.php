@@ -214,10 +214,10 @@ final class OutputEdgeEvidence
         if (! $spokenStart || $window === null || count($window['cues']) !== 1 || abs($window['cues'][0]['start'] - $edge) > 0.001) {
             return $window;
         }
-        $decoded = $this->decode($window);
+        $decoded = $this->decode([...$window, 'spoken_start' => true]);
         $first = DecodedWords::normalize($decoded['spoken_words'][0]['word'] ?? '');
-        if ($first !== '' && str_starts_with(DecodedWords::normalize($window['cues'][0]['text']).' ', $first.' ')
-            && OutputEdgeWordTimings::impossibleOpening($decoded['tokens'])) {
+        if (($decoded['unusable'] ?? false) || ($first !== '' && str_starts_with(DecodedWords::normalize($window['cues'][0]['text']).' ', $first.' ')
+            && OutputEdgeWordTimings::impossibleOpening($decoded['tokens']))) {
             $retry = [...$window, 'window_rule' => OutputEdgeWordTimings::SPOKEN_RETRY];
             try {
                 $this->decode($retry);

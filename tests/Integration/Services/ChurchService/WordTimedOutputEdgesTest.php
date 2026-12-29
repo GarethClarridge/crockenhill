@@ -2401,6 +2401,46 @@ class WordTimedOutputEdgesTest extends TestCase
     }
 
     #[Test]
+    #[TestWith([true])]
+    #[TestWith([false])]
+    public function impossible_words_are_never_available_to_place_a_new_spoken_cut(bool $recover): void
+    {
+        $cue = ['start' => 99.0, 'end' => 110.0, 'text' => 'Welcome friends.'];
+        $log = $this->log($cue);
+        $log->writeProcessingMetadata(fn (array $m): array => [...$m,
+            'service_artifacts' => [['kind' => 'audio', 'disk' => 'local', 'path' => 'service-audio/test.mp3']]]);
+        $extractor = \Mockery::mock(ServiceAudioWindowExtractor::class);
+        $starts = $recover ? [98.0, 95.0] : [98.0, 95.0, 92.0, 89.0];
+        foreach ($starts as $from) {
+            $extractor->shouldReceive('extract')->once()->with('/audio.mp3', $from, 111.0, $log->processing_id)->ordered()->andReturn('/window.mp3');
+        }
+        $extractor->shouldReceive('delete')->times(count($starts));
+        $storage = \Mockery::mock(StorageAdapterHelper::class);
+        $storage->shouldReceive('downloadToTemp')->andReturn('/audio.mp3');
+        $storage->shouldReceive('isS3CompatibleDisk')->andReturn(false);
+        $whisper = \Mockery::mock(LocalWhisperServiceTranscriptionService::class);
+        $broken = [['start' => 1.0, 'end' => 1.6, 'word' => 'Welcome'], ['start' => 1.6, 'end' => 10.0, 'word' => 'friends']];
+        $whisper->shouldReceive('transcribeEdgeWindow')->andReturn($broken, $recover ? [
+            ['start' => 4.0, 'end' => 4.5, 'word' => 'Welcome'], ['start' => 4.5, 'end' => 5.0, 'word' => 'friends'],
+        ] : array_fill(0, 3, ['start' => 10.0, 'end' => 10.0, 'word' => 'word']));
+        $service = new PrepareOutputEdgeWordTimings(app(OutputEdgeWordTimings::class), $whisper, $extractor, app(ServiceArtifactStorage::class), $storage);
+        foreach ([false, true] as $retry) {
+            $needs = new EvidenceNeeds;
+            $evidence = new OutputEdgeEvidence($log->fresh(), needs: $needs);
+            $evidence->askAround([$cue], 99.0, spokenStart: true);
+            $windows = array_filter($needs->windowsAt(EvidenceStage::Words),
+                static fn (array $window): bool => $window['start'] === 98.0 && $window['end'] === 111.0);
+            self::assertCount(1, $windows);
+            $window = array_values($windows)[0];
+            self::assertSame($retry, isset($window['window_rule']));
+            $service->prepareWindows($log->fresh(), $windows);
+            $result = (new OutputEdgeEvidence($log->fresh()))->decode($window);
+            self::assertSame(! $retry || ! $recover, $result['unusable']);
+            self::assertSame($retry && $recover ? ['Welcome', 'friends'] : [], array_column($result['spoken_words'], 'word'));
+        }
+    }
+
+    #[Test]
     public function long_singing_and_sound_labels_do_not_request_spoken_retries(): void
     {
         $cue = ['start' => 99.0, 'end' => 110.0, 'text' => 'Amen'];

@@ -9,6 +9,9 @@ use App\Services\ChurchService\Structure\DeadFeedInsideSection;
 /** A run's sound levels and the level below which a sample counts as silence, with the questions the edge rules ask of them. */
 final class SoundLevels
 {
+    /** Known RMS logs sample at least every 0.1 s. Missing frames cannot prove silence. */
+    public const MAXIMUM_SAMPLE_GAP = 0.1;
+
     /** Seconds below the threshold that count as the silence a song ends at. */
     public const SONG_END_SILENCE_SECONDS = 1.0;
 

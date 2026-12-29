@@ -48,6 +48,8 @@ final class SpokenOutroRemovalTest extends TestCase
     #[TestWith(['protected', 'protected_start'])]
     #[TestWith(['removal_after', 'removal_after_cut'])]
     #[TestWith(['unremoved_faint', 'no_louder_than_a_breath'])]
+    #[TestWith(['unremoved_after_without_words', 'no_louder_than_a_breath'])]
+    #[TestWith(['unremoved_after_with_lyric', 'aligned_lyric'])]
     #[TestWith(['unremoved_silent', 'no_voice_before'])]
     #[TestWith(['unremoved_lyric', 'aligned_lyric'])]
     public function uncertain_or_sung_returns_are_left_for_review(string $case, string $reason): void
@@ -91,6 +93,7 @@ final class SpokenOutroRemovalTest extends TestCase
     #[Test]
     #[TestWith(['no_removal'])]
     #[TestWith(['unremoved_after'])]
+    #[TestWith(['unremoved_after_with_breath'])]
     #[TestWith(['unremoved_single'])]
     #[TestWith(['one_window'])]
     public function talking_before_the_cut_is_removed_from_where_the_voice_came_back(string $case): void
@@ -231,13 +234,17 @@ final class SpokenOutroRemovalTest extends TestCase
             'model' => 'synthetic', 'model_revision' => '1', 'window_seconds' => 5, 'audio_seconds' => 15, 'windows' => $windows,
         ], JSON_THROW_ON_ERROR));
         $words = [['word' => 'please', 'start' => 5.1, 'end' => 5.4], ['word' => 'sit', 'start' => 5.4, 'end' => 5.7]];
-        if (in_array($case, ['lyric', 'unremoved_lyric'], true)) {
+        if (in_array($case, ['lyric', 'unremoved_lyric', 'unremoved_after_with_lyric'], true)) {
             $words = [['word' => 'here', 'start' => 5.0, 'end' => 5.1], ['word' => 'to', 'start' => 5.1, 'end' => 5.3], ['word' => 'praise', 'start' => 5.3, 'end' => 5.5]];
         }
         $decodes = [['start' => 0.0, 'end' => 14.0, 'words' => $words], ['start' => 1.0, 'end' => 15.0, 'words' => $words]];
         $timings = $this->mock(OutputEdgeWordTimings::class);
         $timings->shouldReceive('bankedWindows')->andReturn(in_array($case, ['one_window', 'unremoved_single'], true) ? [$decodes[0]] : $decodes);
-        $timings->shouldReceive('cues')->andReturn([]);
+        $timings->shouldReceive('cues')->andReturn(match ($case) {
+            'unremoved_after_with_breath' => [['start' => 5.1, 'end' => 6.9, 'text' => 'You may be seated.']],
+            'unremoved_after_with_lyric' => [['start' => 5.1, 'end' => 6.9, 'text' => 'Here to praise you.']],
+            default => [],
+        });
         $stems = [
             'start' => 0.0, 'frame_seconds' => 0.1,
             'voice_db' => [...array_fill(0, 30, -25.0), ...array_fill(0, 20, -85.0), ...array_fill(0, 100, -44.0)],
@@ -261,8 +268,11 @@ final class SpokenOutroRemovalTest extends TestCase
             $decision['voice_removal']['from'] = $decision['time'] + 0.1;
         } elseif ($case === 'no_removal' || str_starts_with($case, 'unremoved_')) {
             unset($decision['voice_removal']);
-            if ($case === 'unremoved_after') {
+            if (str_starts_with($case, 'unremoved_after')) {
                 array_splice($stems['voice_db'], 70, 50, array_fill(0, 50, -85.0));
+                if ($case !== 'unremoved_after') {
+                    array_splice($stems['voice_db'], 95, 3, array_fill(0, 3, -54.0));
+                }
             } elseif ($case === 'unremoved_faint') {
                 array_splice($stems['voice_db'], 50, 100, array_fill(0, 100, -48.0));
             } elseif ($case === 'unremoved_silent') {

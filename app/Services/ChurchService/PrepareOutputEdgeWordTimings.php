@@ -101,7 +101,7 @@ class PrepareOutputEdgeWordTimings
     /**
      * Change the context on each retry. The cache key remains the requested window.
      *
-     * @param  array{start:float,end:float,window_rule?:string,word_timing?:string,cues?:list<array{text:string}>}  $window
+     * @param  array{start:float,end:float,window_rule?:string,word_timing?:string,spoken_start?:bool,cues?:list<array{text:string}>}  $window
      * @return array{list<array{start:float,end:float,word:string,aligned_end?:float}>,float,bool}
      */
     private function decode(string $local, string $processingId, array $window): array
@@ -121,6 +121,11 @@ class PrepareOutputEdgeWordTimings
                 $this->extractor->delete($clip);
             }
             if (! $retry) {
+                // Keep the retry in its own window. A later decode cannot move the cut past speech.
+                if (($window['spoken_start'] ?? false) && OutputEdgeWordTimings::impossibleOpening($words, retry: true)) {
+                    return [[], $start, true];
+                }
+
                 return [$words, $start, false];
             }
             $overlap = array_values(array_filter($words, static fn (array $word): bool => $word['end'] >= $start - $from && $word['start'] <= $window['end'] - $from));

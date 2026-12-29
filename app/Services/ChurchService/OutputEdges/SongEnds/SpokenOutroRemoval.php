@@ -65,6 +65,18 @@ class SpokenOutroRemoval extends VoiceLeftAtEnd
         if ($run === null) {
             return $hold('unobserved_onset');
         }
+        // A faint return after the last words must not hide them. A louder run
+        // still has to pass the lyric, classifier and mix checks below.
+        if ($run->loudest($stems, min($cut, $run->end)) <= SongEndOutro::BREATH_DB) {
+            while ($index >= 0 && $voice[$index] <= SongEndOutro::BREATH_DB) {
+                $index--;
+            }
+            $run = $index < 0 ? null : SongEndVoiceRun::at($stems, $index);
+            if ($run === null || ! array_any($evidence->cues(), static fn (array $cue): bool => $cue['end'] <= $cut
+                && $cue['start'] < $run->end && $cue['end'] > $run->start && preg_match('/\p{L}/u', $cue['text']) === 1)) {
+                return $hold('no_louder_than_a_breath');
+            }
+        }
         $onset = $run->start;
         if ($onset >= $from) {
             return $hold('already_at_onset');
