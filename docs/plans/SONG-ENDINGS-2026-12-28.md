@@ -6,7 +6,7 @@
 note or word to achieve that. A bad ending is caught before it is published, by a check that does not
 depend on the rule that chose it.
 
-**Where it stands.** The repair cleans 17 of the 41 known faults and partly fixes 2 (step 3). The check on finished
+**Where it stands.** The repair cleaned 17 of the 41 known faults on 28 December and more on 29 December (step 3). The check on finished
 sound failed (step 1), so nothing yet catches the endings the repair misses. The maintainer accepts some error here.
 
 **Issues.** The check is the song-ending part of [#1469](https://github.com/GarethClarridge/crockenhill/issues/1469).
@@ -212,6 +212,31 @@ have not been tried.
 2447, 2565, 2620, 2751, 2763, 2972, 3009, 3050, 3153, 3251, 3364, 3403, 3483, 3515, 3580, 3632, 3962, 4005, 4616, 4673, 4746,
 165498, 166203, 173997, 174968, 175597, 335851, 336041, 465410, 501675, 502084, 504837. These are section numbers, which
 change if a service is detected again. 336041 is among the worst, with about seven seconds of talking.
+
+#### Continued on 29 December
+
+The step still gave up on several known faults, for three reasons. Each now has a general rule and a test.
+
+- **Talking straight after the last sung word, with no quiet between.** The voice is split where the talking starts, but
+  only where two transcriptions agree on a word there, the classifier hears speech in it, and the voice falls first.
+- **A voice after a breath-level gap.** It is followed back to its own start, not treated as part of the singing.
+- **A lyric held over a rest.** A line begun just before a flickering voice is still being sung, and is kept.
+
+Replayed over the archive, 82 song endings change from the previous version. No start moves, no song changes between
+ready and held, and none loses coverage. The endings below were made with the real cutter, then transcribed and scored.
+Nobody has listened to them.
+
+| The 40 known faults outside the paused trial | Sections |
+|---|---|
+| No talking left in the transcript or the score | 806, 1073, 1134, 1145, 1310\*, 1340, 2447, 2620\*, 2751, 2972\*, 3009, 3050, 3251\*, 3580, 3632, 3962\*, 166203, 173997\*, 174968\*, 335851, 336041\*, 465410, 501675\*, 502084 |
+| Doubtful: no spoken words heard, but the score leans to speech | 2277\*, 2763, 3364, 3515, 4616, 4673\* |
+| Still talking, or scored as talking | 939, 1288, 2565, 3153\*, 3403\*, 3483, 4005, 4746, 165498, 175597 |
+
+\* Made with separated sound prepared for the trial. It is not stored for these songs, so an archive capture shows them
+unrepaired. The planner asks for it, and a real pass has to prepare it before cutting.
+
+939 and 3153 stay because their talking begins in the same five seconds as the last singing, and protecting the singing
+comes first. In 3153 "Do please sit down" is kept and only the line after it is taken out.
 
 The original step follows.
 

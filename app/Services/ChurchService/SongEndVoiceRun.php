@@ -42,24 +42,47 @@ final readonly class SongEndVoiceRun
     }
 
     /**
-     * The run taken back over the voice just before it, where the quiet between them is too short to be a pause: "please
-     * sit down" drops out for a tenth of a second inside itself (3222). Null where there is a pause, or no voice before.
+     * The voice before this one, however long the rest between them.
      *
      * @param  array{start: float, frame_seconds: float, voice_db: list<float>, ...}  $stems
      */
-    public function joinedToTheVoiceBefore(array $stems): ?self
+    public function before(array $stems): ?self
     {
-        $first = (int) round(($this->start - $stems['start']) / $stems['frame_seconds']);
-        $pause = (int) round(SongEndOutro::PAUSE_SECONDS / $stems['frame_seconds']);
-        for ($index = $first - 1; $first - $index <= $pause; $index--) {
-            if (self::active($stems['voice_db'], $index)) {
-                $before = self::at($stems, $index);
-
-                return $before === null ? null : new self($before->start, $this->end);
-            }
+        $index = (int) round(($this->start - $stems['start']) / $stems['frame_seconds']) - 1;
+        while ($index >= 0 && ! self::active($stems['voice_db'], $index)) {
+            $index--;
         }
 
-        return null;
+        return self::at($stems, $index);
+    }
+
+    /** This voice to the end of a later one, with whatever rests lie between. */
+    public function through(self $later): self
+    {
+        return new self($this->start, $later->end);
+    }
+
+    /** This voice from a later moment in it, to its end or an earlier one. */
+    public function from(float $start, float $until = INF): self
+    {
+        return new self($start, min($until, $this->end));
+    }
+
+    /**
+     * This voice from its quietest moment between two times, the last of them where several are as quiet.
+     *
+     * @param  array{start: float, frame_seconds: float, voice_db: list<float>, ...}  $stems
+     */
+    public function quietestStart(array $stems, float $after, float $until): self
+    {
+        $first = max(0, (int) round((max($after, $this->start) - $stems['start']) / $stems['frame_seconds']));
+        $levels = array_slice($stems['voice_db'], $first, max(1, (int) round(($until - $stems['start']) / $stems['frame_seconds']) - $first));
+        $quietest = 0;
+        foreach ($levels as $index => $level) {
+            $quietest = $level <= $levels[$quietest] ? $index : $quietest;
+        }
+
+        return $this->from(round($stems['start'] + ($first + $quietest) * $stems['frame_seconds'], 3));
     }
 
     /**
@@ -69,10 +92,40 @@ final readonly class SongEndVoiceRun
      */
     public function loudest(array $stems, float $until): float
     {
-        $first = (int) round(($this->start - $stems['start']) / $stems['frame_seconds']);
-        $frames = max(1, (int) round(($until - $this->start) / $stems['frame_seconds']));
+        return self::loudestBetween($stems, $this->start, $until);
+    }
+
+    /** @param  array{start: float, frame_seconds: float, voice_db: list<float>, ...}  $stems */
+    private static function loudestBetween(array $stems, float $from, float $until): float
+    {
+        $first = max(0, (int) round(($from - $stems['start']) / $stems['frame_seconds']));
+        $frames = max(1, (int) round(($until - $from) / $stems['frame_seconds']));
 
         return max([-INF, ...array_slice($stems['voice_db'], $first, $frames)]);
+    }
+
+    /**
+     * Whether the talking heard after the window this voice starts in began in it. A window that holds the end of the
+     * singing too reads as singing, so the level tells them apart: this voice belongs with the one it is nearer to
+     * (3153, 3962, 4616). In a window with no voice before it, it is talking where it carries on into the talking.
+     *
+     * @param  array{start: float, frame_seconds: float, voice_db: list<float>, ...}  $stems
+     * @param  list<array{start: float, end: float, music: float, speech: float, singing: float, choir?: float}>  $windows
+     */
+    public function talksOutOfTheSingingsWindow(array $stems, array $windows, float $until): bool
+    {
+        $shared = array_find($windows, fn (array $window): bool => $window['start'] <= $this->start && $this->start < $window['end']);
+        if ($shared === null || $shared['end'] >= $until || $shared['start'] < $stems['start']
+            || ! new self($shared['end'], $until)->isTalkingThroughout($windows)) {
+            return false;
+        }
+        $voice = $this->loudest($stems, min($this->end, $shared['end']));
+        $singing = self::loudestBetween($stems, $shared['start'], $this->start);
+        if ($singing <= self::QUIET_DB) {
+            return $this->end > $shared['end'] + 1e-6 && $shared['speech'] > max($shared['singing'], $shared['choir'] ?? INF);
+        }
+
+        return $voice < $singing && abs($voice - self::loudestBetween($stems, $shared['end'], $until)) < $singing - $voice;
     }
 
     /**
@@ -104,5 +157,22 @@ final readonly class SongEndVoiceRun
             $speech < SongMusicEdges::NO_SPEECH => 'no_speech',
             default => null,
         };
+    }
+
+    /** @param  list<array{start: float, end: float, music: float, speech: float, singing: float, choir?: float}>  $windows */
+    public function isTalkingThroughout(array $windows): bool
+    {
+        return $this->speechConflict($windows, $this->end) === null && ! $this->soundsWithoutSpeech($windows);
+    }
+
+    /**
+     * Whether a window this voice sounds in holds no speech: faint voice is left on the separated track through a
+     * wordless outro (164710, 176126).
+     *
+     * @param  list<array{start: float, end: float, speech: float, ...}>  $windows
+     */
+    public function soundsWithoutSpeech(array $windows): bool
+    {
+        return array_any($windows, fn (array $window): bool => $window['start'] < $this->end && $window['end'] > $this->start && $window['speech'] < SongMusicEdges::NO_SPEECH);
     }
 }

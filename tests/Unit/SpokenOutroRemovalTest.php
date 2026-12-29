@@ -114,6 +114,161 @@ final class SpokenOutroRemovalTest extends TestCase
         self::assertGreaterThan(3.0, $result['time'], 'The singing before the pause is kept.');
     }
 
+    /** §2277, §3050: a decode stretches the last sung word across the rest and into "Let's pray". */
+    #[Test]
+    public function a_sung_word_stretched_into_the_talking_does_not_make_the_talking_singing(): void
+    {
+        $words = [['here', 1.0, 1.5], ['to', 1.5, 2.0], ['praise', 2.0, 5.6]];
+
+        self::assertSame(5.0, $this->talkingFoundFrom([[0.0, 3.0, -20.0], [5.0, 12.0, -40.0]], ['singing', 'talking', 'talking'], [$words, $words]));
+    }
+
+    /** §336041: a whole notice was spoken over the outro, with pauses in it. */
+    #[Test]
+    public function talking_with_pauses_in_it_is_removed_from_its_first_words(): void
+    {
+        self::assertSame(5.0, $this->talkingFoundFrom([[0.0, 3.0, -20.0], [5.0, 6.5, -44.0], [7.5, 9.0, -48.0], [9.8, 11.8, -44.0]], ['singing', 'talking', 'talking']));
+    }
+
+    /**
+     * §3153, §4616: the window the singing stops in reads as singing, though someone is already talking in it. A stretch
+     * nearer in level to the talking after it than to the singing before it is talking.
+     */
+    #[Test]
+    #[TestWith([-38.0, 8.6])]
+    #[TestWith([-24.0, 10.0])]
+    public function a_window_shared_by_singing_and_talking_is_settled_by_level(float $level, float $from): void
+    {
+        self::assertSame($from, $this->talkingFoundFrom([[0.0, 8.0, -20.0], [8.6, 9.6, $level], [10.0, 12.0, -40.0]], ['singing', 'singing', 'talking']));
+    }
+
+    /** §4750, §73036: the last window runs past the cut, so its talking may all come after a line that is still held. */
+    #[Test]
+    public function a_line_held_into_the_talkings_window_is_not_cut_at_a_dip_between_its_words(): void
+    {
+        $words = [['here', 2.0, 2.5], ['to', 2.5, 3.0], ['praise', 3.0, 3.6], ['his', 10.4, 10.8], ['name', 10.8, 11.4]];
+
+        self::assertNull($this->talkingFoundFrom([[1.0, 9.0, -20.0], [9.0, 9.1, -50.0], [9.1, 13.0, -22.0]], ['singing', 'singing', 'talking'], [$words, $words]));
+    }
+
+    /** §2819: a held "rejoice" flickers, and two decodes stretch the talking after it back over its second half. */
+    #[Test]
+    public function a_sung_word_that_flickers_is_not_split_where_the_voice_returns(): void
+    {
+        $words = [['here', 4.0, 4.4], ['to', 4.4, 4.7], ['praise', 4.7, 5.3], ['please', 5.3, 6.5], ['sit', 6.5, 7.0]];
+
+        self::assertNull($this->talkingFoundFrom([[1.0, 4.9, -30.0], [5.1, 12.0, -39.0]], ['singing', 'talking', 'talking'], [$words, $words]));
+    }
+
+    /** §3282: a long last note scores a little as speech and more as neither, which does not make its words talking. */
+    #[Test]
+    public function a_held_last_line_that_scores_a_little_speech_is_not_split(): void
+    {
+        $words = [['here', 2.0, 2.5], ['to', 2.5, 3.0], ['praise', 3.0, 3.6], ['his', 5.4, 5.8], ['name', 5.8, 6.4]];
+
+        self::assertNull($this->talkingFoundFrom([[1.0, 4.9, -20.0], [4.9, 5.0, -50.0], [5.0, 9.0, -22.0]], ['singing', 'held', 'talking'], [$words, $words]));
+    }
+
+    /** §164710, §176126: faint voice left on the separated track through a wordless outro is not the start of the talking after it. */
+    #[Test]
+    public function an_outro_with_no_speech_in_it_is_not_joined_to_the_talking_after_it(): void
+    {
+        self::assertSame(10.4, $this->talkingFoundFrom([[0.0, 4.0, -20.0], [5.5, 9.0, -43.0], [10.4, 12.0, -40.0]], ['singing', 'nobody', 'talking']));
+    }
+
+    /** §3050, §336041: a quiet speaker is no louder than a breath, but two decodes agree on the words. */
+    #[Test]
+    #[TestWith([2, 5.0])]
+    #[TestWith([1, null])]
+    public function a_quiet_voice_is_talking_where_its_words_are_agreed(int $decodes, ?float $from): void
+    {
+        self::assertSame($from, $this->talkingFoundFrom([[0.0, 3.0, -20.0], [5.0, 11.5, -49.0]], ['singing', 'talking', 'talking'],
+            array_fill(0, $decodes, [['We', 5.3, 5.5], ['may', 5.5, 5.7], ['stand', 5.7, 6.0]])));
+    }
+
+    /** §336041: once the talking is out, the eight silent seconds it was spoken over are not part of the song. */
+    #[Test]
+    public function the_song_ends_where_its_music_died_away_under_the_talking(): void
+    {
+        $ending = $this->ending([[0.0, 3.0, -20.0], [5.0, 12.0, -44.0]], ['singing', 'talking', 'talking'], music: 7.0);
+
+        self::assertSame([7.3, 2.3, 5.0], [$ending['time'], $ending['fade_out'], $ending['voice_removal']['from']]);
+    }
+
+    /** §3962: one stretch of talking begins in the window the singing stops in. */
+    #[Test]
+    public function talking_that_begins_in_the_singings_window_is_removed_whole(): void
+    {
+        self::assertSame(9.0, $this->talkingFoundFrom([[0.0, 8.0, -20.0], [9.0, 12.0, -42.0]], ['singing', 'singing', 'talking']));
+    }
+
+    /** §1340, §939, §335851: the leader speaks while the last note is still held, so the voice never stops between them. */
+    #[Test]
+    #[TestWith([2, 5.3])]
+    #[TestWith([1, null])]
+    public function talking_with_no_rest_before_it_begins_where_the_voice_dips_before_its_agreed_words(int $decodes, ?float $from): void
+    {
+        $words = [['here', 2.0, 2.5], ['to', 2.5, 3.0], ['praise', 3.0, 4.6], ['Please', 5.7, 6.0], ['take', 6.0, 6.4], ['a', 6.4, 6.5], ['seat', 6.5, 7.0]];
+
+        self::assertSame($from, $this->talkingFoundFrom([[1.0, 5.3, -20.0], [5.3, 5.4, -55.0], [5.4, 12.0, -40.0]], ['singing', 'talking', 'talking'], array_fill(0, $decodes, $words)));
+    }
+
+    /**
+     * Where the talking in a song cut at 12 seconds is found to begin, whether the voice is taken out or the song ends before it.
+     *
+     * @param  list<array{float, float, float}>  $voice
+     * @param  list<string>  $windows
+     * @param  list<list<array{string, float, float}>>  $decodes
+     */
+    private function talkingFoundFrom(array $voice, array $windows, array $decodes = []): ?float
+    {
+        $ending = $this->ending($voice, $windows, $decodes);
+
+        return $ending['voice_removal']['from'] ?? $ending['fade_speech']['talking'] ?? null;
+    }
+
+    /**
+     * The end of a song cut at 12 seconds.
+     *
+     * @param  list<array{float, float, float}>  $voice  Stretches of voice: start, end and level
+     * @param  list<string>  $windows  What the classifier heard in each five seconds
+     * @param  list<list<array{string, float, float}>>  $decodes
+     * @param  float  $music  When the instruments stop
+     * @return array<string, mixed>
+     */
+    private function ending(array $voice, array $windows, array $decodes = [], float $music = 15.0, ?float $fade = null): array
+    {
+        $log = new MediaProcessingLog;
+        $log->audio_timeline_path = 'temp/outro.json';
+        Storage::fake(ServiceArtifactDisk::for($log->audio_timeline_path))->put($log->audio_timeline_path, json_encode([
+            'model' => 'synthetic', 'model_revision' => '1', 'window_seconds' => 5, 'audio_seconds' => 15,
+            'windows' => array_map(static fn (int $index, string $heard): array => ['start' => $index * 5, 'end' => $index * 5 + 5, 'music' => 0.8,
+                'speech' => ['talking' => 0.7, 'singing' => 0.2, 'nobody' => 0.02, 'held' => 0.11][$heard], 'singing' => $heard === 'singing' ? 0.6 : 0.01, 'choir' => 0.01], array_keys($windows), $windows),
+        ], JSON_THROW_ON_ERROR));
+        $level = array_fill(0, 150, -85.0);
+        foreach ($voice as [$start, $end, $db]) {
+            array_splice($level, (int) round($start * 10), (int) round(($end - $start) * 10), array_fill(0, (int) round(($end - $start) * 10), $db));
+        }
+        $timings = $this->mock(OutputEdgeWordTimings::class);
+        $timings->shouldReceive('cues')->andReturn([['start' => 5.0, 'end' => 12.0, 'text' => 'A notice.']]);
+        $timings->shouldReceive('bankedWindows')->andReturn(array_map(static fn (int $index, array $words): array => ['start' => (float) $index, 'end' => 14.0 + $index,
+            'words' => array_map(static fn (array $word): array => ['word' => $word[0], 'start' => $word[1], 'end' => $word[2]], $words)], array_keys($decodes), $decodes));
+
+        return app(VoiceLeftAtEnd::class)->fromWhereItBegan(new OutputEdgeEvidence($log, sections: []), 0.0, 'We are here to praise you',
+            ['time' => 12.0, 'fade_out' => $fade, 'reason' => 'song_end_silence'], ['start' => 0.0, 'frame_seconds' => 0.1, 'voice_db' => $level,
+                'instruments_db' => array_map(static fn (int $index): float => $index < $music * 10 ? -35.0 : -80.0, range(0, 149)),
+                'instruments' => ['disk' => 'local', 'path' => 'tail.flac']]);
+    }
+
+    /** §2763: the song was already fading when the talking began, and still fades where it now ends. */
+    #[Test]
+    public function a_song_that_was_fading_before_the_talking_still_fades_where_it_ends(): void
+    {
+        $ending = $this->ending([[0.0, 9.0, -20.0], [10.0, 12.0, -20.0]], ['singing', 'singing', 'talking'], fade: 4.0);
+
+        self::assertSame([9.7, 1.7], [$ending['time'], $ending['fade_out']]);
+    }
+
     /** The return 3.7 seconds before removal at §2814 is part of the accepted singing. */
     #[Test]
     public function the_accepted_ending_of_2814_keeps_its_entire_mix(): void
@@ -239,7 +394,7 @@ final class SpokenOutroRemovalTest extends TestCase
         }
         $decodes = [['start' => 0.0, 'end' => 14.0, 'words' => $words], ['start' => 1.0, 'end' => 15.0, 'words' => $words]];
         $timings = $this->mock(OutputEdgeWordTimings::class);
-        $timings->shouldReceive('bankedWindows')->andReturn(in_array($case, ['one_window', 'unremoved_single'], true) ? [$decodes[0]] : $decodes);
+        $timings->shouldReceive('bankedWindows')->andReturn(in_array($case, ['one_window', 'unremoved_single', 'unremoved_faint'], true) ? [$decodes[0]] : $decodes);
         $timings->shouldReceive('cues')->andReturn(match ($case) {
             'unremoved_after_with_breath' => [['start' => 5.1, 'end' => 6.9, 'text' => 'You may be seated.']],
             'unremoved_after_with_lyric' => [['start' => 5.1, 'end' => 6.9, 'text' => 'Here to praise you.']],
