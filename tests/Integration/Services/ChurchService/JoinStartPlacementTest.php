@@ -183,13 +183,16 @@ class JoinStartPlacementTest extends RuledEndingsTestCase
         $this->assertEqualsWithDelta($expected, $start, 0.03);
     }
 
-    /** The operator heard 1091 start correctly after the background noise at the beginning of the recording. */
+    /**
+     * The operator heard 1091 start correctly at 16.05, after the background noise at the beginning of the recording,
+     * and on 2026-12-29 accepted 15.29, where the sound of its first word begins (#1548).
+     */
     #[Test]
     public function a_smeared_word_can_still_trim_the_approved_lead_in(): void
     {
         $plan = $this->planWithLeadIn('1091');
 
-        $this->assertEqualsWithDelta(16.05, $plan['segments'][0]['start_time'], 0.02);
+        $this->assertEqualsWithDelta(15.29, $plan['segments'][0]['start_time'], 0.02);
     }
 
     /**
