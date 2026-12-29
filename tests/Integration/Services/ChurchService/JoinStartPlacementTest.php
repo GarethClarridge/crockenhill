@@ -16,6 +16,8 @@ use App\Services\ChurchService\OutputEdgeWordTimings;
 use App\Services\Media\Audio\EdgeWindowWords;
 use App\Services\Media\Audio\ServiceArtifactStorage;
 use App\Services\Sermon\SermonExtractionPlanResolver;
+use App\Support\ServiceArtifactDisk;
+use Illuminate\Support\Facades\Storage;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\Attributes\TestWith;
 use Tests\Support\RuledEndingsTestCase;
@@ -128,19 +130,35 @@ class JoinStartPlacementTest extends RuledEndingsTestCase
 
     /**
      * Quiet opening words run up to the first loud one, so the start goes back to where that sound began, however long
-     * they last, and not a set time before the loud word (#1548).
+     * they last, and not a set time before the loud word (#1548). An earlier sound parted from it by a quiet may be a
+     * quiet opening word too, where the classifier hears one stretch of speech.
      *
      * @param  list<array{0: float, 1: float, 2: float}>  $sounds  From, to and level, over a quiet of -70 dB
+     * @param  float|null  $speechFrom  Where the classifier's speech begins, or null with no classifier
      */
     #[Test]
     #[TestWith([[[10.0, 15.0, -20.0]], 9.5], 'loud from the first word')]
     #[TestWith([[[7.0, 10.0, -45.0], [10.0, 15.0, -20.0]], 6.5], 'three seconds of quieter words first')]
     #[TestWith([[[7.0, 8.0, -45.0], [8.05, 10.0, -45.0], [10.0, 15.0, -20.0]], 6.5], 'a gap inside a word is no pause')]
-    #[TestWith([[[3.0, 4.0, -45.0], [10.0, 15.0, -20.0]], 9.5], 'an earlier sound, parted by a quiet')]
-    #[TestWith([[[9.2, 9.7, -45.0], [10.0, 15.0, -20.0]], 9.2], 'a breath the lead would open inside')]
+    #[TestWith([[[9.1, 9.36, -45.0], [10.0, 15.0, -20.0]], 8.6, 5.0], 'a quiet word, a pause, then louder speech')]
+    #[TestWith([[[6.0, 6.3, -45.0], [10.0, 15.0, -20.0]], 5.5, 5.0], 'a long pause after the quiet word')]
+    #[TestWith([[[9.1, 9.36, -45.0], [10.0, 15.0, -20.0]], 8.6], 'no classifier to say it was not speech')]
+    #[TestWith([[[3.0, 4.0, -45.0], [10.0, 15.0, -20.0]], 9.5, 5.0], 'an earlier sound outside the speech')]
+    #[TestWith([[[9.1, 9.14, -45.0], [10.0, 15.0, -20.0]], 9.5, 5.0], 'a click')]
+    #[TestWith([[[0.0, 1.4, -45.0], [10.0, 15.0, -20.0]], 9.5, 0.0], 'the end of what was being said before')]
+    #[TestWith([[[0.0, 1.04, -45.0], [1.08, 1.4, -45.0], [10.0, 15.0, -20.0]], 9.5, 0.0], 'the end of a song dipping as it dies away (1244)')]
+    #[TestWith([[[9.2, 9.7, -45.0], [10.0, 15.0, -20.0]], 9.2, 10.0], 'a breath the lead would open inside')]
     #[TestWith([[[0.0, 6.0, -42.0], [6.0, 6.2, -48.0], [6.2, 10.0, -42.0], [10.0, 15.0, -20.0]], 6.0], 'a noisy room, never quiet (1119)')]
-    public function a_start_bounded_by_sound_opens_where_that_sound_began(array $sounds, float $expected): void
+    public function a_start_bounded_by_sound_opens_where_that_sound_began(array $sounds, float $expected, ?float $speechFrom = null): void
     {
+        $log = new MediaProcessingLog;
+        if ($speechFrom !== null) {
+            $log->audio_timeline_path = 'temp/smeared-start.json';
+            Storage::fake(ServiceArtifactDisk::for($log->audio_timeline_path))->put($log->audio_timeline_path, json_encode([
+                'model' => 'test', 'model_revision' => '1', 'window_seconds' => 5.0, 'audio_seconds' => 15.0,
+                'windows' => array_map(static fn (int $window): array => ['start' => $window * 5.0, 'end' => $window * 5.0 + 5.0, 'music' => 0.0, 'speech' => $window * 5.0 >= $speechFrom ? 0.9 : 0.1], range(0, 2)),
+            ], JSON_THROW_ON_ERROR));
+        }
         $samples = array_map(static function (int $step) use ($sounds): array {
             $time = $step * 0.02;
             $sound = array_find($sounds, static fn (array $sound): bool => $time >= $sound[0] - 0.001 && $time < $sound[1] - 0.001);
@@ -148,7 +166,7 @@ class JoinStartPlacementTest extends RuledEndingsTestCase
             return ['time' => $time, 'rms' => $sound[2] ?? -70.0];
         }, range(0, 750));
 
-        $start = app(SmearedStart::class)->boundBySound(new OutputEdgeEvidence(new MediaProcessingLog), new SoundLevels($samples, -50.0), 1.0, 14.0);
+        $start = app(SmearedStart::class)->boundBySound(new OutputEdgeEvidence($log), new SoundLevels($samples, -50.0), 1.0, 14.0);
 
         $this->assertEqualsWithDelta($expected, $start, 0.03);
     }

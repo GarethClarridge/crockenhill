@@ -217,6 +217,30 @@ final class SoundLevels
     }
 
     /**
+     * Where the first sound still up after $within began, of those that rise out of a quiet of
+     * {@see self::SAME_WORD_QUIET} after $from and last {@see self::HEARD_SECONDS}. A sound already up at $from belongs to what came before.
+     */
+    public function firstSoundRising(float $from, float $within, float $until): ?float
+    {
+        $began = null;
+        $last = $from;
+        foreach ($this->between($from, $until) as $sample) {
+            if (! is_finite($sample['rms']) || $sample['rms'] < $this->threshold) {
+                continue;
+            }
+            if ($sample['time'] - $last >= self::SAME_WORD_QUIET) {
+                $began = $sample['time'];
+            }
+            $last = $sample['time'];
+            if ($began !== null && $last >= $within && $last - $began >= self::HEARD_SECONDS - 0.0001) {
+                return $began;
+            }
+        }
+
+        return null;
+    }
+
+    /**
      * @return list<array{time: float, rms: float}>
      */
     public function between(float $from, float $to): array
