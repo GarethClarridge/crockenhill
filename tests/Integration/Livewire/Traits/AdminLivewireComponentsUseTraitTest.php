@@ -167,7 +167,7 @@ class AdminLivewireComponentsUseTraitTest extends TestCase
             'changes' => [
                 'save', 'confirmRecordingReview', 'publish', 'setVideoVisibilityOverride', 'rerunVideoQualityAssessment',
             ],
-            'display' => ['addPoint', 'removePoint', 'refreshVideoQualityAssessment'],
+            'display' => ['addPoint', 'removePoint', 'usePlannedPassage', 'refreshVideoQualityAssessment'],
         ],
         EditSermonThumbnails::class => [
             'changes' => ['selectThumbnailCandidate', 'regenerateThumbnails'],

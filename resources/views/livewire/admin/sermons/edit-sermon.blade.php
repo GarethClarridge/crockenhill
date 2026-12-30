@@ -101,6 +101,12 @@
             @unless($isTalk)
                 <x-input label="Bible reference" wire:model="form.reference" maxlength="255"
                     placeholder="e.g., John 3:16-21" />
+                @if($plannedPassage)
+                    <div class="flex flex-wrap items-center gap-3 text-sm text-gray-700">
+                        <p>The rota planned {{ $plannedPassage }}.</p>
+                        <x-form-button type="button" variant="outline" size="sm" wire:click="usePlannedPassage">Use this passage</x-form-button>
+                    </div>
+                @endif
             @endunless
 
             <x-input label="Series" wire:model="form.series" maxlength="255"

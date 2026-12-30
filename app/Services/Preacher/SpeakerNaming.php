@@ -5,7 +5,10 @@ declare(strict_types=1);
 namespace App\Services\Preacher;
 
 use App\Data\SpeakerNamingVerdict;
+use App\Enums\RotaRole;
+use App\Enums\SermonService;
 use App\Enums\TalkType;
+use App\Models\RotaServicePlan;
 use App\Models\Sermon;
 use App\Models\ServiceSection;
 use App\Models\SpeakerEmbedding;
@@ -86,14 +89,15 @@ class SpeakerNaming
     /**
      * Mentions of these roles bound to a date, from current extractions only. A mention with the
      * recording's own service is exact; one with no service is date-only. A mention naming the
-     * other service that day is evidence about a different recording.
+     * other service that day is evidence about a different recording. The Sunday rota is one more
+     * written source.
      *
      * @param  list<string>  $roles
      * @return list<array{preacher_ids: list<int>, exact_service: bool, spoken_name: string}>
      */
     private function writtenEvidence(string $date, ?string $service, array $roles): array
     {
-        $written = [];
+        $written = $this->rotaEvidence($date, $service, $roles);
 
         SpeakerNameMention::query()
             ->whereIn('role', $roles)
@@ -108,11 +112,47 @@ class SpeakerNaming
                 }
 
                 $written[] = [
-                    'preacher_ids' => $this->candidateIds($mention),
+                    'preacher_ids' => $this->candidateIds($mention->spoken_name),
                     'exact_service' => $exact,
                     'spoken_name' => $mention->spoken_name,
                 ];
             });
+
+        return $written;
+    }
+
+    /**
+     * Who the Sunday rota says is due to speak (#1584).
+     *
+     * Read as it stands now rather than stored as mentions, so a name taken off the rota stops
+     * counting at once. A service not held here, or a role still needing cover, names nobody.
+     *
+     * @param  list<string>  $roles
+     * @return list<array{preacher_ids: list<int>, exact_service: bool, spoken_name: string}>
+     */
+    private function rotaEvidence(string $date, ?string $service, array $roles): array
+    {
+        $plan = RotaServicePlan::forService($date, SermonService::tryFrom((string) $service));
+
+        if ($plan === null || $plan->not_held_here) {
+            return [];
+        }
+
+        $written = [];
+        if (in_array('preaching', $roles, true) && ! $plan->needsCover(RotaRole::Preacher) && filled($plan->plannedPreacher())) {
+            $written[] = [
+                'preacher_ids' => $plan->preacher_id === null ? $this->candidateIds($plan->plannedPreacher()) : [$plan->preacher_id],
+                'exact_service' => true,
+                'spoken_name' => $plan->plannedPreacher(),
+            ];
+        }
+        if (in_array('childrens_talk', $roles, true) && ! $plan->needsCover(RotaRole::ChildrensTalk) && filled($plan->childrens_talk_speaker)) {
+            $written[] = [
+                'preacher_ids' => $this->candidateIds($plan->childrens_talk_speaker),
+                'exact_service' => true,
+                'spoken_name' => $plan->childrens_talk_speaker,
+            ];
+        }
 
         return $written;
     }
@@ -126,9 +166,9 @@ class SpeakerNaming
      *
      * @return list<int>
      */
-    private function candidateIds(SpeakerNameMention $mention): array
+    private function candidateIds(string $spokenName): array
     {
-        $resolved = $this->resolver->preacher($mention->spoken_name);
+        $resolved = $this->resolver->preacher($spokenName);
 
         if ($resolved['preacher_id'] !== null) {
             return [$resolved['preacher_id']];

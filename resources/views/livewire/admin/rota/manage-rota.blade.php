@@ -40,6 +40,20 @@
         </div>
     </div>
 
+    @if($calendarWarnings !== [])
+        <x-alert type="warning" title="The rota and the church calendar disagree" data-print-hide>
+            <ul class="mt-1 list-disc space-y-1 pl-5">
+                @foreach($sundays as $sunday)
+                    @foreach($sunday->servicePlans as $plan)
+                        @isset($calendarWarnings[$plan->id])
+                            <li>{{ $plan->service->label() }}, {{ $sunday->date->format('j F') }}: {{ $calendarWarnings[$plan->id] }}</li>
+                        @endisset
+                    @endforeach
+                @endforeach
+            </ul>
+        </x-alert>
+    @endif
+
     <div data-rota-print>
         <h2 class="hidden font-display text-2xl print:block">Sunday rota {{ $year }}</h2>
 
@@ -85,6 +99,7 @@
                                         @if($plan)
                                             <th scope="row" class="px-3 py-2 font-normal print:px-1 print:py-0.5">
                                                 @include('livewire.admin.rota.partials.edit-service-button')
+                                                @include('livewire.admin.rota.partials.calendar-warning')
                                                 @if($plan->latestChange)
                                                     <p class="mt-1 text-xs text-gray-600" data-print-hide>{{ $plan->latestChange->byline() }}</p>
                                                 @endif
@@ -129,6 +144,7 @@
                                 @if($plan = $sunday->planFor($service))
                                     <section class="mt-3 border-t border-gray-200 pt-3" aria-label="{{ $service->label() }}">
                                         @include('livewire.admin.rota.partials.edit-service-button')
+                                        @include('livewire.admin.rota.partials.calendar-warning')
                                         @if($plan->not_held_here)
                                             <p class="mt-1">{{ $plan->notHeldLabel() }}</p>
                                         @else

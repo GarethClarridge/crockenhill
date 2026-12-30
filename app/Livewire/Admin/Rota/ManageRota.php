@@ -16,6 +16,7 @@ use App\Models\RotaChange;
 use App\Models\RotaServicePlan;
 use App\Models\RotaSunday;
 use App\Models\User;
+use App\Queries\RotaCalendarDisagreements;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\View\View;
@@ -159,6 +160,8 @@ class ManageRota extends Component
             'comingId' => $all->first(fn (RotaSunday $sunday): bool => $sunday->date->toDateString() >= $today)?->id,
             'yearOptions' => array_map(static fn (int $year): array => ['id' => $year, 'name' => (string) $year], $this->years()),
             'canAddYear' => $all->count() < count(AddRotaYear::sundaysIn($year)),
+            'calendarWarnings' => app(RotaCalendarDisagreements::class)
+                ->for($sundays->filter(fn (RotaSunday $sunday): bool => $sunday->date->toDateString() >= $today)),
             'editingService' => $service,
             'editingSunday' => $sunday,
             'history' => $this->history($service ?? $sunday),
