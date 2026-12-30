@@ -43,7 +43,7 @@ class SpeakerNaming
     public function evidenceForSermon(Sermon $sermon, ?int $excludingPreacherId = null): array
     {
         return [
-            'written' => $this->writtenEvidence($sermon->date->toDateString(), $sermon->service?->value, ['preaching']),
+            'written' => $this->writtenEvidence($sermon->date->toDateString(), $sermon->service?->value, ['preaching'], ['preaching']),
             'voice' => $this->voiceEvidence(['sermon_id' => $sermon->id], $excludingPreacherId),
         ];
     }
@@ -65,6 +65,7 @@ class SpeakerNaming
      *
      * A talk whose type is confirmed as a children's talk reads only children's-talk mentions;
      * any other talk reads the other-talk mentions as well, since the type is often not yet known.
+     * The rota names a children's speaker only, so only a confirmed children's talk reads it (#1595).
      *
      * @param  int|null  $excludingPreacherId  Rank as if this speaker were not in the library (measurement only).
      * @return array{written: list<array{preacher_ids: list<int>, exact_service: bool, spoken_name: string}>, voice: list<array{preacher_id: int, similarity: float, recordings: int}>}
@@ -81,9 +82,11 @@ class SpeakerNaming
     public function writtenEvidenceForSection(ServiceSection $section): array
     {
         $service = $section->churchServiceItem?->churchService;
-        $roles = $section->publicationTalkType() === TalkType::ChildrensTalk ? ['childrens_talk'] : ['childrens_talk', 'other_talk'];
+        $isChildrensTalk = $section->publicationTalkType() === TalkType::ChildrensTalk;
+        $mentionRoles = $isChildrensTalk ? ['childrens_talk'] : ['childrens_talk', 'other_talk'];
+        $rotaRoles = $isChildrensTalk ? ['childrens_talk'] : [];
 
-        return $service === null ? [] : $this->writtenEvidence($service->date->toDateString(), $service->service->value, $roles);
+        return $service === null ? [] : $this->writtenEvidence($service->date->toDateString(), $service->service->value, $mentionRoles, $rotaRoles);
     }
 
     /**
@@ -92,15 +95,16 @@ class SpeakerNaming
      * other service that day is evidence about a different recording. The Sunday rota is one more
      * written source.
      *
-     * @param  list<string>  $roles
+     * @param  list<string>  $mentionRoles
+     * @param  list<string>  $rotaRoles
      * @return list<array{preacher_ids: list<int>, exact_service: bool, spoken_name: string}>
      */
-    private function writtenEvidence(string $date, ?string $service, array $roles): array
+    private function writtenEvidence(string $date, ?string $service, array $mentionRoles, array $rotaRoles): array
     {
-        $written = $this->rotaEvidence($date, $service, $roles);
+        $written = $this->rotaEvidence($date, $service, $rotaRoles);
 
         SpeakerNameMention::query()
-            ->whereIn('role', $roles)
+            ->whereIn('role', $mentionRoles)
             ->whereDate('target_date', $date)
             ->whereHas('extraction', fn ($query) => $query->whereNull('superseded_at'))
             ->get()
