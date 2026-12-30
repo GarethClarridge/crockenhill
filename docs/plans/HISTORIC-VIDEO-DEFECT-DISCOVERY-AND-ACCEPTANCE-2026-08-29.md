@@ -3938,6 +3938,20 @@ songs that move because a rule changed are included. It may also make clips that
    Read these services' evidence, cut them, then listen, fresh ones first: up to 24 sermons and at least 32 songs and talks. About 9 to 10 hours on the
    Mac and well under a dollar. Record the real times, to replace the estimates below. Report the fresh and mixed results separately, and count cuts
    already heard apart from new ones. A fault gets a general fix, then a new random draw, before the batch goes on.
+   **Prepare the middle group before cutting it. Not started; the maintainer chose on 30 December to leave it for another session, and it still needs a yes.**
+   None of these steps cuts, replaces or publishes anything.
+
+   - [ ] **Evidence for 19 of the 20 re-cuts** (`historic-import:prepare-output-edges`); 1003 needs none. It includes some paid model checks.
+     Allow 30 to 75 minutes. Two parts are uncertain: 966, 1006, 1010, 1065, 1090, 1097, 1193, 18427 and 18433 first ask how a song leads into the
+     sermon, and may ask for more once that is answered; and measuring held notes over a whole recording has not been timed.
+   - [ ] **Plan all 20 again** and list every cut that is held or has moved. A few minutes.
+   - [ ] **Practice import of the five new services** (`sermons:import-historic-videos --dry-run` with the approved manifest). Not timed; a guess is 5 to 10 minutes.
+   - [ ] Show the maintainer the results and a time for the batch, then ask again before the backup, retiring the five old runs, and cutting.
+
+   **Already done, 30 December:** #1523, #1524 and #1593 are live and closed (`f4f033f5c`). A replay of all 459 recordings on the saved evidence moved no cut.
+   Their fixes ask for new evidence on 11 recordings, none of them in this group: 974, 976, 1027, 1034, 1049, 1130, 1154, 1215, 1272, 1352 and 18429.
+   With that evidence, one cut changes: "Praise My Soul The King Of Heaven" (section 462050, run 1154) ends at 1485.28 s. The maintainer heard it and it is right;
+   the clip still has to be cut again.
 2. **Read the evidence for the rest** of the 281 recordings (`historic-import:prepare-output-edges`). It cuts nothing. About 6 hours at November's measured
    0.85 recordings a minute. It includes the separated sound that #1560's twelve songs need; the two on run 1164 get theirs from its new run.
    Then plan everything again, because the counts above will move.
