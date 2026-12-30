@@ -69,7 +69,7 @@ class SundayRotaTest extends DuskTestCase
         $this->assertSame(2, $plan->version);
     }
 
-    public function test_following_the_link_opens_the_rota_at_the_coming_sunday(): void
+    public function test_following_the_link_opens_the_rota_at_its_heading(): void
     {
         $admin = User::factory()->crockenhillAdmin()->create();
         $today = CarbonImmutable::now('Europe/London')->startOfDay();
@@ -84,13 +84,10 @@ class SundayRotaTest extends DuskTestCase
                     ->visit('/church/members')
                     ->clickLink('Sunday rota')
                     ->waitForLocation('/admin/rota')
-                    ->waitFor("{$layout} [data-coming]")
+                    ->waitFor("{$layout} li, {$layout} tbody tr")
                     ->pause(500);
 
-                $top = $browser->script("return document.querySelector('{$layout} [data-coming]').getBoundingClientRect().top")[0];
-
-                // Below the table's headings, which stay at the top of the screen.
-                $this->assertEqualsWithDelta(36, $top, 30, "The coming Sunday is at the top of the screen in {$layout}.");
+                $this->assertSame(0, (int) $browser->script('return window.scrollY')[0], "The page opens at the top in {$layout}.");
             }
 
             $browser->resize(1920, 1080);

@@ -63,15 +63,22 @@
                 :description="$gaps ? 'Every coming service has a leader and a preacher, and nobody needs cover.' : 'Add the year’s Sundays, then fill in each service.'"
             />
         @else
-            {{-- The rota opens at the coming Sunday. Only one of the two layouts is on screen. --}}
-            <div
-                @unless($gaps)
-                    x-init="$nextTick(() => {
-                        const coming = [...$el.querySelectorAll('[data-coming]')].find((row) => row.offsetParent !== null);
-                        coming?.scrollIntoView({ block: 'start', behavior: 'instant' });
-                    })"
-                @endunless
-            >
+            {{-- Only one of the two layouts is on screen. --}}
+            <div>
+                @if($earlierCount > 0)
+                    <div class="mb-3" data-print-hide>
+                        <x-form-button
+                            type="button"
+                            variant="outline"
+                            :icon="$showEarlier ? 'chevron-up' : 'chevron-down'"
+                            wire:click="$toggle('showEarlier')"
+                            aria-expanded="{{ $showEarlier ? 'true' : 'false' }}"
+                        >
+                            {{ $showEarlier ? 'Hide' : 'Show' }} {{ $earlierCount }} earlier {{ Str::plural('Sunday', $earlierCount) }}
+                        </x-form-button>
+                    </div>
+                @endif
+
                 <div class="hidden rounded-lg border border-gray-300 bg-white shadow lg:block print:block print:rounded-none" data-rota-table>
                     <table class="w-full table-fixed text-left text-sm wrap-break-word print:text-[8pt]">
                         <colgroup>
@@ -80,7 +87,7 @@
                             <col class="w-[8.5%]"><col class="w-[9%]"><col>
                             <col class="w-[8.5%]"><col class="w-[9%]"><col class="w-[22.5%]">
                         </colgroup>
-                        {{-- The headings stay in view, as the page opens part of the way down. --}}
+                        {{-- The headings stay in view, as a year is longer than the screen. --}}
                         <thead class="sticky top-0 z-10 bg-gray-50 text-gray-700 shadow-sm print:static print:shadow-none">
                             <tr>
                                 <th scope="col" rowspan="2" class="rounded-tl-lg px-3 py-1 align-bottom font-semibold print:px-1">Sunday</th>
@@ -100,8 +107,7 @@
                             @foreach($sundays as $sunday)
                                 <tr
                                     wire:key="rota-row-{{ $sunday->id }}"
-                                    @class(['scroll-mt-14 break-inside-avoid border-t border-gray-300 align-top', 'bg-cbc-teal/5' => $sunday->id === $comingId])
-                                    @if($sunday->id === $comingId) data-coming @endif
+                                    @class(['break-inside-avoid border-t border-gray-300 align-top', 'bg-cbc-teal/5' => $sunday->id === $comingId])
                                 >
                                     <th scope="row" class="px-3 py-1.5 font-normal print:px-1 print:py-0.5">
                                         <span class="mr-2 whitespace-nowrap font-semibold text-gray-900">{{ $sunday->date->format('j M') }}</span>
@@ -151,10 +157,9 @@
                         <li
                             wire:key="rota-card-{{ $sunday->id }}"
                             @class([
-                                'grid scroll-mt-4 gap-x-6 px-4 py-1 md:grid-cols-[9rem_1fr_1fr]',
+                                'grid gap-x-6 px-4 py-1 md:grid-cols-[9rem_1fr_1fr]',
                                 'bg-cbc-teal/5' => $sunday->id === $comingId,
                             ])
-                            @if($sunday->id === $comingId) data-coming @endif
                         >
                             <div class="flex flex-wrap items-center gap-x-3 md:block md:pt-3">
                                 @include('livewire.admin.rota.partials.sunday-details')
