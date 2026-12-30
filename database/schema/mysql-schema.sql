@@ -2054,3 +2054,4 @@ INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_12_02_130100_expan
 INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_12_05_170000_create_projector_calendar_slots_table',123);
 INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_12_23_140000_drop_unused_tables',124);
 INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_12_30_120000_create_rota_tables',125);
+INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_12_30_130000_add_2027_to_the_sunday_rota',126);
