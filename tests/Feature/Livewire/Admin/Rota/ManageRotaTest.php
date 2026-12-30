@@ -16,6 +16,7 @@ use App\Models\RotaSunday;
 use App\Models\Sermon;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Str;
 use Livewire\Livewire;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
@@ -467,6 +468,22 @@ class ManageRotaTest extends TestCase
                 'Leader', 'Preacher'],
             preg_match_all('/<dt[^>]*>([^<]+)</', $cards, $labels) ? $labels[1] : [],
         );
+    }
+
+    #[Test]
+    public function the_table_has_one_row_for_each_sunday_with_its_filled_in_details(): void
+    {
+        $sunday = RotaServicePlan::factory()->on('2027-01-03')->create(['leader' => 'Lee Leader', 'reader' => 'Rae Reader', 'needs_cover' => ['mission']])->sunday;
+        RotaServicePlan::factory()->evening()->create(['rota_sunday_id' => $sunday->id, 'not_held_here' => true, 'not_held_reason' => '5 Churches']);
+        RotaSunday::factory()->create(['date' => '2027-01-10']);
+
+        $table = Str::between(Livewire::test(ManageRota::class)->html(), 'data-rota-table', 'data-rota-cards');
+
+        $this->assertSame(2, substr_count($table, 'wire:key="rota-row-'));
+        preg_match_all('/<dt[^>]*>([^<]+)</', $table, $labels);
+        $this->assertSame(['Mission slot', 'Bible reader'], $labels[1]);
+        $this->assertStringContainsString('Lee Leader', $table);
+        $this->assertStringContainsString('No service at Crockenhill · 5 Churches', $table);
     }
 
     #[Test]
