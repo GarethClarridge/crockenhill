@@ -5,15 +5,20 @@ declare(strict_types=1);
 namespace App\Livewire\Forms;
 
 use App\Enums\RotaRole;
+use App\Enums\SermonService;
 use App\Models\Preacher;
 use App\Models\RotaServicePlan;
 use App\Services\Scripture\ScriptureReferenceResolver;
 use Closure;
 use Illuminate\Validation\Rule;
+use Livewire\Attributes\Locked;
 use Livewire\Form;
 
 class RotaServiceFormData extends Form
 {
+    #[Locked]
+    public string $service = '';
+
     public ?string $leader = null;
 
     public ?int $preacherId = null;
@@ -29,7 +34,19 @@ class RotaServiceFormData extends Form
 
     public ?string $childrensTalkSubject = null;
 
+    public ?string $missionSpeaker = null;
+
+    public ?string $missionPartner = null;
+
+    public ?string $prayerTopics = null;
+
     public bool $communion = false;
+
+    public ?string $communionLeader = null;
+
+    public ?string $communionPrayer = null;
+
+    public ?string $communionDistribution = null;
 
     /** @var array<int, string> */
     public array $needsCover = [];
@@ -41,6 +58,7 @@ class RotaServiceFormData extends Form
     public function setPlan(RotaServicePlan $plan): void
     {
         $this->fill([
+            'service' => $plan->service->value,
             'leader' => $plan->leader,
             'preacherId' => $plan->preacher_id,
             'visitingPreacher' => $plan->preacher_id === null ? $plan->preacher_name : null,
@@ -48,7 +66,13 @@ class RotaServiceFormData extends Form
             'reader' => $plan->reader,
             'childrensTalkSpeaker' => $plan->childrens_talk_speaker,
             'childrensTalkSubject' => $plan->childrens_talk_subject,
+            'missionSpeaker' => $plan->mission_speaker,
+            'missionPartner' => $plan->mission_partner,
+            'prayerTopics' => $plan->prayer_topics,
             'communion' => $plan->communion,
+            'communionLeader' => $plan->communion_leader,
+            'communionPrayer' => $plan->communion_prayer,
+            'communionDistribution' => $plan->communion_distribution,
             'needsCover' => $plan->needs_cover,
             'notHeldHere' => $plan->not_held_here,
             'notHeldReason' => $plan->not_held_reason,
@@ -72,7 +96,13 @@ class RotaServiceFormData extends Form
             'reader' => $text,
             'childrensTalkSpeaker' => $text,
             'childrensTalkSubject' => $text,
+            'missionSpeaker' => $text,
+            'missionPartner' => $text,
+            'prayerTopics' => ['nullable', 'string', 'max:500'],
             'communion' => ['boolean'],
+            'communionLeader' => $text,
+            'communionPrayer' => $text,
+            'communionDistribution' => $text,
             'needsCover' => ['array'],
             'needsCover.*' => [Rule::enum(RotaRole::class)],
             'notHeldHere' => ['boolean'],
@@ -88,12 +118,18 @@ class RotaServiceFormData extends Form
             'visitingPreacher' => 'visiting preacher',
             'childrensTalkSpeaker' => 'children’s talk speaker',
             'childrensTalkSubject' => 'children’s talk subject',
+            'missionSpeaker' => 'mission speaker',
+            'missionPartner' => 'mission partner',
+            'prayerTopics' => 'prayer topics',
+            'communionLeader' => 'name for leading communion',
+            'communionPrayer' => 'name for praying at communion',
+            'communionDistribution' => 'names for distributing communion',
             'notHeldReason' => 'reason',
         ];
     }
 
     /**
-     * The checked values, as the plan stores them.
+     * The checked values, as the plan stores them. A slot this service doesn't have is left blank.
      *
      * @return array<string, mixed>
      */
@@ -101,6 +137,8 @@ class RotaServiceFormData extends Form
     {
         $this->validate();
 
+        $service = SermonService::from($this->service);
+        $isMorning = $service === SermonService::Morning;
         $preacher = $this->preacherId === null ? null : Preacher::query()->find($this->preacherId);
 
         return [
@@ -109,11 +147,17 @@ class RotaServiceFormData extends Form
             'preacher_name' => $preacher->name ?? $this->text($this->visitingPreacher),
             'passage' => $this->normalisedPassage((string) $this->passage),
             'reader' => $this->text($this->reader),
-            'childrens_talk_speaker' => $this->text($this->childrensTalkSpeaker),
-            'childrens_talk_subject' => $this->text($this->childrensTalkSubject),
+            'childrens_talk_speaker' => $isMorning ? $this->text($this->childrensTalkSpeaker) : null,
+            'childrens_talk_subject' => $isMorning ? $this->text($this->childrensTalkSubject) : null,
+            'mission_speaker' => $isMorning ? $this->text($this->missionSpeaker) : null,
+            'mission_partner' => $isMorning ? $this->text($this->missionPartner) : null,
+            'prayer_topics' => $isMorning ? null : $this->text($this->prayerTopics),
             'communion' => $this->communion,
+            'communion_leader' => $this->communion ? $this->text($this->communionLeader) : null,
+            'communion_prayer' => $this->communion ? $this->text($this->communionPrayer) : null,
+            'communion_distribution' => $this->communion ? $this->text($this->communionDistribution) : null,
             // In the enum's order, so ticking the same boxes in another order is no change.
-            'needs_cover' => array_values(array_intersect(RotaRole::values(), $this->needsCover)),
+            'needs_cover' => array_values(array_intersect(array_column(RotaRole::at($service, $this->communion), 'value'), $this->needsCover)),
             'not_held_here' => $this->notHeldHere,
             'not_held_reason' => $this->notHeldHere ? $this->text($this->notHeldReason) : null,
         ];

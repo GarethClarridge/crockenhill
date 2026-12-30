@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Presenters;
 
 use App\Enums\PreacherSource;
+use App\Enums\RotaRole;
 use App\Enums\ServiceOccasion;
 use App\Enums\TalkType;
 use App\Models\ChurchService;
@@ -36,7 +37,7 @@ class PlannedServicePresenter
     {
         $plan = RotaServicePlan::forService($service->date->toDateString(), $service->service);
 
-        if ($plan === null || ($plan->isEmpty() && $plan->sunday->mission_partner === null)) {
+        if ($plan === null || $plan->isEmpty()) {
             return [];
         }
 
@@ -56,9 +57,10 @@ class PlannedServicePresenter
             $this->preacherRow($plan, $sermons),
             $this->passageRow($plan, $sermons),
             $this->row('Bible reader', $plan->reader),
-            $this->childrensTalkRow($plan, $recording),
-            $this->row('Communion', $plan->communion ? 'Yes' : ($communionRecorded && ! $plan->isEmpty() ? 'No' : null), $communionRecorded ? 'Yes' : null, ! $plan->communion),
-            $this->row('Mission partner', $plan->sunday->mission_partner),
+            $this->talkRow('Children’s talk', TalkType::ChildrensTalk, $plan->childrensTalk(), $plan->childrens_talk_speaker, $recording),
+            $this->talkRow('Mission', TalkType::PartnerUpdate, $plan->mission(), $plan->mission_speaker, $recording),
+            $this->row('Prayer topics', $plan->prayer_topics),
+            $this->row('Communion', $this->plannedCommunion($plan, $communionRecorded), $communionRecorded ? 'Yes' : null, ! $plan->communion),
         ];
 
         return array_values(array_filter($rows, static fn (array $row): bool => $row['planned'] !== null || $row['recorded'] !== null));
@@ -96,21 +98,35 @@ class PlannedServicePresenter
     }
 
     /** @return PlannedRow */
-    private function childrensTalkRow(RotaServicePlan $plan, ?MediaProcessingLog $recording): array
+    private function talkRow(string $label, TalkType $type, ?string $planned, ?string $plannedSpeaker, ?MediaProcessingLog $recording): array
     {
         $speakers = collect($recording->serviceSections ?? [])
-            ->filter(fn (ServiceSection $section): bool => $section->publicationTalkType() === TalkType::ChildrensTalk)
+            ->filter(fn (ServiceSection $section): bool => $section->publicationTalkType() === $type)
             ->map(fn (ServiceSection $section): ?array => $section->publicationTalkSpeaker())
             ->filter();
 
         return $this->row(
-            'Children’s talk',
-            $plan->childrensTalk(),
+            $label,
+            $planned,
             $speakers->pluck('preacher_name')->unique()->implode(', ') ?: null,
-            $plan->childrens_talk_speaker !== null && ! $speakers->contains(
-                fn (array $speaker): bool => $this->samePerson($plan->childrens_talk_speaker, null, $speaker['preacher_name'], $speaker['preacher_id']),
+            $plannedSpeaker !== null && ! $speakers->contains(
+                fn (array $speaker): bool => $this->samePerson($plannedSpeaker, null, $speaker['preacher_name'], $speaker['preacher_id']),
             ),
         );
+    }
+
+    private function plannedCommunion(RotaServicePlan $plan, bool $recorded): ?string
+    {
+        if (! $plan->communion) {
+            return $recorded ? 'No' : null;
+        }
+
+        $people = array_filter(array_map(
+            fn (RotaRole $role): ?string => $plan->planned($role) === null ? null : "{$role->label()}: {$plan->planned($role)}",
+            RotaRole::communion(),
+        ));
+
+        return implode(' · ', ['Yes', ...$people]);
     }
 
     private function samePerson(?string $planned, ?int $plannedId, ?string $recorded, ?int $recordedId): bool

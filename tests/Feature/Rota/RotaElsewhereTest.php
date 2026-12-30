@@ -39,16 +39,16 @@ class RotaElsewhereTest extends TestCase
     public function the_service_page_shows_the_plan_beside_the_record_and_marks_what_differs(): void
     {
         $planned = Preacher::factory()->create(['name' => 'Pat Planned']);
-        $plan = $this->plan([
+        $this->plan([
             'leader' => 'Lee Leader', 'preacher_id' => $planned->id, 'passage' => 'John 3:16-21',
-            'reader' => 'Robin Reader', 'childrens_talk_speaker' => 'Chris Child', 'communion' => true,
+            'reader' => 'Robin Reader', 'childrens_talk_speaker' => 'Chris Child',
+            'mission_speaker' => 'Mel Mission', 'mission_partner' => 'Example Mission', 'communion' => true, 'communion_prayer' => 'Perry Prayer',
         ]);
-        $plan->sunday->update(['mission_partner' => 'Example Mission']);
         $service = $this->service();
         $this->sermon(['preacher_id' => Preacher::factory()->create(['name' => 'Sam Stand-in'])->id, 'reference' => 'John 3']);
 
         Livewire::test(ShowChurchService::class, ['churchService' => $service])
-            ->assertSeeInOrder(['Planned on the rota', 'Lee Leader', 'Pat Planned', 'Sam Stand-in', 'Different', 'John 3:16-21', 'Robin Reader', 'Chris Child', 'Communion', 'Example Mission']);
+            ->assertSeeInOrder(['Planned on the rota', 'Lee Leader', 'Pat Planned', 'Sam Stand-in', 'Different', 'John 3:16-21', 'Robin Reader', 'Chris Child', 'Mel Mission · Example Mission', 'Yes · Praying at communion: Perry Prayer']);
 
         $rows = $this->rows($service);
         $this->assertSame(['Preacher'], array_keys(array_filter(array_column($rows, 'differs', 'label'))));
@@ -98,7 +98,7 @@ class RotaElsewhereTest extends TestCase
     #[Test]
     public function the_childrens_talk_and_a_service_not_held_here_are_compared_with_the_recording(): void
     {
-        $plan = $this->plan(['childrens_talk_speaker' => 'Chris Child']);
+        $plan = $this->plan(['childrens_talk_speaker' => 'Chris Child', 'mission_speaker' => 'Mel Mission', 'mission_partner' => 'Example Mission']);
         $service = $this->service();
         $run = MediaProcessingLog::factory()->livestream()->create(['extracted_date' => self::DATE]);
         ServiceSection::factory()->create([
@@ -110,7 +110,17 @@ class RotaElsewhereTest extends TestCase
             ],
         ]);
 
+        ServiceSection::factory()->create([
+            'media_processing_log_id' => $run->id,
+            'section_type' => ServiceSectionType::ShortTalk,
+            'metadata' => [
+                'talk_type' => ['reviewed' => ['value' => 'partner_update']],
+                'talk_speaker' => ['reviewed' => ['preacher_id' => null, 'preacher_name' => 'Mel Mission', 'source' => 'manual', 'confidence' => null]],
+            ],
+        ]);
+
         $rows = array_column(app(PlannedServicePresenter::class)->rows($service, $run->refresh()), null, 'label');
+        $this->assertSame(['Mel Mission', false], [$rows['Mission']['recorded'], $rows['Mission']['differs']]);
         $this->assertSame('Sam Stand-in', $rows['Children’s talk']['recorded']);
         $this->assertTrue($rows['Children’s talk']['differs']);
         $this->assertArrayNotHasKey('Status', $rows);
@@ -194,8 +204,8 @@ class RotaElsewhereTest extends TestCase
     public function nothing_from_the_rota_reaches_public_or_members_pages(): void
     {
         config(['church.services.public_from' => '2020-01-01']);
-        $plan = $this->plan(['leader' => 'Lee Leader', 'reader' => 'Robin Reader', 'passage' => 'Habakkuk 2:4']);
-        $plan->sunday->update(['mission_partner' => 'Example Mission', 'notes' => 'Private note']);
+        $plan = $this->plan(['leader' => 'Lee Leader', 'reader' => 'Robin Reader', 'passage' => 'Habakkuk 2:4', 'mission_partner' => 'Example Mission', 'communion' => true, 'communion_leader' => 'Lou Table']);
+        $plan->sunday->update(['notes' => 'Private note']);
         $this->service();
         $sermon = $this->sermon(['reference' => null]);
         $path = parse_url((string) $sermon->url, PHP_URL_PATH);
@@ -204,7 +214,7 @@ class RotaElsewhereTest extends TestCase
             $viewer === null ? auth()->logout() : $this->actingAs($viewer);
             foreach (['/', '/christ/sermons', '/church/services', '/church/services/'.self::DATE.'/morning', $path] as $page) {
                 $response = $this->followingRedirects()->get((string) $page)->assertOk();
-                foreach (['Lee Leader', 'Robin Reader', 'Habakkuk 2:4', 'Example Mission', 'Private note'] as $private) {
+                foreach (['Lee Leader', 'Robin Reader', 'Habakkuk 2:4', 'Example Mission', 'Lou Table', 'Private note'] as $private) {
                     $response->assertDontSee($private);
                 }
             }

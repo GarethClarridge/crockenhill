@@ -9,14 +9,11 @@ use Livewire\Form;
 
 class RotaSundayFormData extends Form
 {
-    public ?string $missionPartner = null;
-
     public ?string $notes = null;
 
     public function setSunday(RotaSunday $sunday): void
     {
         $this->fill([
-            'missionPartner' => $sunday->mission_partner,
             'notes' => $sunday->notes,
         ]);
     }
@@ -25,7 +22,6 @@ class RotaSundayFormData extends Form
     protected function rules(): array
     {
         return [
-            'missionPartner' => ['nullable', 'string', 'max:255'],
             'notes' => ['nullable', 'string', 'max:500'],
         ];
     }
@@ -36,7 +32,6 @@ class RotaSundayFormData extends Form
         $this->validate();
 
         return [
-            'mission_partner' => trim((string) $this->missionPartner) ?: null,
             'notes' => trim((string) $this->notes) ?: null,
         ];
     }

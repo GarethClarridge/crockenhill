@@ -30,7 +30,13 @@ use Illuminate\Support\Carbon;
  * @property string|null $reader
  * @property string|null $childrens_talk_speaker
  * @property string|null $childrens_talk_subject
+ * @property string|null $mission_speaker
+ * @property string|null $mission_partner The organisation or person the slot is about
+ * @property string|null $prayer_topics Evenings only; mornings have the children's talk and mission instead
  * @property bool $communion
+ * @property string|null $communion_leader
+ * @property string|null $communion_prayer
+ * @property string|null $communion_distribution
  * @property list<string> $needs_cover {@see RotaRole} values
  * @property bool $not_held_here
  * @property string|null $not_held_reason
@@ -68,7 +74,13 @@ class RotaServicePlan extends Model implements RotaEntry
         'reader',
         'childrens_talk_speaker',
         'childrens_talk_subject',
+        'mission_speaker',
+        'mission_partner',
+        'prayer_topics',
         'communion',
+        'communion_leader',
+        'communion_prayer',
+        'communion_distribution',
         'needs_cover',
         'not_held_here',
         'not_held_reason',
@@ -131,6 +143,32 @@ class RotaServicePlan extends Model implements RotaEntry
         return implode(' · ', array_filter([$this->childrens_talk_speaker, $this->childrens_talk_subject])) ?: null;
     }
 
+    /** The mission speaker and partner on one line. */
+    public function mission(): ?string
+    {
+        return implode(' · ', array_filter([$this->mission_speaker, $this->mission_partner])) ?: null;
+    }
+
+    public function isMorning(): bool
+    {
+        return $this->service === SermonService::Morning;
+    }
+
+    /** Who is down for a role, with the subject of a talk. */
+    public function planned(RotaRole $role): ?string
+    {
+        return match ($role) {
+            RotaRole::Leader => $this->leader,
+            RotaRole::Preacher => $this->plannedPreacher(),
+            RotaRole::Reader => $this->reader,
+            RotaRole::ChildrensTalk => $this->childrensTalk(),
+            RotaRole::Mission => $this->mission(),
+            RotaRole::CommunionLeader => $this->communion_leader,
+            RotaRole::CommunionPrayer => $this->communion_prayer,
+            RotaRole::CommunionDistribution => $this->communion_distribution,
+        };
+    }
+
     public function notHeldLabel(): ?string
     {
         return $this->not_held_here ? implode(' · ', array_filter(['Not held here', $this->not_held_reason])) : null;
@@ -167,7 +205,13 @@ class RotaServicePlan extends Model implements RotaEntry
             'Bible reader' => $this->reader,
             'Children’s talk' => $this->childrens_talk_speaker,
             'Children’s talk subject' => $this->childrens_talk_subject,
+            'Mission' => $this->mission_speaker,
+            'Mission partner' => $this->mission_partner,
+            'Prayer topics' => $this->prayer_topics,
             'Communion' => $this->communion ? 'Yes' : null,
+            RotaRole::CommunionLeader->label() => $this->communion_leader,
+            RotaRole::CommunionPrayer->label() => $this->communion_prayer,
+            RotaRole::CommunionDistribution->label() => $this->communion_distribution,
             'Needs cover' => $cover === [] ? null : implode(', ', $cover),
             'Status' => $this->notHeldLabel(),
         ];

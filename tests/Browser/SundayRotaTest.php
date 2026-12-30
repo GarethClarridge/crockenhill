@@ -43,6 +43,10 @@ class SundayRotaTest extends DuskTestCase
             $browser->click($edit)
                 ->waitFor('[data-rota-editor]')
                 ->type('#serviceForm-visitingPreacher', 'Vic Visitor')
+                ->assertMissing('#serviceForm-communionLeader')
+                ->check('#serviceForm-communion')
+                ->waitFor('#serviceForm-communionLeader')
+                ->type('#serviceForm-communionLeader', 'Lou Table')
                 ->press('Save')
                 ->waitUntilMissing('[data-rota-editor]')
                 ->waitUntilMissingText('Lee Leader')
@@ -55,6 +59,7 @@ class SundayRotaTest extends DuskTestCase
         });
 
         $this->assertSame('Vic Visitor', $plan->refresh()->preacher_name);
+        $this->assertSame('Lou Table', $plan->communion_leader);
         $this->assertSame(2, $plan->version);
     }
 }

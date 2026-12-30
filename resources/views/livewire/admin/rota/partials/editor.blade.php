@@ -35,10 +35,6 @@
             @if($editingService)
                 @include('livewire.admin.rota.partials.service-fields')
             @else
-                <datalist id="rota-partners">
-                    @foreach($partnerSuggestions as $partner)<option value="{{ $partner }}"></option>@endforeach
-                </datalist>
-                <x-input label="Mission partner" wire:model="sundayForm.missionPartner" list="rota-partners" autocomplete="off" />
                 <x-textarea label="Notes" wire:model="sundayForm.notes" rows="2" maxlength="500" placeholder="e.g. Easter Sunday" />
             @endif
 

@@ -167,7 +167,7 @@ class ManageRota extends Component
             'history' => $this->history($service ?? $sunday),
             'preacherOptions' => $service === null ? [] : $this->preacherOptions($service),
             'nameSuggestions' => $service === null ? [] : $this->nameSuggestions(),
-            'partnerSuggestions' => $sunday === null ? [] : $this->used(RotaSunday::class, 'mission_partner'),
+            'partnerSuggestions' => $service === null ? [] : $this->used('mission_partner'),
         ])->layout('layouts.admin', ['title' => 'Sunday rota', 'heading' => 'Sunday rota']);
     }
 
@@ -225,22 +225,16 @@ class ManageRota extends Component
     /** @return list<string> Everyone already named on the rota, whatever they were doing. */
     private function nameSuggestions(): array
     {
-        $names = array_unique([
-            ...$this->used(RotaServicePlan::class, 'leader'),
-            ...$this->used(RotaServicePlan::class, 'reader'),
-            ...$this->used(RotaServicePlan::class, 'childrens_talk_speaker'),
-        ]);
+        $columns = ['leader', 'reader', 'childrens_talk_speaker', 'mission_speaker', 'communion_leader', 'communion_prayer'];
+        $names = array_unique(array_merge(...array_map($this->used(...), $columns)));
         sort($names);
 
         return $names;
     }
 
-    /**
-     * @param  class-string<RotaServicePlan|RotaSunday>  $model
-     * @return list<string>
-     */
-    private function used(string $model, string $column): array
+    /** @return list<string> */
+    private function used(string $column): array
     {
-        return array_values($model::query()->whereNotNull($column)->distinct()->orderBy($column)->pluck($column)->all());
+        return array_values(RotaServicePlan::query()->whereNotNull($column)->distinct()->orderBy($column)->pluck($column)->all());
     }
 }

@@ -19,7 +19,6 @@ return new class extends Migration
         Schema::create('rota_sundays', function (Blueprint $table): void {
             $table->id();
             $table->date('date')->unique();
-            $table->string('mission_partner')->nullable();
             $table->string('notes', 500)->nullable();
             $table->unsignedInteger('version')->default(1);
             $table->timestamps();
@@ -36,7 +35,13 @@ return new class extends Migration
             $table->string('reader')->nullable();
             $table->string('childrens_talk_speaker')->nullable();
             $table->string('childrens_talk_subject')->nullable();
+            $table->string('mission_speaker')->nullable();
+            $table->string('mission_partner')->nullable();
+            $table->string('prayer_topics', 500)->nullable();
             $table->boolean('communion')->default(false);
+            $table->string('communion_leader')->nullable();
+            $table->string('communion_prayer')->nullable();
+            $table->string('communion_distribution')->nullable();
             $table->json('needs_cover');
             $table->boolean('not_held_here')->default(false);
             $table->string('not_held_reason')->nullable();

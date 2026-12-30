@@ -76,10 +76,9 @@
                     <table class="w-full text-left text-sm print:text-[9pt]">
                         <thead class="bg-gray-50 text-gray-700">
                             <tr>
-                                @foreach(['Sunday', 'Service', 'Leader', 'Preacher and passage', 'Bible reader', 'Children’s talk'] as $column)
+                                @foreach(['Sunday', 'Service', 'Leader', 'Preacher and passage', 'Bible reader', 'Children’s talk', 'Mission', 'Communion'] as $column)
                                     <th scope="col" class="px-3 py-2 font-semibold print:px-1 print:py-0.5">{{ $column }}</th>
                                 @endforeach
-                                <th scope="col" class="px-3 py-2 font-semibold print:px-1 print:py-0.5"><abbr title="Communion" class="no-underline">C</abbr></th>
                             </tr>
                         </thead>
                         @foreach($sundays as $sunday)
@@ -92,7 +91,7 @@
                                     @php($plan = $sunday->planFor($service))
                                     <tr @class(['align-top', 'border-t border-gray-200' => ! $loop->first, 'bg-cbc-teal/5' => $sunday->id === $comingId])>
                                         @if($loop->first)
-                                            <th scope="rowgroup" rowspan="{{ count(RotaServicePlan::SERVICES) }}" class="w-48 px-3 py-2 font-normal print:px-1 print:py-0.5">
+                                            <th scope="rowgroup" rowspan="{{ count(RotaServicePlan::SERVICES) }}" class="w-40 px-3 py-2 font-normal print:w-24 print:px-1 print:py-0.5">
                                                 @include('livewire.admin.rota.partials.sunday-details')
                                             </th>
                                         @endif
@@ -105,23 +104,31 @@
                                                 @endif
                                             </th>
                                             @if($plan->not_held_here)
-                                                <td colspan="5" class="px-3 py-2 text-gray-700 print:px-1 print:py-0.5">{{ $plan->notHeldLabel() }}</td>
+                                                <td colspan="6" class="px-3 py-2 text-gray-700 print:px-1 print:py-0.5">{{ $plan->notHeldLabel() }}</td>
                                             @else
                                                 <td class="px-3 py-2 print:px-1 print:py-0.5">
-                                                    @include('livewire.admin.rota.partials.role', ['role' => RotaRole::Leader, 'name' => $plan->leader])
+                                                    @include('livewire.admin.rota.partials.role', ['role' => RotaRole::Leader])
                                                 </td>
                                                 <td class="px-3 py-2 print:px-1 print:py-0.5">
-                                                    @include('livewire.admin.rota.partials.role', ['role' => RotaRole::Preacher, 'name' => $plan->plannedPreacher()])
+                                                    @include('livewire.admin.rota.partials.role', ['role' => RotaRole::Preacher])
                                                     @if($plan->passage)<p class="text-gray-700">{{ $plan->passage }}</p>@endif
                                                 </td>
                                                 <td class="px-3 py-2 print:px-1 print:py-0.5">
-                                                    @include('livewire.admin.rota.partials.role', ['role' => RotaRole::Reader, 'name' => $plan->reader])
+                                                    @include('livewire.admin.rota.partials.role', ['role' => RotaRole::Reader])
                                                 </td>
+                                                @if($plan->isMorning())
+                                                    @foreach([RotaRole::ChildrensTalk, RotaRole::Mission] as $role)
+                                                        <td class="px-3 py-2 print:px-1 print:py-0.5">
+                                                            @include('livewire.admin.rota.partials.role')
+                                                        </td>
+                                                    @endforeach
+                                                @else
+                                                    <td colspan="2" class="px-3 py-2 print:px-1 print:py-0.5">
+                                                        @if($plan->prayer_topics)<span class="text-gray-600">Prayer topics:</span> {{ $plan->prayer_topics }}@endif
+                                                    </td>
+                                                @endif
                                                 <td class="px-3 py-2 print:px-1 print:py-0.5">
-                                                    @include('livewire.admin.rota.partials.role', ['role' => RotaRole::ChildrensTalk, 'name' => $plan->childrensTalk()])
-                                                </td>
-                                                <td class="px-3 py-2 print:px-1 print:py-0.5">
-                                                    @if($plan->communion)C<span class="sr-only">ommunion</span>@endif
+                                                    @if($plan->communion)@include('livewire.admin.rota.partials.communion')@endif
                                                 </td>
                                             @endif
                                         @endif
@@ -149,13 +156,8 @@
                                             <p class="mt-1">{{ $plan->notHeldLabel() }}</p>
                                         @else
                                             <dl class="mt-1 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
-                                                @foreach([
-                                                    [RotaRole::Leader, $plan->leader],
-                                                    [RotaRole::Preacher, $plan->plannedPreacher()],
-                                                    [RotaRole::Reader, $plan->reader],
-                                                    [RotaRole::ChildrensTalk, $plan->childrensTalk()],
-                                                ] as [$role, $name])
-                                                    @if($name || $plan->needsCover($role) || in_array($role, [RotaRole::Leader, RotaRole::Preacher], true))
+                                                @foreach(RotaRole::at($plan->service, communion: false) as $role)
+                                                    @if($plan->planned($role) || $plan->needsCover($role) || in_array($role, [RotaRole::Leader, RotaRole::Preacher], true))
                                                         <dt class="text-gray-600">{{ $role->label() }}</dt>
                                                         <dd>@include('livewire.admin.rota.partials.role')</dd>
                                                     @endif
@@ -164,9 +166,13 @@
                                                         <dd>{{ $plan->passage }}</dd>
                                                     @endif
                                                 @endforeach
+                                                @if($plan->prayer_topics)
+                                                    <dt class="text-gray-600">Prayer topics</dt>
+                                                    <dd>{{ $plan->prayer_topics }}</dd>
+                                                @endif
                                                 @if($plan->communion)
                                                     <dt class="text-gray-600">Communion</dt>
-                                                    <dd>Yes</dd>
+                                                    <dd>@include('livewire.admin.rota.partials.communion')</dd>
                                                 @endif
                                             </dl>
                                         @endif

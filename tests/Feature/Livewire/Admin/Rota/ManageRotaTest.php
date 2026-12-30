@@ -97,8 +97,13 @@ class ManageRotaTest extends TestCase
             ->set('serviceForm.reader', 'Rae Reader')
             ->set('serviceForm.childrensTalkSpeaker', 'Tam Talker')
             ->set('serviceForm.childrensTalkSubject', 'The lost sheep')
+            ->set('serviceForm.missionSpeaker', 'Mel Mission')
+            ->set('serviceForm.missionPartner', 'A Mission')
             ->set('serviceForm.communion', true)
-            ->set('serviceForm.needsCover', ['childrens_talk', 'leader'])
+            ->set('serviceForm.communionLeader', 'Lou Table')
+            ->set('serviceForm.communionPrayer', 'Perry Prayer')
+            ->set('serviceForm.communionDistribution', 'Dee One, Dee Two')
+            ->set('serviceForm.needsCover', ['communion_distribution', 'childrens_talk', 'leader'])
             ->call('saveService')
             ->assertHasNoErrors()
             ->assertSet('editingServiceId', null)
@@ -111,9 +116,62 @@ class ManageRotaTest extends TestCase
         $this->assertSame('Rae Reader', $plan->reader);
         $this->assertSame('Tam Talker', $plan->childrens_talk_speaker);
         $this->assertSame('The lost sheep', $plan->childrens_talk_subject);
+        $this->assertSame('Mel Mission · A Mission', $plan->mission());
         $this->assertTrue($plan->communion);
-        $this->assertSame(['leader', 'childrens_talk'], $plan->needs_cover);
+        $this->assertSame(['Lou Table', 'Perry Prayer', 'Dee One, Dee Two'], [$plan->communion_leader, $plan->communion_prayer, $plan->communion_distribution]);
+        $this->assertSame(['leader', 'childrens_talk', 'communion_distribution'], $plan->needs_cover);
         $this->assertDatabaseCount('church_services', 0);
+    }
+
+    #[Test]
+    public function an_evening_has_prayer_topics_and_no_childrens_talk_or_mission(): void
+    {
+        $plan = RotaServicePlan::factory()->on('2027-01-03')->evening()->create();
+
+        Livewire::test(ManageRota::class)
+            ->call('editService', $plan->id)
+            ->assertSeeHtml('wire:model="serviceForm.prayerTopics"')
+            ->assertDontSeeHtml('wire:model="serviceForm.childrensTalkSpeaker"')
+            ->assertDontSeeHtml('wire:model="serviceForm.missionSpeaker"')
+            ->set('serviceForm.prayerTopics', 'Schools work')
+            ->set('serviceForm.childrensTalkSpeaker', 'Tam Talker')
+            ->set('serviceForm.missionSpeaker', 'Mel Mission')
+            ->set('serviceForm.needsCover', ['mission', 'reader'])
+            ->call('saveService')
+            ->assertHasNoErrors()
+            ->assertSee('Schools work');
+
+        $plan->refresh();
+        $this->assertSame('Schools work', $plan->prayer_topics);
+        $this->assertNull($plan->childrensTalk());
+        $this->assertNull($plan->mission());
+        $this->assertSame(['reader'], $plan->needs_cover);
+    }
+
+    #[Test]
+    public function a_morning_has_no_prayer_topics(): void
+    {
+        $plan = RotaServicePlan::factory()->create();
+
+        Livewire::test(ManageRota::class)
+            ->call('editService', $plan->id)
+            ->assertDontSeeHtml('wire:model="serviceForm.prayerTopics"')
+            ->assertSeeHtml('wire:model="serviceForm.missionPartner"');
+    }
+
+    #[Test]
+    public function taking_communion_off_a_service_clears_who_was_doing_it(): void
+    {
+        $plan = RotaServicePlan::factory()->on('2027-01-03')->create(['communion' => true, 'communion_leader' => 'Lou Table', 'needs_cover' => ['communion_prayer']]);
+
+        Livewire::test(ManageRota::class)
+            ->assertSee('Lou Table')
+            ->call('editService', $plan->id)
+            ->set('serviceForm.communion', false)
+            ->call('saveService');
+
+        $this->assertNull($plan->refresh()->communion_leader);
+        $this->assertSame([], $plan->needs_cover);
     }
 
     #[Test]
@@ -139,11 +197,9 @@ class ManageRotaTest extends TestCase
 
         Livewire::test(ManageRota::class)
             ->call('editSunday', $sunday->id)
-            ->set('sundayForm.missionPartner', 'A Mission')
             ->set('sundayForm.notes', 'Easter Sunday')
             ->call('saveSunday')
             ->assertHasNoErrors()
-            ->assertSee('A Mission')
             ->assertSee('Easter Sunday');
 
         $this->assertSame('Ann Admin', $sunday->refresh()->latestChange?->user_name);

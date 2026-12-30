@@ -19,7 +19,6 @@ use Illuminate\Support\Carbon;
  *
  * @property int $id
  * @property Carbon $date
- * @property string|null $mission_partner
  * @property string|null $notes
  * @property int $version
  * @property Carbon|null $created_at
@@ -40,7 +39,6 @@ class RotaSunday extends Model implements RotaEntry
     /** @var list<string> */
     protected $fillable = [
         'date',
-        'mission_partner',
         'notes',
     ];
 
@@ -77,7 +75,6 @@ class RotaSunday extends Model implements RotaEntry
     public function summary(): array
     {
         return [
-            'Mission partner' => $this->mission_partner,
             'Notes' => $this->notes,
         ];
     }
