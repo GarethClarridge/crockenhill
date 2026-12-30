@@ -1856,6 +1856,24 @@ class WordTimedOutputEdgesTest extends TestCase
         $this->assertCount($expected === 2600.0 ? 1 : 0, $trimmed);
     }
 
+    #[Test]
+    #[TestWith([0.05, 2602.0], 'a noise the classifier hears no speech in')]
+    #[TestWith([0.9, 2596.34], 'a word before a pause')]
+    public function a_talk_does_not_open_on_a_noise_before_a_long_silence(float $speech, float $expected): void
+    {
+        $log = $this->logWithCues([['start' => 2580.0, 'end' => 2584.0, 'text' => 'Praise the Lord.'], ['start' => 2596.34, 'end' => 2604.01, 'text' => "Well, I'm sure that lots of you have enjoyed opening"]]);
+        $this->withLevels($log, [[2597.5, 2603.0, -70.0]]);
+        $this->bankStart($log, 2596.34, []);
+        $log->update(['audio_timeline_path' => 'service-transcripts/edge-test.classes.json']);
+        Storage::disk('local')->put('service-transcripts/edge-test.classes.json', AudioTimelineFixture::json([[2595, 2600, 0.1, $speech], [2600, 2610, 0.1, 0.9]], 5000.0));
+        $talk = ServiceSection::factory()->create(['media_processing_log_id' => $log->id, 'section_type' => ServiceSectionType::ShortTalk, 'song_match_type' => null,
+            'start_time' => 2596.34, 'end_time' => 3000.0]);
+
+        $plan = app(CueSafeExtractionPlan::class)->forSection($talk->fresh());
+
+        $this->assertEqualsWithDelta($expected, $plan['segments'][0]['start_time'], 0.15, json_encode($plan['cue_edge_widening'], JSON_THROW_ON_ERROR));
+    }
+
     /**
      * The retry leaves a quiet opening to the talk's trim. Where the quiet holds speech nobody could transcribe, the trim
      * does not happen, so the retry must place the start itself or the talk opens on the quiet neither rule took out (#1548).

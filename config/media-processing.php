@@ -871,7 +871,8 @@ return [
     | words can begin well before anything audible (stage C canary, 2004-12-19: 11 s). The level log says
     | where the voice is: the first sustained run of windows within `below_speech_db` of the cut's own speech
     | level. A cut that opens more than `max_lead_seconds` before it starts `keep_before_seconds` ahead of it,
-    | unless the transcript puts a whole cue inside the stretch that would go.
+    | unless the transcript puts a whole cue inside the stretch that would go. A sound the classifier hears no
+    | speech in, with more than `max_lead_seconds` of quiet after it, is a noise and not the voice.
     */
     'leading_quiet' => [
         'below_speech_db' => 12.0,

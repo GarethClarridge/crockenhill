@@ -105,7 +105,7 @@ class OpeningQuiet
      *
      * @param  list<array{start_time: float, end_time: float}>  $spans
      * @param  list<array{0: float, 1: float}>  $untranscribed
-     * @return array{decision: string, original_start: float, new_start: float, lead_seconds: float|null, first_sound_seconds: float|null, speech_level_db: float|null, floor_db: float|null}|null
+     * @return array{decision: string, original_start: float, new_start: float, lead_seconds: float|null, first_sound_seconds: float|null, speech_level_db: float|null, floor_db: float|null, noises?: non-empty-list<array{0: float, 1: float}>}|null
      */
     private function talksQuiet(OutputToPlan $output, array $spans, int $index, float $start, array $untranscribed): ?array
     {
@@ -124,7 +124,7 @@ class OpeningQuiet
             $end = max($end, $span['end_time']);
         }
 
-        $quiet = $this->leadingQuiet->assess($levels->samples, $start, $end, $output->evidence->recordedCues(), $untranscribed);
+        $quiet = $this->leadingQuiet->assess($levels->samples, $start, $end, $output->evidence->recordedCues(), $untranscribed, $output->evidence->timeline());
 
         return $quiet['new_start'] === null ? null : $quiet;
     }
