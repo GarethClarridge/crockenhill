@@ -8,10 +8,12 @@ use App\Data\ServiceSectionMetadata;
 use App\Enums\AudioProfile;
 use App\Enums\MediaType;
 use App\Enums\ProcessingStatus;
+use App\Enums\SermonPublicationState;
 use App\Enums\SermonService;
 use App\Enums\ServiceSectionPublicationStatus;
 use App\Enums\ServiceSectionSongMatchType;
 use App\Enums\ServiceSectionType;
+use App\Jobs\PrepareSectionPublicationCandidates;
 use App\Jobs\PromoteHistoricAssets;
 use App\Jobs\PublishApprovedServiceSection;
 use App\Models\ChurchService;
@@ -27,6 +29,7 @@ use App\Services\HistoricMedia\HistoricAssetPromotion;
 use App\Services\HistoricMedia\HistoricRerunWatch;
 use App\Services\Media\Audio\LoudnessEnvelope;
 use App\Services\Media\RecordedVideoOutput;
+use App\Services\Media\Video\VideoExtractionService;
 use App\Support\ServiceArtifactDisk;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\File;
@@ -482,6 +485,120 @@ class PublishedCandidateCustodyTest extends TestCase
         $this->assertSame('historic_quarantine', $section->fresh()->asset_disk);
         $this->assertSame('the song', Storage::disk('historic_quarantine')->get($songVideo->fresh()->video_file_path));
         $this->assertSame(ServiceSectionPublicationStatus::Published, $section->fresh()->publication_status);
+    }
+
+    /**
+     * Talk 504914, 2026-12-30: a talk no one can hear yet was cut again because the cutting rules
+     * changed. Its bounds had not moved, so nothing replaced the earlier cut, and its record kept the
+     * old files. The new cut takes over at paths of its own; the talk stays unpublished.
+     */
+    #[Test]
+    #[TestWith(['same_bounds'])]
+    #[TestWith(['moved'])]
+    #[TestWith(['already_promoted'])]
+    public function preparation_gives_an_unpublished_talk_its_new_cut(string $scenario): void
+    {
+        [$log, $section, $first] = $this->promotedTalk();
+        [$firstVideo, $firstAudio] = [$first->video_file_path, $first->audio_file_path];
+
+        foreach (['second', 'third'] as $cut) {
+            $section = $this->recut($log, $section->fresh(), $cut.' video', $cut.' audio', null);
+            if ($scenario === 'moved') {
+                $this->recordAsMoved($log, $section);
+            } elseif ($scenario === 'already_promoted') {
+                app(HistoricAssetPromotion::class)->promoteRun($log->fresh());
+            }
+            $this->prepare($log, $section);
+
+            $talk = $first->fresh();
+            $this->assertSame($cut.' video', Storage::disk('historic_staging')->get($talk->video_file_path));
+            $this->assertSame(SermonPublicationState::Quarantined, $talk->publication_state);
+            app(HistoricAssetPromotion::class)->promoteRun($log->fresh());
+
+            $talk = $first->fresh();
+            $section = $section->fresh();
+            $this->assertSame($cut.' video', Storage::disk('historic_quarantine')->get($talk->video_file_path));
+            $this->assertSame($cut.' audio', Storage::disk('historic_quarantine')->get($talk->audio_file_path));
+            $this->assertSame([$talk->video_file_path, $talk->audio_file_path], [$section->extracted_video_path, $section->extracted_audio_path]);
+            $this->assertSame(SermonPublicationState::Quarantined, $talk->publication_state);
+            $this->assertSame($section->classificationSignature(), $section->metadata->publication->approvedSignature);
+            $this->assertArrayNotHasKey('moved_from', $section->metadata->raw);
+            $this->assertRecordNames($log, $section, 'historic_quarantine', $talk->video_file_path);
+        }
+
+        $this->assertSame('first video', Storage::disk('historic_quarantine')->get($firstVideo));
+        $this->assertSame('first audio', Storage::disk('historic_quarantine')->get($firstAudio));
+        $this->assertSame(1, Sermon::query()->count());
+        $this->assertWatcherFindsEveryFile($log);
+    }
+
+    #[Test]
+    #[TestWith(['held'])]
+    #[TestWith(['public'])]
+    #[TestWith(['imported'])]
+    public function preparation_keeps_the_earlier_cut_when_the_new_one_may_not_replace_it(string $scenario): void
+    {
+        Storage::fake('public');
+        [$log, $section, $first] = $this->promotedTalk();
+        $section = $this->recut($log, $section->fresh(), 'second video', 'second audio', null);
+        match ($scenario) {
+            'held' => $section->update(['needs_manual_review' => true]),
+            'public' => $first->update(['publication_state' => SermonPublicationState::Published]),
+            'imported' => config()->set('media-processing.storage.sermon_disk', 'public'),
+        };
+
+        $this->prepare($log, $section);
+
+        $this->assertSame([$first->video_file_path, $first->audio_file_path], [$first->fresh()->video_file_path, $first->fresh()->audio_file_path]);
+        $this->assertSame('first video', Storage::disk('historic_quarantine')->get($first->video_file_path));
+        $this->assertSame('second video', Storage::disk('historic_staging')->get($section->fresh()->extracted_video_path));
+    }
+
+    /** @return array{0: MediaProcessingLog, 1: ServiceSection, 2: Sermon} */
+    private function promotedTalk(): array
+    {
+        [$log, $section] = $this->talk('first video', 'first audio');
+        app(TalkPublicationHandler::class)->publish($section);
+        app(HistoricAssetPromotion::class)->promoteRun($log->fresh());
+
+        return [$log, $section->fresh(), Sermon::findOrFail($section->fresh()->published_sermon_id)];
+    }
+
+    /** As a redraw leaves it: new bounds, the release recorded, and the new cut's record under its own key. */
+    private function recordAsMoved(MediaProcessingLog $log, ServiceSection $section): void
+    {
+        $metadata = $section->metadata->toArray();
+        $metadata['moved_from'] = ['published_sermon_id' => $section->published_sermon_id, 'start_time' => 60.0, 'end_time' => 240.0];
+        $section->fill(['end_time' => $section->end_time + 1.0, 'duration' => $section->duration + 1.0]);
+        $section->metadata = ServiceSectionMetadata::fromArray($metadata);
+        $section->save();
+        $talk = Sermon::findOrFail($section->published_sermon_id);
+        $log->fresh()->writeProcessingMetadata(static function (array $data) use ($section, $talk): array {
+            $key = 'section_'.$section->id;
+            $data['media_outputs']['talk_replacement_'.$section->id] = $data['media_outputs'][$key];
+            $data['media_outputs'][$key] = [...$data['media_outputs'][$key], 'disk' => 'historic_quarantine', 'path' => $talk->video_file_path];
+
+            return $data;
+        });
+    }
+
+    /** Prepare the run's clips again, as `sections:recut` does, with the section's candidate already cut. */
+    private function prepare(MediaProcessingLog $log, ServiceSection $section): void
+    {
+        config()->set('media-processing.section_publishing.enabled', true);
+        config()->set('media-processing.section_publishing.handlers', ['short_talk' => TalkPublicationHandler::class]);
+        $section->refresh();
+        $section->confidence = 0.99;
+        $metadata = $section->metadata->toArray();
+        $metadata['publication_candidate_extraction']['processing_id'] = $log->processing_id;
+        $metadata['publication_candidate_extraction']['media_signature'] = $section->mediaSignature();
+        $section->metadata = ServiceSectionMetadata::fromArray($metadata);
+        $section->save();
+        PublicationCandidateFixture::recordDigests($section);
+        $extractor = $this->createMock(VideoExtractionService::class);
+        $extractor->expects($this->never())->method('extractMedia');
+
+        $this->app->call([new PrepareSectionPublicationCandidates($log->fresh()), 'handle'], ['videoExtractor' => $extractor]);
     }
 
     private function supersede(ServiceSection $section, Sermon $previous): void

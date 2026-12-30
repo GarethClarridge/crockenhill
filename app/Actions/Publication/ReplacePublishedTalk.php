@@ -153,12 +153,7 @@ final readonly class ReplacePublishedTalk
                 return 'video_changed';
             }
             // Publication relocates the section record. Rollback restores both original keys.
-            $run->writeProcessingMetadata(static function (array $data) use ($key, $talk, $record): array {
-                $data['media_outputs']['section_'.$talk->id] = $record;
-                unset($data['media_outputs'][$key]);
-
-                return $data;
-            });
+            $this->outputs->adoptTalkReplacement($run, $talk->id);
         }
 
         $now = now()->toIso8601String();

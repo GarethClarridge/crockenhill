@@ -150,6 +150,23 @@ class RecordedVideoOutput
     }
 
     /**
+     * A moved talk's new cut is recorded beside its release, under `talk_replacement_`. Publishing it
+     * makes that record the section's own; the release's file stays where it is, no longer recorded.
+     */
+    public function adoptTalkReplacement(MediaProcessingLog $run, int $sectionId): void
+    {
+        $run->writeProcessingMetadata(static function (array $metadata) use ($sectionId): array {
+            $key = 'talk_replacement_'.$sectionId;
+            if (isset($metadata['media_outputs'][$key])) {
+                $metadata['media_outputs']['section_'.$sectionId] = $metadata['media_outputs'][$key];
+                unset($metadata['media_outputs'][$key]);
+            }
+
+            return $metadata;
+        });
+    }
+
+    /**
      * Where a recorded candidate may be read from when it is published: promotion can have moved a
      * held candidate to quarantine, and publication verifies the copy's bytes either way.
      */

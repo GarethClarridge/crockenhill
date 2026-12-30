@@ -25,6 +25,7 @@ use App\Services\ChurchService\CueSafeExtractionPlan;
 use App\Services\ChurchService\PublicationPlanValidator;
 use App\Services\ChurchService\SectionPublication\SectionPublicationHandlerFactory;
 use App\Services\ChurchService\SectionPublication\SongPublicationHandler;
+use App\Services\ChurchService\SectionPublication\TalkPublicationHandler;
 use App\Services\ChurchService\SectionPublication\TalkSpeechChange;
 use App\Services\ChurchService\ServiceSectionPublicationTransitionService;
 use App\Services\ChurchService\Structure\ServiceStructureValidator;
@@ -382,7 +383,7 @@ class PrepareSectionPublicationCandidates extends ProcessingJob implements Shoul
             }
 
             if ($section->publication_status === ServiceSectionPublicationStatus::Published) {
-                if ($handler instanceof SongPublicationHandler) {
+                if ($handler instanceof SongPublicationHandler || $handler instanceof TalkPublicationHandler) {
                     $handler->refreshPublished($section);
                 }
                 $this->saveSectionIfDirty($section);

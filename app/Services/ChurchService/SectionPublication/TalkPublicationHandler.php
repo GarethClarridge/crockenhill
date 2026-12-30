@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\ChurchService\SectionPublication;
 
+use App\Actions\Publication\ReplacePublishedTalk;
 use App\Contracts\SectionPublicationHandler;
 use App\Data\SermonCreationOptions;
 use App\Data\ServiceSectionMetadata;
@@ -25,6 +26,7 @@ use App\Services\Media\RecordedVideoOutput;
 use App\Services\Preacher\TalkSpeakerService;
 use App\Services\Processing\MediaProcessingIdentityResolver;
 use App\Services\Sermon\SermonCreationService;
+use App\Support\MediaAssetPath;
 use App\Support\PublicationCandidate;
 use App\Support\ServiceSectionConfidence;
 use App\Traits\SanitizesLogData;
@@ -298,6 +300,48 @@ class TalkPublicationHandler implements SectionPublicationHandler
                     DB::afterCommit(static fn () => Storage::disk($sourceDisk)->delete($from));
                 }
             }
+        });
+    }
+
+    /**
+     * Give a talk its new cut when no one outside can hear it yet, as a song's clip is refreshed. The
+     * judgement that would publish it for the first time decides. A public talk is replaced only by
+     * {@see ReplacePublishedTalk}, which also asks about any change to what is said.
+     */
+    public function refreshPublished(ServiceSection $section): void
+    {
+        $talk = $section->publishedSermon;
+        // An imported talk goes out in a signed release, never from a re-cut on the live site.
+        if (! PublicationCandidate::replacesUnpublishedTalk($section, $talk)
+            || (MediaAssetPath::holdingDisk() === null && $section->processingLog->isImportedFromHistoricBundle())) {
+            return;
+        }
+
+        $withheld = app(AutomaticPublicationJudgement::class)->reasonToWithhold($section, $this);
+        if ($withheld !== null) {
+            Log::warning('Keeping an unpublished talk\'s earlier cut', $this->sanitizeArrayForLog([
+                'service_section_id' => $section->id,
+                'reason' => $withheld,
+            ]));
+
+            return;
+        }
+
+        DB::transaction(function () use ($section, $talk): void {
+            $metadata = $section->metadata?->toArray() ?? [];
+            $metadata['publication']['carried_forward'] = [
+                'at' => now()->toIso8601String(),
+                'reason' => 'unpublished_talk_cut_again',
+                'previous_signature' => $metadata['publication']['approved_signature'] ?? null,
+                'candidate_id' => PublicationCandidate::id($section),
+                'audio_path' => $talk?->audio_file_path,
+                'video_path' => $talk?->video_file_path,
+            ];
+            $metadata['publication']['approved_signature'] = $section->classificationSignature();
+            unset($metadata['moved_from']);
+            $section->metadata = ServiceSectionMetadata::fromArray($metadata);
+            app(RecordedVideoOutput::class)->adoptTalkReplacement($section->processingLog, $section->id);
+            $this->publish($section);
         });
     }
 
