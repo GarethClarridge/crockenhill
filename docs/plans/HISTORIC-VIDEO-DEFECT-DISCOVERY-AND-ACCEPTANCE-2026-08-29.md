@@ -4009,7 +4009,13 @@ Lists: `storage/scratch/source-audit-20261230/` (`takeout-wanted.csv`, `sources-
 
 **Timed 30 December, real code with video, sermons of about 27 minutes:** one alone took 12 min 50 s, about 10 of them on sound, which uses one processor core.
 Four at once took 18 min 47 s, 4 min 42 s each, with a load of 10 at most and 3 GB of memory. This is the cutting alone, without the job's other steps, and the
-batch's sermons average nearer 30 minutes. The historic FFmpeg queue has one worker, so it needs four first. New runs and clips were not timed this way.
+batch's sermons average nearer 30 minutes. New runs and clips were not timed this way.
+
+**Cut the middle group's sermons six at a time,** and compare the times with these estimates; go back to four if six is no quicker. Six is untested. The limit is
+the video encoder, which takes two at a time (set in October; leave it) and works out at a little over 2 minutes a sermon however many are running. Sound barely
+slowed with four at once, and memory is not a limit. In a steady queue, where one sermon's sound runs while others encode, the estimate is about 3½ minutes a
+sermon with four and 2½ with six: 5 to 9 hours against 4 to 6 for the 86 to 148 sermons, cutting only. Eight or more should gain little: the load already
+touched 10, the number of cores, with four. The historic FFmpeg queue has one worker today, so set it to six first (`HISTORIC_MEDIA_WORKERS_FFMPEG`).
 
 That is about 42 to 54 hours of the Mac running with sermons cut four at a time, or 60 to 85 one at a time. Model calls should come to under $2: $0.73 to $0.97 for the new runs, and
 well under a dollar for endings and new summaries. The audit in step 4 is a separate $3 to $6 and needs its own yes.
