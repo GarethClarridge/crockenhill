@@ -13,6 +13,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
 
 /**
@@ -243,6 +244,12 @@ class RotaServicePlan extends Model implements RotaEntry
     public function isEmpty(): bool
     {
         return array_filter($this->summary(), static fn (?string $value): bool => $value !== null) === [];
+    }
+
+    /** Whether anybody has filled in anything. Communion alone doesn't count, as a new year plans it by itself. */
+    public function hasDetails(): bool
+    {
+        return array_filter(Arr::except($this->summary(), 'Communion'), static fn (?string $value): bool => $value !== null) !== [];
     }
 
     public function summary(): array

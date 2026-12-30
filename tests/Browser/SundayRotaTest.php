@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Browser;
 
+use App\Actions\AddRotaYear;
 use App\Models\Preacher;
 use App\Models\RotaServicePlan;
 use App\Models\User;
@@ -66,5 +67,28 @@ class SundayRotaTest extends DuskTestCase
         $this->assertSame('Vic Visitor', $plan->refresh()->preacher_name);
         $this->assertSame('Lou Table', $plan->communion_leader);
         $this->assertSame(2, $plan->version);
+    }
+
+    public function test_following_the_link_on_a_phone_opens_the_rota_at_the_coming_sunday(): void
+    {
+        $admin = User::factory()->crockenhillAdmin()->create();
+        $today = CarbonImmutable::now('Europe/London')->startOfDay();
+        $coming = $today->isSunday() ? $today : $today->next(CarbonImmutable::SUNDAY);
+        app(AddRotaYear::class)->execute($coming->year);
+
+        $this->browse(function (Browser $browser) use ($admin): void {
+            $browser->loginAs($admin)
+                ->resize(390, 844)
+                ->visit('/church/members')
+                ->clickLink('Sunday rota')
+                ->waitForLocation('/admin/rota')
+                ->waitFor('[data-rota-cards] [data-coming]')
+                ->pause(500);
+
+            $top = $browser->script("return document.querySelector('[data-rota-cards] [data-coming]').getBoundingClientRect().top")[0];
+            $browser->resize(1920, 1080);
+
+            $this->assertEqualsWithDelta(16, $top, 60, 'The coming Sunday is at the top of the screen.');
+        });
     }
 }

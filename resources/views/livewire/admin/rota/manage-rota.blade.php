@@ -139,42 +139,56 @@
                     </table>
                 </div>
 
-                <ul class="space-y-4 lg:hidden print:hidden" data-rota-cards>
+                {{-- A blank slot is left out, unless it is one every service must have. --}}
+                <ul class="divide-y divide-gray-300 rounded-lg border border-gray-300 bg-white text-sm shadow lg:hidden print:hidden" data-rota-cards>
                     @foreach($sundays as $sunday)
                         <li
                             wire:key="rota-card-{{ $sunday->id }}"
-                            class="scroll-mt-4 rounded-lg border border-gray-300 bg-white p-4 shadow"
+                            @class([
+                                'grid scroll-mt-4 gap-x-6 px-4 py-1 md:grid-cols-[9rem_1fr_1fr]',
+                                'bg-cbc-teal/5' => $sunday->id === $comingId,
+                            ])
                             @if($sunday->id === $comingId) data-coming="{{ $loop->first ? 'first' : 'scroll' }}" @endif
                         >
-                            @include('livewire.admin.rota.partials.sunday-details')
+                            <div class="flex flex-wrap items-center gap-x-3 md:block md:pt-3">
+                                @include('livewire.admin.rota.partials.sunday-details')
+                            </div>
                             @foreach(RotaServicePlan::SERVICES as $service)
                                 @if($plan = $sunday->planFor($service))
-                                    <section class="mt-3 border-t border-gray-200 pt-3" aria-label="{{ $service->label() }}">
-                                        @include('livewire.admin.rota.partials.edit-service-button')
-                                        @include('livewire.admin.rota.partials.calendar-warning')
-                                        @if($plan->not_held_here)
-                                            <p class="mt-1">{{ $plan->notHeldLabel() }}</p>
-                                        @else
-                                            <dl class="mt-1 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
-                                                @foreach(RotaRole::at($plan->service, communion: false) as $role)
-                                                    @if($role === RotaRole::Reader && ! $plan->isMorning())
-                                                        <dt class="text-gray-600">Prayer topics</dt>
-                                                        <dd>{{ $plan->prayer_topics ?? '—' }}</dd>
+                                    <section class="flex gap-3" aria-label="{{ $service->label() }}">
+                                        <div class="w-26 shrink-0 py-2">
+                                            @include('livewire.admin.rota.partials.edit-service-button')
+                                        </div>
+                                        <div class="min-w-0 flex-1 pb-2 pt-3">
+                                            @if($plan->not_held_here)
+                                                <p>{{ $plan->notHeldLabel() }}</p>
+                                            @else
+                                                <dl>
+                                                    @foreach($plan->isMorning() ? RotaRole::at($plan->service, communion: false) : [RotaRole::Leader, null, RotaRole::Reader, RotaRole::Preacher] as $role)
+                                                        @if($role === null)
+                                                            @include('livewire.admin.rota.partials.detail', ['label' => 'Prayer topics', 'value' => $plan->prayer_topics])
+                                                        @elseif($plan->planned($role) || $plan->needsCover($role) || in_array($role, [RotaRole::Leader, RotaRole::Preacher], true))
+                                                            <div>
+                                                                <dt class="inline text-gray-600">{{ $role->label() }}</dt>
+                                                                <dd class="inline">@include('livewire.admin.rota.partials.role')</dd>
+                                                            </div>
+                                                        @endif
+                                                    @endforeach
+                                                    @include('livewire.admin.rota.partials.detail', ['label' => 'Sermon', 'value' => $plan->sermon()])
+                                                    @include('livewire.admin.rota.partials.detail', ['label' => 'Passage', 'value' => $plan->passage])
+                                                    @if($plan->communion)
+                                                        <div>
+                                                            <dt class="inline text-gray-600">Communion</dt>
+                                                            <dd class="inline [&>p]:inline [&>p]:pr-1">@include('livewire.admin.rota.partials.communion')</dd>
+                                                        </div>
                                                     @endif
-                                                    <dt class="text-gray-600">{{ $role->label() }}</dt>
-                                                    <dd>@include('livewire.admin.rota.partials.role', ['showBlank' => true])</dd>
-                                                @endforeach
-                                                <dt class="text-gray-600">Sermon</dt>
-                                                <dd>{{ $plan->sermon() ?? '—' }}</dd>
-                                                <dt class="text-gray-600">Passage</dt>
-                                                <dd>{{ $plan->passage ?? '—' }}</dd>
-                                                <dt class="text-gray-600">Communion</dt>
-                                                <dd>@if($plan->communion)@include('livewire.admin.rota.partials.communion')@else No @endif</dd>
-                                            </dl>
-                                        @endif
-                                        @if($plan->latestChange)
-                                            <p class="mt-1 text-xs text-gray-600">Changed by {{ $plan->latestChange->byline() }}</p>
-                                        @endif
+                                                </dl>
+                                            @endif
+                                            @include('livewire.admin.rota.partials.calendar-warning')
+                                            @if($plan->latestChange)
+                                                <p class="mt-1 text-xs text-gray-600">Changed by {{ $plan->latestChange->byline() }}</p>
+                                            @endif
+                                        </div>
                                     </section>
                                 @endif
                             @endforeach
