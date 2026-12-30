@@ -3902,6 +3902,17 @@ was compared with the finished one. Times within 0.05 s count as the same.
 The sermon and clip work is on 198 recordings altogether. `sections:recut` keeps a clip only if its planned cut is unchanged, so
 songs that move because a rule changed are included. It may also make clips that don't exist yet: up to 155 songs and 31 talks.
 
+**Added for their sound (30 December).** Speech is now levelled and words lost to noise removal are put back (#1544), but that does not move a cut, so
+nothing would re-cut a recording for it. 205 finished recordings whose cut is unmoved, or moves a quarter of a second or less, were compared with their
+sources (120 sermons, 85 talks). Re-cutting them all would add about 31 GB, which does not fit, for a difference nobody would hear in most. Two are added:
+
+- "Remain faithful in Pergamon" (sermon 1120, run 1201): a reading of nearly two minutes far below the preaching. Its own sermon re-cut.
+- "Cattle" (section 4715, run 1253): a remark of a few seconds was silenced. `sections:recut` with `--section=4715`, which cuts a named clip though it has not moved.
+
+Not added: "Operation Forgiveness" (section 1032, run 978) lost about 40 seconds of quiet speech, but is not for publication. "Jesus in 1 and 2 Samuel"
+(section 1613, run 1055) opens on a hymn's last line, now silenced, and a long near-silence; settle its start first, or a re-cut may bring the singing back.
+The scan can miss losses under about five seconds and voices too faint for the transcriber. Scripts: `storage/scratch/quiet-voice-20261230/` (`scan205.py`, `recheck205.py`).
+
 **Left out**
 
 - 25 sermons that move by a quarter of a second or less. Cutting them would take hours and nobody would hear it.
@@ -3993,10 +4004,14 @@ Lists: `storage/scratch/source-audit-20261230/` (`takeout-wanted.csv`, `sources-
 |---|---|---|
 | Evidence | about 6 h | November's rate |
 | 51 new runs | 22 to 29 h; about 6 to 8 h of it for the 14 not held | the trial of six |
-| 86 to 148 sermons | 26 to 44 h | 18 minutes each, from one sermon on 30 December |
+| 86 to 148 sermons | about 8 to 13 h four at a time; 26 to 44 h one at a time | Four: timed on 30 December, below. One: 18 minutes each, from one sermon |
 | About 490 clips | about 6 h | 13 minutes for 19 songs in October |
 
-That is 60 to 85 hours of the Mac running, so three to four days without a break. Model calls should come to under $2: $0.73 to $0.97 for the new runs, and
+**Timed 30 December, real code with video, sermons of about 27 minutes:** one alone took 12 min 50 s, about 10 of them on sound, which uses one processor core.
+Four at once took 18 min 47 s, 4 min 42 s each, with a load of 10 at most and 3 GB of memory. This is the cutting alone, without the job's other steps, and the
+batch's sermons average nearer 30 minutes. The historic FFmpeg queue has one worker, so it needs four first. New runs and clips were not timed this way.
+
+That is about 42 to 54 hours of the Mac running with sermons cut four at a time, or 60 to 85 one at a time. Model calls should come to under $2: $0.73 to $0.97 for the new runs, and
 well under a dollar for endings and new summaries. The audit in step 4 is a separate $3 to $6 and needs its own yes.
 Sermons whose words change get a new summary and points; the rest keep theirs (`7d64ef916`, maintainer's decision, 30 December).
 
