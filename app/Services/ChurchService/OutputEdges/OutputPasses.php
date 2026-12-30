@@ -70,11 +70,13 @@ class OutputPasses
     ) {}
 
     /**
+     * The passes that read decoded words, up to where an edge that rests on words timed badly is sent to review.
+     *
      * @param  list<array{start_time: float, end_time: float}>  $spans  The output's parts, their edges placed
      * @param  list<array<string, mixed>>  $audit
      * @return list<array{start_time: float, end_time: float}>
      */
-    public function apply(OutputToPlan $output, array $spans, array &$audit, ?OutputEdgeAnswers $edgeAnswers): array
+    public function place(OutputToPlan $output, array $spans, array &$audit): array
     {
         [$evidence, $cues, $detected] = [$output->evidence, $output->cues, $output->spans];
 
@@ -94,14 +96,19 @@ class OutputPasses
             $spans = $this->deadFeedOpeningCheck->apply($evidence, $cues, $spans, $audit);
         }
 
-        // A rejected transcription also returns no words. Keep the proposed cut for review
-        // and bind the operator's answer to the rejection before applying it.
-        foreach ($audit as $key => $entry) {
-            if (isset($entry['rejected_windows']) && ! EdgeReason::of($entry)?->isUnresolved()) {
-                $audit[$key]['proposed_reason'] = $entry['reason'];
-                $audit[$key]['reason'] = EdgeReason::UnusableWordTimes->value;
-            }
-        }
+        return $spans;
+    }
+
+    /**
+     * What follows once every edge is placed: the operator's answers, and the rules no answer or decoded word decides.
+     *
+     * @param  list<array{start_time: float, end_time: float}>  $spans
+     * @param  list<array<string, mixed>>  $audit
+     * @return list<array{start_time: float, end_time: float}>
+     */
+    public function settle(OutputToPlan $output, array $spans, array &$audit, ?OutputEdgeAnswers $edgeAnswers): array
+    {
+        [$evidence, $cues, $detected] = [$output->evidence, $output->cues, $output->spans];
 
         $audit = $this->answerIdentity->apply($evidence, $output->composedSpans, $output->songEnds, $output->sermonEnd, $cues, $output->levels, $output->timeline, $audit);
         $spans = $this->answeredEdges->apply($evidence, $spans, $audit);

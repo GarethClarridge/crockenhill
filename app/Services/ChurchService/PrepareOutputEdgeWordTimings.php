@@ -99,7 +99,8 @@ class PrepareOutputEdgeWordTimings
     }
 
     /**
-     * Change the context on each retry. The cache key remains the requested window.
+     * Change the context on each retry. The cache key remains the requested window. When no retry passes, the first
+     * decode is kept and marked, so that a cut its bad times could not have placed is not held for them.
      *
      * @param  array{start:float,end:float,window_rule?:string,word_timing?:string,spoken_start?:bool,cues?:list<array{text:string}>}  $window
      * @return array{list<array{start:float,end:float,word:string,aligned_end?:float}>,float,bool}
@@ -127,9 +128,9 @@ class PrepareOutputEdgeWordTimings
                 }
                 // Spoken openings use a separate retry so the sound check can guard a later start.
                 if ($window['spoken_start'] ?? false) {
-                    return [[], $start, true];
+                    return [$words, $start, true];
                 }
-                $original = array_column($words, 'word');
+                $original = $words;
 
                 continue;
             }
@@ -141,13 +142,13 @@ class PrepareOutputEdgeWordTimings
             // For other edges require the same tokens, including sound descriptions.
             $retained = $retry
                 ? OutputEdgeWordTimings::retainsOpening($inside, $window['cues'][0]['text'] ?? '')
-                : array_column($inside, 'word') === $original;
+                : array_column($inside, 'word') === array_column($original, 'word');
             if ($retained) {
                 return [$inside, $from, false];
             }
         }
 
-        return [[], $start, true];
+        return [$original, $start, true];
     }
 
     /** @param list<array{start_time: float, end_time: float}> $spans

@@ -204,8 +204,9 @@ class OutputEdgeWordTimings
                 && ($payload['identity']['window_rule'] ?? null) === ($identity['window_rule'] ?? null)
                 && ($payload['identity']['word_timing'] ?? null) === ($identity['word_timing'] ?? null)
                 && ($payload['identity']['model'] ?? null) === $identity['model'] && is_array($payload['words'] ?? null)) {
-                if ($payload['unusable'] ?? false) {
-                    return [...$payload, 'words' => [], 'tokens' => [], 'spoken_words' => []];
+                // Null where nothing says which times are bad: the rules read no words as silence, which can place a cut anywhere.
+                if (($payload['unusable'] ?? false) && $payload['words'] === []) {
+                    return [...$payload, 'words' => [], 'tokens' => [], 'spoken_words' => [], 'unusable_stretches' => null];
                 }
                 $words = [];
                 foreach ($payload['words'] as $word) {
@@ -234,6 +235,9 @@ class OutputEdgeWordTimings
                 $payload['words'] = self::lexical($words, $spaceMarksWords);
                 // A spoken edge places itself among speech only; a song's edge still reads "*music*" as the music it is.
                 $payload['spoken_words'] = self::lexical(self::withoutSoundDescriptions($words), $spaceMarksWords);
+                if ($payload['unusable'] ?? false) {
+                    $payload['unusable_stretches'] = self::unusableStretches($words, $window['start'], $window['end']) ?: null;
+                }
 
                 return $payload;
             }
@@ -272,6 +276,38 @@ class OutputEdgeWordTimings
         }
 
         return false;
+    }
+
+    /**
+     * Where a decode's times cannot be trusted: around each word drawn out past {@see DecodedWords::SMEARED_ANYWHERE}, and
+     * each of three or more put on one instant. Such a word was said somewhere between its neighbours, so the stretch
+     * runs from the end of the last word timed properly to the start of the next, or to the end of the window.
+     *
+     * @param  list<array{start:float,end:float,word:string}>  $tokens
+     * @return list<array{0:float,1:float}>
+     */
+    public static function unusableStretches(array $tokens, float $from, float $to): array
+    {
+        $letters = array_values(array_filter(self::withoutSoundDescriptions($tokens), static fn (array $token): bool => preg_match('/[\p{L}\p{N}]/u', $token['word']) === 1));
+        $words = self::lexical($letters, array_any($letters, static fn (array $token): bool => preg_match('/^\s/u', $token['word']) === 1));
+        $instants = array_count_values(array_map(static fn (array $word): string => sprintf('%.3f', $word['start']), $words));
+        $stretches = [];
+        $open = null;
+        $trusted = $from;
+        foreach ($words as $word) {
+            if ($word['end'] - $word['start'] > DecodedWords::SMEARED_ANYWHERE || $instants[sprintf('%.3f', $word['start'])] >= 3) {
+                $open ??= $trusted;
+
+                continue;
+            }
+            if ($open !== null) {
+                $stretches[] = [$open, max($open, $word['start'])];
+                $open = null;
+            }
+            $trusted = $word['end'];
+        }
+
+        return $open === null ? $stretches : [...$stretches, [$open, max($open, $to)]];
     }
 
     /**

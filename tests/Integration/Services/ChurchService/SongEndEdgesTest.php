@@ -1227,6 +1227,24 @@ class SongEndEdgesTest extends TestCase
             CueSafeExtractionPlan::unresolvedEdges($plan['cue_edge_widening']));
     }
 
+    /** A song runs on to the talking after it, so a first word drawn out there could have placed the end. */
+    #[Test]
+    #[TestWith([1584.13, true], 'the first word after the song')]
+    #[TestWith([1586.0, false], 'a later word')]
+    public function a_drawn_out_word_in_the_talking_after_a_song_is_reviewed_only_where_the_song_could_end_on_it(float $from, bool $reviewed): void
+    {
+        $sung = ['start' => 1574.10, 'end' => 1576.10, 'text' => 'Hallelujah.'];
+        $talk = ['start' => 1584.13, 'end' => 1593.26, 'text' => 'And now let us pray together.'];
+        $section = $this->song(1514.10, 1576.10, [$sung, $talk], [[1500, 1610, self::LOUD]]);
+        $this->bank($section, 1576.10, [['start' => 1574.24, 'end' => 1576.09, 'word' => ' Hallelujah.']]);
+        $said = [['start' => 1584.13, 'end' => 1584.5, 'word' => ' And'], ['start' => 1584.6, 'end' => 1585.0, 'word' => ' now']];
+        $this->bank($section, 1584.13, [...($reviewed ? [] : $said), ['start' => $from, 'end' => 1590.0, 'word' => ' let'], ['start' => 1590.1, 'end' => 1590.5, 'word' => ' us']], unusable: true);
+
+        $plan = app(CueSafeExtractionPlan::class)->forSection($section);
+
+        self::assertCount($reviewed ? 1 : 0, CueSafeExtractionPlan::unresolvedEdges($plan['cue_edge_widening']), json_encode($plan, JSON_THROW_ON_ERROR));
+    }
+
     /**
      * Canary 12, 1311 §4875 (B1): the decode lost "And Naomi I'm going to put the same questions
      * to you" (one 10 s smeared "Do"). The largest pause then sat after "…to you", ten seconds in.

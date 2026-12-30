@@ -180,6 +180,13 @@ final class SoundLevels
         return $samples !== [] && ! array_any($samples, fn (array $sample): bool => ! is_finite($sample['rms']) ? false : $sample['rms'] >= $this->threshold);
     }
 
+    /** Whether anything sounds between two times. A stretch the levels do not cover may; one shorter than they measure does not. */
+    public function soundBetween(float $from, float $to): bool
+    {
+        return $to - $from > self::MAXIMUM_SAMPLE_GAP ? ! $this->quietThroughout($from, $to)
+            : array_any($this->between($from, $to), fn (array $sample): bool => $sample['rms'] >= $this->threshold);
+    }
+
     /**
      * Whether the levels fall below their threshold for {@see self::SAME_WORD_QUIET} or longer between two times.
      */

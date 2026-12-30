@@ -63,6 +63,7 @@ class AnswerIdentity
                     array_filter($cues, static fn (array $cue): bool => $cue['end'] > $from && $cue['start'] < $to))),
                 'words' => $words,
                 ...(isset($entry['rejected_windows']) ? ['rejected_windows' => $entry['rejected_windows']] : []),
+                ...(isset($entry['could_be_between']) ? ['could_be_between' => $entry['could_be_between']] : []),
                 'timeline' => $timeline === null ? null : array_values(array_map(static fn (array $window): array => [round($window['start'], 3), round($window['music'], 3), round($window['speech'], 3)],
                     array_filter($timeline->windows, static fn (array $window): bool => $window['end'] > $from && $window['start'] < $to))),
                 'levels' => $levels === null ? null : [round($levels->threshold, 2), ...array_values(array_map(static fn (array $sample): array => [round($sample['time'], 2), round($sample['rms'], 2)],

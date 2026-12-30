@@ -56,7 +56,7 @@ final readonly class EdgeDecision
      *
      * @param  list<array<string,mixed>>  $audit
      * @param  'start'|'end'  $edge
-     * @param  list<array{start:float,end:float,window_rule?:string,word_timing?:string}>  $windows
+     * @param  list<array{start:float,end:float,window_rule?:string,word_timing?:string,unusable_stretches:list<array{0:float,1:float}>|null}>  $windows
      */
     public static function recordRejectedWindows(array &$audit, int $index, string $edge, float $original, float $time, array $windows): void
     {
@@ -71,6 +71,55 @@ final readonly class EdgeDecision
             return;
         }
         $audit[$key]['rejected_windows'] = [...($audit[$key]['rejected_windows'] ?? []), ...$windows];
+    }
+
+    /**
+     * Sends an edge to review where it rests on words whose times cannot be trusted, and forgets every other rejected
+     * decode. It rests on them where the edge would cross sound if they were said as early or as late as they could have
+     * been ({@see OutputEdgeEvidence::withUntrustedWordsMoved()}); a decode that kept no words cannot be tried, so any
+     * edge read from one is reviewed.
+     *
+     * @param  list<array<string,mixed>>  $audit
+     * @param  list<array{start_time:float,end_time:float}>  $detected
+     * @param  list<array{start_time:float,end_time:float}>  $spans
+     * @param  list<list<array{start_time:float,end_time:float}>>  $moved  The spans as they come out with those words moved
+     * @return list<array<string,mixed>>
+     */
+    public static function reviewUntrustedTimes(array $audit, array $detected, array $spans, array $moved, ?SoundLevels $levels): array
+    {
+        $rests = [];
+        foreach ($spans as $index => $span) {
+            foreach (['start', 'end'] as $edge) {
+                $times = [$span[$edge.'_time'], ...array_map(static fn (array $other): float => $other[$index][$edge.'_time'] ?? INF, $moved)];
+                [$from, $to] = [min($times), max($times)];
+                if ($to - $from > 0.001 && ($levels === null || $to === INF || $levels->soundBetween($from, $to))) {
+                    $rests[$index][$edge] = $to === INF ? [] : [round($from, 3), round($to, 3)];
+                    if (self::indexIn($audit, $index, $edge) === null) {
+                        $audit[] = self::placed($index, $edge, $detected[$index][$edge.'_time'], $span[$edge.'_time'], EdgeReason::UnusableWordTimes, self::NO_WORDS)->toArray();
+                    }
+                }
+            }
+        }
+
+        $reviewed = [];
+        foreach ($audit as $key => $entry) {
+            $lost = array_values(array_filter($entry['rejected_windows'] ?? [], static fn (array $window): bool => $window['unusable_stretches'] === null));
+            $range = $key === self::indexIn($audit, $entry['span_index'], $entry['edge']) ? $rests[$entry['span_index']][$entry['edge']] ?? null : null;
+            $reason = EdgeReason::of($entry);
+            unset($entry['rejected_windows']);
+            if ($lost === [] && $range === null) {
+                // An entry made only to carry the rejection has nothing else to say.
+                if ($reason !== EdgeReason::UnusableWordTimes) {
+                    $reviewed[] = $entry;
+                }
+
+                continue;
+            }
+            $entry = [...$entry, ...($lost === [] ? [] : ['rejected_windows' => $lost]), ...($range === null ? [] : ['could_be_between' => $range])];
+            $reviewed[] = $reason?->isUnresolved() ? $entry : [...$entry, 'proposed_reason' => $entry['reason'], 'reason' => EdgeReason::UnusableWordTimes->value];
+        }
+
+        return $reviewed;
     }
 
     /**
