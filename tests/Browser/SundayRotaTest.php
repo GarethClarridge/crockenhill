@@ -69,7 +69,7 @@ class SundayRotaTest extends DuskTestCase
         $this->assertSame(2, $plan->version);
     }
 
-    public function test_following_the_link_on_a_phone_opens_the_rota_at_the_coming_sunday(): void
+    public function test_following_the_link_opens_the_rota_at_its_heading(): void
     {
         $admin = User::factory()->crockenhillAdmin()->create();
         $today = CarbonImmutable::now('Europe/London')->startOfDay();
@@ -77,18 +77,20 @@ class SundayRotaTest extends DuskTestCase
         app(AddRotaYear::class)->execute($coming->year);
 
         $this->browse(function (Browser $browser) use ($admin): void {
-            $browser->loginAs($admin)
-                ->resize(390, 844)
-                ->visit('/church/members')
-                ->clickLink('Sunday rota')
-                ->waitForLocation('/admin/rota')
-                ->waitFor('[data-rota-cards] [data-coming]')
-                ->pause(500);
+            $browser->loginAs($admin);
 
-            $top = $browser->script("return document.querySelector('[data-rota-cards] [data-coming]').getBoundingClientRect().top")[0];
+            foreach (['[data-rota-cards]' => [390, 844], '[data-rota-table]' => [1366, 768]] as $layout => [$width, $height]) {
+                $browser->resize($width, $height)
+                    ->visit('/church/members')
+                    ->clickLink('Sunday rota')
+                    ->waitForLocation('/admin/rota')
+                    ->waitFor("{$layout} li, {$layout} tbody tr")
+                    ->pause(500);
+
+                $this->assertSame(0, (int) $browser->script('return window.scrollY')[0], "The page opens at the top in {$layout}.");
+            }
+
             $browser->resize(1920, 1080);
-
-            $this->assertEqualsWithDelta(16, $top, 60, 'The coming Sunday is at the top of the screen.');
         });
     }
 }

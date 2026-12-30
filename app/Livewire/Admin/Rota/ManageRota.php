@@ -40,6 +40,9 @@ class ManageRota extends Component
     #[Url(except: false)]
     public bool $gaps = false;
 
+    /** Show the Sundays before last Sunday too. */
+    public bool $showEarlier = false;
+
     public RotaServiceFormData $serviceForm;
 
     public RotaSundayFormData $sundayForm;
@@ -151,7 +154,12 @@ class ManageRota extends Component
             ->whereYear('date', $year)
             ->orderBy('date')
             ->get();
-        $sundays = $this->gaps ? $all->filter(fn (RotaSunday $sunday): bool => $this->hasGap($sunday, $today)) : $all;
+        $recent = $this->sinceLastSunday($all);
+        $sundays = match (true) {
+            $this->gaps => $all->filter(fn (RotaSunday $sunday): bool => $this->hasGap($sunday, $today)),
+            $this->showEarlier => $all,
+            default => $recent,
+        };
 
         $service = $this->editingServiceId === null ? null : RotaServicePlan::query()->with('sunday')->find($this->editingServiceId);
         $sunday = $this->editingSundayId === null ? null : RotaSunday::query()->find($this->editingSundayId);
@@ -159,6 +167,7 @@ class ManageRota extends Component
         return view('livewire.admin.rota.manage-rota', [
             'sundays' => $sundays,
             'today' => $today,
+            'earlierCount' => $this->gaps ? 0 : $all->count() - $recent->count(),
             'comingId' => $all->first(fn (RotaSunday $sunday): bool => $sunday->date->toDateString() >= $today)?->id,
             'yearOptions' => array_map(static fn (int $year): array => ['id' => $year, 'name' => (string) $year], $this->years()),
             'canAddYear' => $all->count() < count(AddRotaYear::sundaysIn($year)),
@@ -173,6 +182,20 @@ class ManageRota extends Component
             'sermonSeriesSuggestions' => $service === null ? [] : $this->seriesSuggestions(TalkType::Sermon, 'sermon_series'),
             'talkSeriesSuggestions' => $service === null ? [] : $this->seriesSuggestions(TalkType::ChildrensTalk, 'childrens_talk_series'),
         ])->layout('layouts.admin', ['title' => 'Sunday rota', 'heading' => 'Sunday rota']);
+    }
+
+    /**
+     * Last Sunday and everything after it, or the whole of a year that is over.
+     *
+     * @param  Collection<int, RotaSunday>  $sundays
+     * @return Collection<int, RotaSunday>
+     */
+    private function sinceLastSunday(Collection $sundays): Collection
+    {
+        $lastSunday = self::comingSunday()->subWeek()->toDateString();
+        $recent = $sundays->filter(fn (RotaSunday $sunday): bool => $sunday->date->toDateString() >= $lastSunday);
+
+        return $recent->isEmpty() ? $sundays : $recent;
     }
 
     private function hasGap(RotaSunday $sunday, string $today): bool

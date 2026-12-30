@@ -16,6 +16,7 @@ use App\Models\RotaSunday;
 use App\Models\Sermon;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Str;
 use Livewire\Livewire;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
@@ -467,6 +468,55 @@ class ManageRotaTest extends TestCase
                 'Leader', 'Preacher'],
             preg_match_all('/<dt[^>]*>([^<]+)</', $cards, $labels) ? $labels[1] : [],
         );
+    }
+
+    #[Test]
+    public function sundays_before_last_sunday_are_hidden_until_asked_for(): void
+    {
+        foreach (['2027-01-31', '2027-02-07', '2027-02-14', '2027-02-21'] as $date) {
+            RotaSunday::factory()->create(['date' => $date]);
+        }
+        $shown = fn ($page): array => $page->viewData('sundays')->map(fn (RotaSunday $sunday): string => $sunday->date->toDateString())->values()->all();
+
+        // On a Sunday, last Sunday is the one a week ago.
+        foreach (['2027-02-17 12:00:00', '2027-02-21 12:00:00'] as $now) {
+            $this->travelTo($now);
+            $page = Livewire::test(ManageRota::class)->assertSee('Show 2 earlier Sundays');
+            $this->assertSame(['2027-02-14', '2027-02-21'], $shown($page));
+
+            $page->toggle('showEarlier')->assertSee('Hide 2 earlier Sundays');
+            $this->assertSame(['2027-01-31', '2027-02-07', '2027-02-14', '2027-02-21'], $shown($page));
+
+            $page->set('gaps', true)->assertDontSee('earlier Sundays');
+        }
+    }
+
+    #[Test]
+    public function a_year_that_is_over_is_shown_in_full(): void
+    {
+        RotaSunday::factory()->create(['date' => '2026-01-04']);
+        RotaSunday::factory()->create(['date' => '2026-01-11']);
+        $this->travelTo('2027-02-17 12:00:00');
+
+        $page = Livewire::test(ManageRota::class, ['year' => '2026'])->assertDontSee('earlier Sunday');
+
+        $this->assertCount(2, $page->viewData('sundays'));
+    }
+
+    #[Test]
+    public function the_table_has_one_row_for_each_sunday_with_its_filled_in_details(): void
+    {
+        $sunday = RotaServicePlan::factory()->on('2027-01-03')->create(['leader' => 'Lee Leader', 'reader' => 'Rae Reader', 'needs_cover' => ['mission']])->sunday;
+        RotaServicePlan::factory()->evening()->create(['rota_sunday_id' => $sunday->id, 'not_held_here' => true, 'not_held_reason' => '5 Churches']);
+        RotaSunday::factory()->create(['date' => '2027-01-10']);
+
+        $table = Str::between(Livewire::test(ManageRota::class)->html(), 'data-rota-table', 'data-rota-cards');
+
+        $this->assertSame(2, substr_count($table, 'wire:key="rota-row-'));
+        preg_match_all('/<dt[^>]*>([^<]+)</', $table, $labels);
+        $this->assertSame(['Mission slot', 'Bible reader'], $labels[1]);
+        $this->assertStringContainsString('Lee Leader', $table);
+        $this->assertStringContainsString('No service at Crockenhill · 5 Churches', $table);
     }
 
     #[Test]
