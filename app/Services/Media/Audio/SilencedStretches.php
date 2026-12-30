@@ -26,7 +26,11 @@ class SilencedStretches
     /** A window's voice level is the one this share of it stays under. */
     private const float LOUD_SHARE = 0.9;
 
-    private const float CROSSFADE_SECONDS = 0.1;
+    /** Background that switches on and off is distracting, so it comes in and goes out slowly, outside the lost words. */
+    private const float CROSSFADE_SECONDS = 1.5;
+
+    /** Stretches nearer than this are put back as one, so the background stays between them (operator listening, 2026-12-30). */
+    private const float JOIN_SECONDS = 5.0;
 
     /**
      * Every stretch of at least `$windowSeconds` whose loud moments the model lowered by `$lossDb` or more.
@@ -75,15 +79,29 @@ class SilencedStretches
     }
 
     /**
-     * The treated sound with `$original` crossfaded in over each stretch. Both hold the same samples, and so does the output.
+     * The treated sound with `$original` faded in before each stretch and out after it, close stretches together. Both hold the same samples, and so does the output.
      *
      * @param  non-empty-list<array{start: float, end: float}>  $stretches
      */
     public function putBack(string $original, string $treated, array $stretches, string $output): string
     {
+        $joined = [];
+
+        foreach ($stretches as $stretch) {
+            $start = $stretch['start'] - self::CROSSFADE_SECONDS / 2;
+            $end = $stretch['end'] + self::CROSSFADE_SECONDS / 2;
+            $previous = array_key_last($joined);
+
+            if ($previous !== null && $start - $joined[$previous]['end'] < self::JOIN_SECONDS) {
+                $joined[$previous]['end'] = $end;
+            } else {
+                $joined[] = ['start' => $start, 'end' => $end];
+            }
+        }
+
         $share = implode('+', array_map(static fn (array $stretch): string => sprintf(
             'clip(min(t-%1$.3F,%2$.3F-t)/%3$.3F+0.5,0,1)', $stretch['start'], $stretch['end'], self::CROSSFADE_SECONDS,
-        ), $stretches));
+        ), $joined));
         $this->ffmpeg([
             '-y', '-i', $treated, '-i', $original, '-filter_complex',
             "[0:a]asetnsamples=n=240:p=0,volume='1-min(1,{$share})':eval=frame[treated];"

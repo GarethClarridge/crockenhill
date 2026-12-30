@@ -113,14 +113,18 @@ final readonly class AudioTreatmentSettings
 
     /**
      * These settings for a speech part whose treatment was already chosen: its own notches and exactly
-     * the denoise chosen for it (null for none), with no pause rule left to choose again.
+     * the denoise chosen for it (null for none), with no pause rule left to choose again. Its voice is levelled,
+     * unless the profile or the run sets its own dynamics.
      *
      * @param  list<string>  $notches
      */
     public function forChosenPart(array $notches, ?string $denoise): self
     {
+        $levelling = config('media-processing.speech_treatment.levelling');
+        $dynamics = $this->dynamics ?? (is_string($levelling) && $levelling !== '' ? $levelling : null);
+
         return new self($this->profile, $this->targetLufs, $this->truePeak, $this->lra, $this->maxGainDb,
-            $this->highPassHz, $this->humHz, $denoise, $this->deEss, $this->dynamics, [], $notches);
+            $this->highPassHz, $this->humHz, $denoise, $this->deEss, $dynamics, [], $notches);
     }
 
     /**

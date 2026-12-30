@@ -45,6 +45,7 @@ class MediaProcessingVersionTest extends TestCase
         config([
             'media-processing.speech_treatment.selection.hum_notch_db' => 99.0,
             'media-processing.speech_treatment.deep_filter.binary' => '/elsewhere/deep-filter',
+            'media-processing.speech_treatment.levelling' => 'dynaudnorm=f=999',
         ]);
 
         $this->assertSame($before, MediaProcessingVersion::signature());

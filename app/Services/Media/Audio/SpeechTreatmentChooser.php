@@ -26,7 +26,7 @@ use Symfony\Component\Process\Process;
  *    untreated (with its notches).
  * 4. Put back: a few windows can miss a voice the model wiped out, so where the kept model's version all but
  *    silenced a stretch, that stretch is transcribed both ways, and one that lost its words gets the part's own
- *    sound back (with today's tier). A silenced pause stays silent.
+ *    sound back, cleaned by a filter that lowers the noise without judging what is a voice. A silenced pause stays silent.
  *
  * Only the model's outcome is new audio: today's tier and untreated are what the
  * cut's own filter chain already does, so for those the choice is filters.
@@ -50,7 +50,7 @@ class SpeechTreatmentChooser
     /**
      * @param  list<array{start: float, end: float, text?: string}>  $cues  the service transcript's cues, on the input's axis
      * @param  bool  $transcriptReadable  false when the transcript could not be read at all: no cues then means no evidence, not a part with nothing to say
-     * @return array{choice: string, model_wav: string|null, notches: list<string>, afftdn: string|null, working_gain_db: float, pause_relative: float|null, hum: array<string, mixed>, hum_after_notch: array<string, mixed>|null, windows: list<array{start: float, end: float}>, short_of_windows: bool, references: int, short_of_references: bool, transcript_readable: bool, checked: bool, denoiser_sha256: string|null, silenced: list<array{start: float, end: float, kept: float|null, put_back: bool}>, scores: array<string, float|null>, thresholds: array<string, float|int>}
+     * @return array{choice: string, model_wav: string|null, notches: list<string>, afftdn: string|null, working_gain_db: float, pause_relative: float|null, hum: array<string, mixed>, hum_after_notch: array<string, mixed>|null, windows: list<array{start: float, end: float}>, short_of_windows: bool, references: int, short_of_references: bool, transcript_readable: bool, checked: bool, denoiser_sha256: string|null, silenced: list<array{start: float, end: float, kept: float|null, put_back: bool}>, scores: array<string, float|null>, thresholds: array<string, float|int|string>}
      *
      * @throws DenoiserUnavailableException when the model cannot treat the part
      */
@@ -112,8 +112,7 @@ class SpeechTreatmentChooser
             $lost = array_values(array_filter($silenced, static fn (array $stretch): bool => $stretch['put_back']));
 
             if ($lost !== []) {
-                $tier = $pauseRelative === null ? null : $settings->denoiseForPause($pauseRelative);
-                $own = $tier === null ? $prepared : $this->render($prepared, 0.0, $duration, ['afftdn='.$tier], $workDirectory.'/own.wav');
+                $own = $this->render($prepared, 0.0, $duration, $thresholds['put_back_filters'] === '' ? [] : [$thresholds['put_back_filters']], $workDirectory.'/own.wav');
                 $model = $this->silenced->putBack($own, $model, $lost, $workDirectory.'/put-back.wav');
             }
         }
@@ -141,7 +140,7 @@ class SpeechTreatmentChooser
     }
 
     /**
-     * @return array{hum_notch_db: float, min_content_words_kept: float, min_window_content_words: int, window_seconds: float, min_windows: int, max_windows: int, min_references: int, silenced_db: float, silenced_window_seconds: float, silenced_min_content_words: int}
+     * @return array{hum_notch_db: float, min_content_words_kept: float, min_window_content_words: int, window_seconds: float, min_windows: int, max_windows: int, min_references: int, silenced_db: float, silenced_window_seconds: float, silenced_min_content_words: int, put_back_filters: string}
      */
     public function thresholds(): array
     {
@@ -158,6 +157,7 @@ class SpeechTreatmentChooser
             'silenced_db' => (float) ($config['silenced_db'] ?? 20.0),
             'silenced_window_seconds' => (float) ($config['silenced_window_seconds'] ?? 5.0),
             'silenced_min_content_words' => (int) ($config['silenced_min_content_words'] ?? 3),
+            'put_back_filters' => (string) ($config['put_back_filters'] ?? 'highpass=f=80,afftdn=nr=24:nf=-28:tn=1'),
         ];
     }
 

@@ -502,7 +502,15 @@ return [
             'silenced_window_seconds' => 5.0,
             // Fewer content words than this is what a transcriber invents on a pause ("Thank you").
             'silenced_min_content_words' => 3,
+            // How a put-back stretch is cleaned. Chosen by ear on both Christmas talks (12-30, blind) over the
+            // gentler tier in the stretch or across the whole talk.
+            'put_back_filters' => 'highpass=f=80,afftdn=nr=24:nf=-28:tn=1',
         ],
+        // Evens out the voice inside a speech part after its noise is dealt with, as parts are already evened with each
+        // other; null turns it off. Slow (a 15 s window), and sound below the threshold is not raised. Heard 12-30: a
+        // two-minute reading was not good enough without it, and it sounded wrong in none of eight loudness-matched
+        // clips. It stays out of `audio_treatment`, whose signature would discard every run's banked edge evidence.
+        'levelling' => 'dynaudnorm=f=500:g=31:p=0.7:m=14:t=0.007',
         // The DeepFilterNet CLI (`deep-filter`), pinned per architecture in the images (B21).
         'deep_filter' => [
             'binary' => env('DEEP_FILTER_BINARY', '/usr/local/bin/deep-filter'),
