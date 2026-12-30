@@ -7,11 +7,15 @@ namespace Tests\Feature\Console;
 use App\Enums\MediaType;
 use App\Enums\ProcessingIntent;
 use App\Enums\ProcessingStatus;
+use App\Enums\SermonPublicationState;
+use App\Enums\ServiceSectionPublicationStatus;
 use App\Enums\ServiceSectionType;
 use App\Jobs\ExtractSermon;
 use App\Jobs\PrepareSectionPublicationCandidates;
 use App\Models\MediaProcessingLog;
+use App\Models\Sermon;
 use App\Models\ServiceSection;
+use App\Services\ChurchService\SectionPublication\TalkPublicationHandler;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Storage;
@@ -65,6 +69,52 @@ class RecutSectionCandidatesCommandTest extends TestCase
         $this->artisan('sections:recut', ['processing_ids' => [$run->processing_id], '--dry-run' => true])
             ->expectsOutputToContain('would re-cut')
             ->assertExitCode(0);
+
+        Bus::assertNothingDispatched();
+    }
+
+    #[Test]
+    public function it_names_the_sections_to_cut_even_though_their_cut_has_not_moved(): void
+    {
+        $run = $this->finishedRun();
+        $other = $this->finishedRun();
+        $section = $run->serviceSections()->sole();
+
+        $this->artisan('sections:recut', ['processing_ids' => [$run->processing_id, $other->processing_id], '--section' => [(string) $section->id]])
+            ->assertExitCode(0);
+
+        Bus::assertDispatched(PrepareSectionPublicationCandidates::class, static fn (PrepareSectionPublicationCandidates $job): bool => $job->processingLog->is($run) && $job->recutSectionIds === [$section->id]);
+        Bus::assertDispatched(PrepareSectionPublicationCandidates::class, static fn (PrepareSectionPublicationCandidates $job): bool => $job->processingLog->is($other) && $job->recutSectionIds === []);
+    }
+
+    #[Test]
+    public function it_refuses_a_named_section_that_is_not_a_clip_of_the_runs_given(): void
+    {
+        $run = $this->finishedRun();
+        $elsewhere = $this->finishedRun()->serviceSections()->sole();
+        $sermon = ServiceSection::factory()->create(['media_processing_log_id' => $run->id, 'section_type' => ServiceSectionType::Sermon->value]);
+
+        foreach ([(string) $elsewhere->id, (string) $sermon->id, 'x'] as $id) {
+            $this->artisan('sections:recut', ['processing_ids' => [$run->processing_id], '--section' => [$id]])
+                ->expectsOutputToContain("Section {$id} is not a song or talk of these runs")
+                ->assertExitCode(1);
+        }
+
+        Bus::assertNothingDispatched();
+    }
+
+    /** {@see TalkPublicationHandler::refreshPublished()} never replaces a talk the public can hear. */
+    #[Test]
+    public function it_refuses_a_named_talk_that_is_already_public(): void
+    {
+        $run = $this->finishedRun();
+        $talk = Sermon::factory()->create(['publication_state' => SermonPublicationState::Published]);
+        $section = $run->serviceSections()->sole();
+        $section->update(['section_type' => ServiceSectionType::ShortTalk->value, 'published_sermon_id' => $talk->id, 'publication_status' => ServiceSectionPublicationStatus::Published->value, 'published_at' => now(), 'extracted_at' => now(), 'extracted_video_path' => 'talk.mp4', 'extracted_audio_path' => 'talk.mp3']);
+
+        $this->artisan('sections:recut', ['processing_ids' => [$run->processing_id], '--section' => [(string) $section->id]])
+            ->expectsOutputToContain('already public')
+            ->assertExitCode(1);
 
         Bus::assertNothingDispatched();
     }

@@ -92,6 +92,14 @@ class PrepareSectionPublicationCandidates extends ProcessingJob implements Shoul
      */
     private array $chainedPublications = [];
 
+    /**
+     * Sections cut again even though their planned cut has not moved: a change to how sound is treated
+     * leaves the plan as it was, so nothing else would replace a clip made before it.
+     *
+     * @var list<int>
+     */
+    public array $recutSectionIds = [];
+
     public function __construct(
         public MediaProcessingLog $processingLog,
         public bool $standalone = false,
@@ -108,8 +116,10 @@ class PrepareSectionPublicationCandidates extends ProcessingJob implements Shoul
      * the batch root the run was staged under. Dispatch inside the run's own
      * recorded context so the payload carries it, exactly as
      * {@see ProcessingRunOrchestrator} does for a retry.
+     *
+     * @param  list<int>  $recutSectionIds  sections to cut again even if their cut has not moved
      */
-    public static function dispatchStandalone(MediaProcessingLog $processingLog): void
+    public static function dispatchStandalone(MediaProcessingLog $processingLog, array $recutSectionIds = []): void
     {
         if (! self::registerHistoricNestedJob($processingLog)) {
             return;
@@ -118,23 +128,27 @@ class PrepareSectionPublicationCandidates extends ProcessingJob implements Shoul
         $stagingContext = $processingLog->historicStagingContext();
 
         if (! $stagingContext instanceof HistoricStagingContext) {
-            self::dispatchPrepared($processingLog);
+            self::dispatchPrepared($processingLog, $recutSectionIds);
 
             return;
         }
 
         app(HistoricStagingContextRegistry::class)->within(
             $stagingContext,
-            static fn (): null => self::dispatchPrepared($processingLog),
+            static fn (): null => self::dispatchPrepared($processingLog, $recutSectionIds),
         );
     }
 
     /**
      * Queue the standalone preparation on the lane that owns this run.
+     *
+     * @param  list<int>  $recutSectionIds
      */
-    private static function dispatchPrepared(MediaProcessingLog $processingLog): null
+    private static function dispatchPrepared(MediaProcessingLog $processingLog, array $recutSectionIds): null
     {
-        $pendingDispatch = self::dispatch($processingLog, true);
+        $job = new self($processingLog, true);
+        $job->recutSectionIds = $recutSectionIds;
+        $pendingDispatch = dispatch($job);
         $queue = $processingLog->historic_import_operation_id === null
             ? (string) config('media-processing.queues.livestream', 'livestream-processing')
             : app(HistoricProcessingThroughput::class)->queueForClass(self::class);
@@ -734,7 +748,7 @@ class PrepareSectionPublicationCandidates extends ProcessingJob implements Shoul
 
     private function shouldReuseExtractedMedia(ServiceSection $section, SectionPublicationHandler $handler): bool
     {
-        if (! $handler->hasReusableExtractedMedia($section)) {
+        if (in_array($section->id, $this->recutSectionIds, true) || ! $handler->hasReusableExtractedMedia($section)) {
             return false;
         }
 

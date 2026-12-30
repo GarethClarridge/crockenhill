@@ -1510,6 +1510,7 @@ class PrepareSectionPublicationCandidatesTest extends TestCase
                 'processing_id' => $processingLog->processing_id,
                 'media_signature' => $section->mediaSignature(),
                 ...$this->cutUnderCurrentProcessing(),
+                PublicationCandidate::DIGESTS_KEY => PublicationCandidate::digests($section, 'public'),
                 'segments' => [['start_time' => 117.5, 'end_time' => 420.0]],
             ],
         ]);
@@ -1541,6 +1542,83 @@ class PrepareSectionPublicationCandidatesTest extends TestCase
         );
 
         $this->assertEquals([['start_time' => 120.0, 'end_time' => 420.0]], $section->refresh()->metadata->raw['publication_candidate_extraction']['segments']);
+    }
+
+    /** Talk 1352, 2026-12-30: noise removal had silenced a remark, and its cut had not moved, so nothing would cut it again. */
+    #[Test]
+    public function media_whose_cut_has_not_moved_is_cut_again_only_when_its_section_is_named(): void
+    {
+        Storage::fake('local');
+        Storage::fake('public');
+        config([
+            'media-processing.storage.temp_disk' => 'local',
+            'media-processing.storage.sermon_disk' => 'public',
+            'media-processing.section_publishing.enabled' => true,
+            'media-processing.section_publishing.handlers' => ['short_talk' => TalkPublicationHandler::class],
+            'media-processing.speaker_identification.enabled' => false,
+        ]);
+        $processingLog = MediaProcessingLog::factory()->livestream()->processing()->create(['source_file_path' => 'livestreams/source.mp4']);
+        Storage::disk('local')->put('livestreams/source.mp4', 'source-video');
+        Storage::disk('public')->put('sermons/sections/kept/video.mp4', 'kept-video');
+        Storage::disk('public')->put('sermons/sections/kept/audio.mp3', 'kept-audio');
+        $section = ServiceSection::factory()->create([
+            'media_processing_log_id' => $processingLog->id,
+            'section_type' => ServiceSectionType::ShortTalk->value,
+            'status' => ServiceSectionStatus::Identified->value,
+            'needs_manual_review' => false,
+            'publication_status' => ServiceSectionPublicationStatus::PendingApproval->value,
+            'asset_disk' => 'public',
+            'extracted_video_path' => 'sermons/sections/kept/video.mp4',
+            'extracted_audio_path' => 'sermons/sections/kept/audio.mp3',
+            'start_time' => 120.0,
+            'end_time' => 420.0,
+        ]);
+        $section->metadata = ServiceSectionMetadata::fromArray([
+            'confidence_level' => 'high',
+            'publication_candidate_extraction' => [
+                'processing_id' => $processingLog->processing_id,
+                'media_signature' => $section->mediaSignature(),
+                ...$this->cutUnderCurrentProcessing(),
+                PublicationCandidate::DIGESTS_KEY => PublicationCandidate::digests($section, 'public'),
+                'segments' => [['start_time' => 120.0, 'end_time' => 420.0]],
+            ],
+        ]);
+        $section->save();
+        $this->bankNoWordOutputEdges($processingLog);
+        $expectedAudioPath = 'section-publications/'.$section->id.'-0123456789abcdef/'.$processingLog->processing_id.'_section_'.$section->id.'.mp3';
+        Storage::disk('local')->put($expectedAudioPath, 'fresh-section-audio');
+        Storage::disk('local')->put('temp/section-video.mp4', 'fresh-section-video');
+        $videoExtractor = $this->createMock(VideoExtractionService::class);
+        $videoExtractor->expects($this->once())
+            ->method('extractMedia')
+            ->with($this->anything(), $this->callback(fn (array $segments): bool => $segments[0]['start_time'] === 120.0), $this->anything(), $this->anything())
+            ->willReturn(new ExtractedMedia('temp/section-video.mp4', 'temp/section-audio.mp3'));
+        $videoExtractor->method('storePublicAudio')->willReturn([
+            'audio_path' => $expectedAudioPath,
+            'full_path' => Storage::disk('local')->path($expectedAudioPath),
+            'original_size' => 1024,
+            'final_size' => 1024,
+            'compression_applied' => false,
+            'compression_ratio' => 1.0,
+            'valid_for_transcription' => true,
+        ]);
+
+        $prepare = static function (array $recutSectionIds) use ($processingLog, $videoExtractor): void {
+            $job = new PrepareSectionPublicationCandidates($processingLog->refresh());
+            $job->recutSectionIds = $recutSectionIds;
+            $job->handle(
+                $videoExtractor,
+                app(StorageAdapterHelper::class),
+                app(SectionPublicationHandlerFactory::class),
+                app(ServiceSectionPublicationTransitionService::class)
+            );
+        };
+
+        $prepare([$section->id + 1]);
+        $this->assertSame('sermons/sections/kept/audio.mp3', $section->refresh()->extracted_audio_path);
+
+        $prepare([$section->id]);
+        $this->assertSame($expectedAudioPath, $section->refresh()->extracted_audio_path);
     }
 
     /**
