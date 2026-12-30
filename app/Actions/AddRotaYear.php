@@ -27,9 +27,15 @@ class AddRotaYear
             );
 
             $plans = [];
-            foreach (RotaSunday::query()->whereIn('date', $dates)->pluck('id') as $sundayId) {
+            foreach (RotaSunday::query()->whereIn('date', $dates)->get() as $sunday) {
                 foreach (RotaServicePlan::SERVICES as $service) {
-                    $plans[] = ['rota_sunday_id' => $sundayId, 'service' => $service->value, 'needs_cover' => '[]', ...$timestamps];
+                    $plans[] = [
+                        'rota_sunday_id' => $sunday->id,
+                        'service' => $service->value,
+                        'communion' => RotaServicePlan::usuallyHasCommunion($sunday->date, $service),
+                        'needs_cover' => '[]',
+                        ...$timestamps,
+                    ];
                 }
             }
             RotaServicePlan::query()->insertOrIgnore($plans);

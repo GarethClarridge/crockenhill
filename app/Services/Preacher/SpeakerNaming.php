@@ -146,11 +146,11 @@ class SpeakerNaming
                 'spoken_name' => $plan->plannedPreacher(),
             ];
         }
-        if (in_array('childrens_talk', $roles, true) && ! $plan->needsCover(RotaRole::ChildrensTalk) && filled($plan->childrens_talk_speaker)) {
+        if (in_array('childrens_talk', $roles, true) && ! $plan->needsCover(RotaRole::ChildrensTalk) && filled($plan->plannedChildrensTalkSpeaker())) {
             $written[] = [
-                'preacher_ids' => $this->candidateIds($plan->childrens_talk_speaker),
+                'preacher_ids' => $plan->childrens_talk_preacher_id === null ? $this->candidateIds($plan->plannedChildrensTalkSpeaker()) : [$plan->childrens_talk_preacher_id],
                 'exact_service' => true,
-                'spoken_name' => $plan->childrens_talk_speaker,
+                'spoken_name' => $plan->plannedChildrensTalkSpeaker(),
             ];
         }
 

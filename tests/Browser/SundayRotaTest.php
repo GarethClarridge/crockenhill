@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Browser;
 
+use App\Models\Preacher;
 use App\Models\RotaServicePlan;
 use App\Models\User;
 use Carbon\CarbonImmutable;
@@ -25,10 +26,11 @@ class SundayRotaTest extends DuskTestCase
         if ($full->year !== $gap->year) {
             [$gap, $full] = [$gap->addWeeks(2), $full->addWeeks(2)];
         }
+        $leader = Preacher::factory()->create(['name' => 'Pru Listed']);
         $plan = RotaServicePlan::factory()->on($gap->toDateString())->create(['leader' => 'Lee Leader']);
         RotaServicePlan::factory()->on($full->toDateString())->create(['leader' => 'Fay Full', 'preacher_name' => 'Pat Preacher']);
 
-        $this->browse(function (Browser $browser) use ($admin, $gap, $plan): void {
+        $this->browse(function (Browser $browser) use ($admin, $gap, $leader, $plan): void {
             $browser->loginAs($admin)
                 ->visit('/church/members')
                 ->clickLink('Sunday rota')
@@ -42,6 +44,8 @@ class SundayRotaTest extends DuskTestCase
             $edit = "[data-rota-table] button[wire\\:click='editService({$plan->id})']";
             $browser->click($edit)
                 ->waitFor('[data-rota-editor]')
+                ->select('#serviceForm-leaderId', (string) $leader->id)
+                ->waitUntilMissing('#serviceForm-leader')
                 ->type('#serviceForm-visitingPreacher', 'Vic Visitor')
                 ->assertMissing('#serviceForm-communionLeader')
                 ->check('#serviceForm-communion')
@@ -58,6 +62,7 @@ class SundayRotaTest extends DuskTestCase
                 ->waitUntilMissing('[data-rota-editor]');
         });
 
+        $this->assertSame($leader->id, $plan->refresh()->leader_preacher_id);
         $this->assertSame('Vic Visitor', $plan->refresh()->preacher_name);
         $this->assertSame('Lou Table', $plan->communion_leader);
         $this->assertSame(2, $plan->version);

@@ -1099,11 +1099,16 @@ CREATE TABLE `rota_service_plans` (
   `rota_sunday_id` bigint unsigned NOT NULL,
   `service` varchar(10) COLLATE utf8mb4_unicode_ci NOT NULL,
   `leader` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `leader_preacher_id` bigint unsigned DEFAULT NULL,
   `preacher_id` bigint unsigned DEFAULT NULL,
   `preacher_name` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `sermon_series` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `sermon_title` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `passage` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `reader` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `childrens_talk_speaker` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `childrens_talk_preacher_id` bigint unsigned DEFAULT NULL,
+  `childrens_talk_series` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `childrens_talk_subject` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `mission_speaker` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `mission_partner` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
@@ -1121,6 +1126,10 @@ CREATE TABLE `rota_service_plans` (
   PRIMARY KEY (`id`),
   UNIQUE KEY `rota_service_plans_rota_sunday_id_service_unique` (`rota_sunday_id`,`service`),
   KEY `rota_service_plans_preacher_id_foreign` (`preacher_id`),
+  KEY `rota_service_plans_leader_preacher_id_foreign` (`leader_preacher_id`),
+  KEY `rota_service_plans_childrens_talk_preacher_id_foreign` (`childrens_talk_preacher_id`),
+  CONSTRAINT `rota_service_plans_childrens_talk_preacher_id_foreign` FOREIGN KEY (`childrens_talk_preacher_id`) REFERENCES `preachers` (`id`) ON DELETE SET NULL,
+  CONSTRAINT `rota_service_plans_leader_preacher_id_foreign` FOREIGN KEY (`leader_preacher_id`) REFERENCES `preachers` (`id`) ON DELETE SET NULL,
   CONSTRAINT `rota_service_plans_preacher_id_foreign` FOREIGN KEY (`preacher_id`) REFERENCES `preachers` (`id`) ON DELETE SET NULL,
   CONSTRAINT `rota_service_plans_rota_sunday_id_foreign` FOREIGN KEY (`rota_sunday_id`) REFERENCES `rota_sundays` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -2055,3 +2064,5 @@ INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_12_05_170000_creat
 INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_12_23_140000_drop_unused_tables',124);
 INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_12_30_120000_create_rota_tables',125);
 INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_12_30_130000_add_2027_to_the_sunday_rota',126);
+INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_12_30_140000_add_people_series_and_titles_to_the_rota',127);
+INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_12_30_150000_plan_usual_communion_on_the_rota',127);

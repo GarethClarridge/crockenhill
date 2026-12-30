@@ -7,6 +7,7 @@ namespace App\Models;
 use App\Contracts\RotaEntry;
 use App\Enums\RotaRole;
 use App\Enums\SermonService;
+use Carbon\CarbonInterface;
 use Database\Factories\RotaServicePlanFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -24,12 +25,17 @@ use Illuminate\Support\Carbon;
  * @property int $rota_sunday_id
  * @property SermonService $service
  * @property string|null $leader
+ * @property int|null $leader_preacher_id
  * @property int|null $preacher_id
- * @property string|null $preacher_name As typed for a visitor, or the chosen preacher's name when saved
+ * @property string|null $preacher_name As typed, or the chosen preacher's name when saved, as for the leader and children's talk
+ * @property string|null $sermon_series
+ * @property string|null $sermon_title
  * @property string|null $passage
  * @property string|null $reader
  * @property string|null $childrens_talk_speaker
- * @property string|null $childrens_talk_subject
+ * @property int|null $childrens_talk_preacher_id
+ * @property string|null $childrens_talk_series
+ * @property string|null $childrens_talk_subject Its title
  * @property string|null $mission_speaker
  * @property string|null $mission_partner The organisation or person the slot is about
  * @property string|null $prayer_topics Evenings only; mornings have the children's talk and mission instead
@@ -45,6 +51,8 @@ use Illuminate\Support\Carbon;
  * @property Carbon|null $updated_at
  * @property-read RotaSunday $sunday
  * @property-read Preacher|null $preacher
+ * @property-read Preacher|null $leaderProfile
+ * @property-read Preacher|null $childrensTalkProfile
  * @property-read RotaChange|null $latestChange
  */
 class RotaServicePlan extends Model implements RotaEntry
@@ -68,11 +76,16 @@ class RotaServicePlan extends Model implements RotaEntry
         'rota_sunday_id',
         'service',
         'leader',
+        'leader_preacher_id',
         'preacher_id',
         'preacher_name',
+        'sermon_series',
+        'sermon_title',
         'passage',
         'reader',
         'childrens_talk_speaker',
+        'childrens_talk_preacher_id',
+        'childrens_talk_series',
         'childrens_talk_subject',
         'mission_speaker',
         'mission_partner',
@@ -92,12 +105,24 @@ class RotaServicePlan extends Model implements RotaEntry
         return [
             'rota_sunday_id' => 'integer',
             'service' => SermonService::class,
+            'leader_preacher_id' => 'integer',
             'preacher_id' => 'integer',
+            'childrens_talk_preacher_id' => 'integer',
             'communion' => 'boolean',
             'needs_cover' => 'array',
             'not_held_here' => 'boolean',
             'version' => 'integer',
         ];
+    }
+
+    /** Communion is usually on the first Sunday evening and the third Sunday morning of the month. */
+    public static function usuallyHasCommunion(CarbonInterface $sunday, SermonService $service): bool
+    {
+        return match ($service) {
+            SermonService::Evening => $sunday->day <= 7,
+            SermonService::Morning => $sunday->day >= 15 && $sunday->day <= 21,
+            SermonService::Other => false,
+        };
     }
 
     /** The plan for a service, matched by date and by morning or evening. An `other` service has none. */
@@ -108,7 +133,7 @@ class RotaServicePlan extends Model implements RotaEntry
         }
 
         return self::query()
-            ->with(['preacher', 'sunday'])
+            ->with(['preacher', 'leaderProfile', 'childrensTalkProfile', 'sunday'])
             ->where('service', $service)
             ->whereHas('sunday', fn ($query) => $query->whereDate('date', $date))
             ->first();
@@ -126,6 +151,18 @@ class RotaServicePlan extends Model implements RotaEntry
         return $this->belongsTo(Preacher::class);
     }
 
+    /** @return BelongsTo<Preacher, $this> */
+    public function leaderProfile(): BelongsTo
+    {
+        return $this->belongsTo(Preacher::class, 'leader_preacher_id');
+    }
+
+    /** @return BelongsTo<Preacher, $this> */
+    public function childrensTalkProfile(): BelongsTo
+    {
+        return $this->belongsTo(Preacher::class, 'childrens_talk_preacher_id');
+    }
+
     /** @return HasOne<RotaChange, $this> */
     public function latestChange(): HasOne
     {
@@ -137,10 +174,26 @@ class RotaServicePlan extends Model implements RotaEntry
         return $this->preacher->name ?? $this->preacher_name;
     }
 
-    /** The children's talk speaker and subject on one line. */
+    public function plannedLeader(): ?string
+    {
+        return $this->leaderProfile->name ?? $this->leader;
+    }
+
+    public function plannedChildrensTalkSpeaker(): ?string
+    {
+        return $this->childrensTalkProfile->name ?? $this->childrens_talk_speaker;
+    }
+
+    /** The sermon's series and title on one line. */
+    public function sermon(): ?string
+    {
+        return implode(' · ', array_filter([$this->sermon_series, $this->sermon_title])) ?: null;
+    }
+
+    /** The children's talk speaker, series and title on one line. */
     public function childrensTalk(): ?string
     {
-        return implode(' · ', array_filter([$this->childrens_talk_speaker, $this->childrens_talk_subject])) ?: null;
+        return implode(' · ', array_filter([$this->plannedChildrensTalkSpeaker(), $this->childrens_talk_series, $this->childrens_talk_subject])) ?: null;
     }
 
     /** The mission speaker and partner on one line. */
@@ -154,11 +207,11 @@ class RotaServicePlan extends Model implements RotaEntry
         return $this->service === SermonService::Morning;
     }
 
-    /** Who is down for a role, with the subject of a talk. */
+    /** Who is down for a role, with what a talk is about. */
     public function planned(RotaRole $role): ?string
     {
         return match ($role) {
-            RotaRole::Leader => $this->leader,
+            RotaRole::Leader => $this->plannedLeader(),
             RotaRole::Preacher => $this->plannedPreacher(),
             RotaRole::Reader => $this->reader,
             RotaRole::ChildrensTalk => $this->childrensTalk(),
@@ -171,7 +224,7 @@ class RotaServicePlan extends Model implements RotaEntry
 
     public function notHeldLabel(): ?string
     {
-        return $this->not_held_here ? implode(' · ', array_filter(['Not held here', $this->not_held_reason])) : null;
+        return $this->not_held_here ? implode(' · ', array_filter(['No service at Crockenhill', $this->not_held_reason])) : null;
     }
 
     public function needsCover(RotaRole $role): bool
@@ -183,7 +236,7 @@ class RotaServicePlan extends Model implements RotaEntry
     public function hasGap(): bool
     {
         return ! $this->not_held_here
-            && ($this->needs_cover !== [] || blank($this->leader) || blank($this->plannedPreacher()));
+            && ($this->needs_cover !== [] || blank($this->plannedLeader()) || blank($this->plannedPreacher()));
     }
 
     /** Adding a year makes an empty plan for every service, which says nothing about any of them. */
@@ -197,17 +250,18 @@ class RotaServicePlan extends Model implements RotaEntry
         $cover = array_map(static fn (string $role): string => RotaRole::from($role)->label(), $this->needs_cover);
 
         return [
-            'Leader' => $this->leader,
-            'Preacher' => $this->preacher_id === null && $this->preacher_name !== null
-                ? $this->preacher_name.' (visitor)'
-                : $this->plannedPreacher(),
-            'Passage' => $this->passage,
-            'Bible reader' => $this->reader,
-            'Children’s talk' => $this->childrens_talk_speaker,
-            'Children’s talk subject' => $this->childrens_talk_subject,
-            'Mission' => $this->mission_speaker,
+            'Leader' => $this->listedOrTyped($this->leader_preacher_id, $this->plannedLeader()),
+            'Children’s talk speaker' => $this->listedOrTyped($this->childrens_talk_preacher_id, $this->plannedChildrensTalkSpeaker()),
+            'Children’s talk series' => $this->childrens_talk_series,
+            'Children’s talk title' => $this->childrens_talk_subject,
+            'Mission slot speaker' => $this->mission_speaker,
             'Mission partner' => $this->mission_partner,
             'Prayer topics' => $this->prayer_topics,
+            'Bible reader' => $this->reader,
+            'Preacher' => $this->listedOrTyped($this->preacher_id, $this->plannedPreacher()),
+            'Sermon series' => $this->sermon_series,
+            'Sermon title' => $this->sermon_title,
+            'Passage' => $this->passage,
             'Communion' => $this->communion ? 'Yes' : null,
             RotaRole::CommunionLeader->label() => $this->communion_leader,
             RotaRole::CommunionPrayer->label() => $this->communion_prayer,
@@ -215,6 +269,12 @@ class RotaServicePlan extends Model implements RotaEntry
             'Needs cover' => $cover === [] ? null : implode(', ', $cover),
             'Status' => $this->notHeldLabel(),
         ];
+    }
+
+    /** So the history shows when a name that was typed in is later chosen from the list. */
+    private function listedOrTyped(?int $preacherId, ?string $name): ?string
+    {
+        return $preacherId === null && $name !== null ? $name.' (typed in)' : $name;
     }
 
     public function changeKeys(): array

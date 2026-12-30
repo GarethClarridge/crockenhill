@@ -754,6 +754,10 @@ class SpeakerNamingTest extends TestCase
 
         $written = app(SpeakerNaming::class)->writtenEvidenceForSection($section);
         $this->assertSame(SpeakerNamingVerdict::PROPOSAL, $this->rule()->decide($written, [])->outcome);
+
+        // Somebody chosen from the list is that preacher, whatever name was saved with them.
+        $plan->update(['childrens_talk_preacher_id' => $brian->id]);
+        $this->assertSame([SpeakerNamingVerdict::NAMED, $brian->id], [$verdict()->outcome, $verdict()->preacherId]);
     }
 
     #[Test]

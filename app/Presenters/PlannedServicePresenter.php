@@ -53,13 +53,17 @@ class PlannedServicePresenter
 
         $rows = [
             $this->row('Status', $plan->notHeldLabel(), $recording !== null && $plan->not_held_here ? 'There is a recording' : null, true),
-            $this->row('Leader', $plan->leader),
-            $this->preacherRow($plan, $sermons),
-            $this->passageRow($plan, $sermons),
-            $this->row('Bible reader', $plan->reader),
-            $this->talkRow('Children’s talk', TalkType::ChildrensTalk, $plan->childrensTalk(), $plan->childrens_talk_speaker, $recording),
-            $this->talkRow('Mission', TalkType::PartnerUpdate, $plan->mission(), $plan->mission_speaker, $recording),
+            $this->row('Leader', $plan->plannedLeader()),
+            $this->talkRow('Children’s talk', TalkType::ChildrensTalk, $plan->childrensTalk(), $plan->plannedChildrensTalkSpeaker(), $plan->childrens_talk_preacher_id, $recording),
+            $this->talkRow('Mission slot', TalkType::PartnerUpdate, $plan->mission(), $plan->mission_speaker, null, $recording),
             $this->row('Prayer topics', $plan->prayer_topics),
+            $this->row('Bible reader', $plan->reader),
+            $this->preacherRow($plan, $sermons),
+            // Shown side by side but never called different: the same title is often worded two ways.
+            $this->row('Sermon', $plan->sermon(), $sermons->map(
+                fn (Sermon $sermon): string => implode(' · ', array_filter([$sermon->series, $sermon->title])),
+            )->filter()->implode(', ') ?: null),
+            $this->passageRow($plan, $sermons),
             $this->row('Communion', $this->plannedCommunion($plan, $communionRecorded), $communionRecorded ? 'Yes' : null, ! $plan->communion),
         ];
 
@@ -98,7 +102,7 @@ class PlannedServicePresenter
     }
 
     /** @return PlannedRow */
-    private function talkRow(string $label, TalkType $type, ?string $planned, ?string $plannedSpeaker, ?MediaProcessingLog $recording): array
+    private function talkRow(string $label, TalkType $type, ?string $planned, ?string $plannedSpeaker, ?int $plannedSpeakerId, ?MediaProcessingLog $recording): array
     {
         $speakers = collect($recording->serviceSections ?? [])
             ->filter(fn (ServiceSection $section): bool => $section->publicationTalkType() === $type)
@@ -110,7 +114,7 @@ class PlannedServicePresenter
             $planned,
             $speakers->pluck('preacher_name')->unique()->implode(', ') ?: null,
             $plannedSpeaker !== null && ! $speakers->contains(
-                fn (array $speaker): bool => $this->samePerson($plannedSpeaker, null, $speaker['preacher_name'], $speaker['preacher_id']),
+                fn (array $speaker): bool => $this->samePerson($plannedSpeaker, $plannedSpeakerId, $speaker['preacher_name'], $speaker['preacher_id']),
             ),
         );
     }
