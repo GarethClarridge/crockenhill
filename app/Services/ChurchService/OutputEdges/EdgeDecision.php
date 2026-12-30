@@ -79,17 +79,20 @@ final readonly class EdgeDecision
      * been ({@see OutputEdgeEvidence::withUntrustedWordsMoved()}); a decode that kept no words cannot be tried, so any
      * edge read from one is reviewed.
      *
+     * A song's end is reviewed only for such a lost decode. It is read from the music as well as the words, and every one
+     * heard of those that badly timed words could have moved was right (#1561).
+     *
      * @param  list<array<string,mixed>>  $audit
      * @param  list<array{start_time:float,end_time:float}>  $detected
      * @param  list<array{start_time:float,end_time:float}>  $spans
      * @param  list<list<array{start_time:float,end_time:float}>>  $moved  The spans as they come out with those words moved
      * @return list<array<string,mixed>>
      */
-    public static function reviewUntrustedTimes(array $audit, array $detected, array $spans, array $moved, ?SoundLevels $levels): array
+    public static function reviewUntrustedTimes(array $audit, array $detected, array $spans, array $moved, ?SoundLevels $levels, bool $songEnds): array
     {
         $rests = [];
         foreach ($spans as $index => $span) {
-            foreach (['start', 'end'] as $edge) {
+            foreach ($songEnds ? ['start'] : ['start', 'end'] as $edge) {
                 $times = [$span[$edge.'_time'], ...array_map(static fn (array $other): float => $other[$index][$edge.'_time'] ?? INF, $moved)];
                 [$from, $to] = [min($times), max($times)];
                 if ($to - $from > 0.001 && ($levels === null || $to === INF || $levels->soundBetween($from, $to))) {

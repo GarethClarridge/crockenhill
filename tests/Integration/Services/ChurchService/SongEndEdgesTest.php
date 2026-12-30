@@ -1227,22 +1227,25 @@ class SongEndEdgesTest extends TestCase
             CueSafeExtractionPlan::unresolvedEdges($plan['cue_edge_widening']));
     }
 
-    /** A song runs on to the talking after it, so a first word drawn out there could have placed the end. */
+    /**
+     * A song's end is read from its music as well as its words, and all eleven of a random sample whose words were badly
+     * timed were heard as right (#1561). Only a decode that kept no words at all is a question, as in the test above.
+     */
     #[Test]
-    #[TestWith([1584.13, true], 'the first word after the song')]
-    #[TestWith([1586.0, false], 'a later word')]
-    public function a_drawn_out_word_in_the_talking_after_a_song_is_reviewed_only_where_the_song_could_end_on_it(float $from, bool $reviewed): void
+    #[TestWith([1584.13], 'the first word after the song')]
+    #[TestWith([1586.0], 'a later word')]
+    public function a_drawn_out_word_in_the_talking_after_a_song_does_not_send_its_end_to_review(float $from): void
     {
         $sung = ['start' => 1574.10, 'end' => 1576.10, 'text' => 'Hallelujah.'];
         $talk = ['start' => 1584.13, 'end' => 1593.26, 'text' => 'And now let us pray together.'];
         $section = $this->song(1514.10, 1576.10, [$sung, $talk], [[1500, 1610, self::LOUD]]);
         $this->bank($section, 1576.10, [['start' => 1574.24, 'end' => 1576.09, 'word' => ' Hallelujah.']]);
-        $said = [['start' => 1584.13, 'end' => 1584.5, 'word' => ' And'], ['start' => 1584.6, 'end' => 1585.0, 'word' => ' now']];
-        $this->bank($section, 1584.13, [...($reviewed ? [] : $said), ['start' => $from, 'end' => 1590.0, 'word' => ' let'], ['start' => 1590.1, 'end' => 1590.5, 'word' => ' us']], unusable: true);
+        $said = $from === 1584.13 ? [] : [['start' => 1584.13, 'end' => 1584.5, 'word' => ' And'], ['start' => 1584.6, 'end' => 1585.0, 'word' => ' now']];
+        $this->bank($section, 1584.13, [...$said, ['start' => $from, 'end' => 1590.0, 'word' => ' let'], ['start' => 1590.1, 'end' => 1590.5, 'word' => ' us']], unusable: true);
 
         $plan = app(CueSafeExtractionPlan::class)->forSection($section);
 
-        self::assertCount($reviewed ? 1 : 0, CueSafeExtractionPlan::unresolvedEdges($plan['cue_edge_widening']), json_encode($plan, JSON_THROW_ON_ERROR));
+        self::assertSame([], CueSafeExtractionPlan::unresolvedEdges($plan['cue_edge_widening']));
     }
 
     /**

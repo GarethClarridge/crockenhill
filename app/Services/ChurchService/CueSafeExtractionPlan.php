@@ -109,7 +109,7 @@ class CueSafeExtractionPlan
         $place = fn (OutputEdgeEvidence $evidence): array => $this->placed($evidence, $cues, $spans, $songEnds, $sermonEnd, $songLyrics, $splitJoins, $talkEnd);
         [$output, $endedBefore, $placed, $audit] = $place($evidence);
         $moved = array_map(static fn (OutputEdgeEvidence $other): array => $place($other)[2], $evidence->withUntrustedWordsMoved());
-        $audit = EdgeDecision::reviewUntrustedTimes($audit, $output->spans, $placed, $moved, $evidence->levels());
+        $audit = EdgeDecision::reviewUntrustedTimes($audit, $output->spans, $placed, $moved, $evidence->levels(), $songEnds);
 
         $segments = $this->merged(app(OutputPasses::class)->settle($output, $placed, $audit, $edgeAnswers));
         $ending = $songEnds ? array_find($audit, static fn (array $entry): bool => ($entry['span_index'] ?? null) === array_key_last($output->spans)
