@@ -34,8 +34,8 @@ Use the [progress table](#progress) for implementation status and the numbered s
 > need logs that last through a round and its review. The first round saved them by hand.
 > [Delivery 1b](#delivery-1b--keep-logs-through-a-release) went live on 23 December (#1439). It is still to be shown on the host.
 >
-> **Human authority required:** the maintainer must still decide original-recording retention (AM-D1,
-> [#1408](https://github.com/GarethClarridge/crockenhill/issues/1408)). Every other AM decision is answered or delivered. Production restore, rotation, rollback and startup acceptance checks are operator-run. No
+> **Human authority required:** every AM decision is answered or delivered. AM-D1 was answered on 30
+> December ([#1408](https://github.com/GarethClarridge/crockenhill/issues/1408)); its storage cost still needs the maintainer's yes before an account is created. Production restore, rotation, rollback and startup acceptance checks are operator-run. No
 > production command is authorised by this plan.
 >
 > **No other dependency changes are authorised.** AM14d's removal of Axios and Alpine was approved on
@@ -145,7 +145,7 @@ default, not permission to assume an answer.
 
 | ID | Decision | Recommendation | Blocks |
 |---|---|---|---|
-| AM-D1 | Are original livestream uploads permanent source evidence, or a recoverability cache with finite retention? | Prefer a finite, explicit retention period after all expected derived assets pass audit, unless the church wants to fund durable private archive storage and tested restores | AM1 |
+| AM-D1 | Are original livestream uploads permanent source evidence, or a recoverability cache with finite retention? | Prefer a finite, explicit retention period after all expected derived assets pass audit, unless the church wants to fund durable private archive storage and tested restores. **Answered 2026-12-30: keep a durable copy elsewhere (archive contract, AM1.2A). It shares a second company's store with the second copy of the live recordings ([#1590](https://github.com/GarethClarridge/crockenhill/issues/1590)). Size and cost are not yet measured or agreed ([#1408](https://github.com/GarethClarridge/crockenhill/issues/1408)).** | AM1 |
 | AM-D2 | What may the normal rollback workflow deploy? | Only the immediately previous successful release; anything older is a database/object restore procedure | AM4b |
 | AM-D3 | Which runtime/build matrix is supported? | PHP 8.4 remains the tested minimum/local runtime, PHP 8.5 the production runtime with production-image smoke coverage, and Node 22 the single frontend build version; pin exact Playwright package/image versions. **Answered 2026-12-23:** CI moves to PHP 8.5 now, local development stays on 8.4 until the historic import is finished, and Node 26 is the build version | AM12 |
 | AM-D4 | Is live production `ServiceStructureMode::Shadow` still used for model/prompt promotion? | Delete runtime Shadow if offline corpus evaluation has replaced it; otherwise retain it with an owner and a named reconsideration *event* (not a calendar date). **Answered 2026-12-24: delete it, and the speaker-naming shadow mode too (register G32, [#1507](https://github.com/GarethClarridge/crockenhill/issues/1507)).** | AM10 |
@@ -169,7 +169,7 @@ a soak, observation window or waiting period that silently blocks everything dow
 | Package | Outcome | Size | Gate |
 |---|---|---:|---|
 | AM0 | Baseline, decisions and invariant test homes | S | — |
-| AM1 | Original recordings have archive/restore or finite-retention proof | L | AM-D1 |
+| AM1 | Original recordings have archive and restore proof | L | AM-D1 answered; cost to agree |
 | AM2 | Queue/subprocess/overlap timing contradictions are impossible | M | — |
 | AM3 | Every production log stream has proved bounded rotation and outlasts a release | M | Delivery 1 landed 2026-12-21 and Delivery 1b 2026-12-23. **1b's proof on the host is owed before the second historic round (FR-D7)** |
 | AM4a | New migrations cannot couple to app code or silently mix DDL/DML | S | — |
@@ -288,7 +288,10 @@ documented, verified retention predicate.
 5. Extend `ProductionStoragePersistenceTest` (or a focused sibling) so a path cannot be labelled
    permanent/durable without an archive/backup policy, and a temporary path cannot omit retention.
 
-### AM1.2A — Archive implementation (only if AM-D1 chooses archive)
+### AM1.2A — Archive implementation (chosen, 30 December)
+
+The archive goes to the second company chosen for [#1590](https://github.com/GarethClarridge/crockenhill/issues/1590). Price it from the AM1.1 step 1
+measurement before creating the account.
 
 1. Reuse the existing Flysystem/S3-compatible storage stack; no new package. Define a private source
    archive disk/prefix through config and production secrets.
@@ -302,7 +305,7 @@ documented, verified retention predicate.
 5. Add a read-only audit that reports missing/mismatched archive objects without repairing them. If
    this is a recurring operator function, make it a normal command; do not create a one-shot.
 
-### AM1.2B — Finite-retention implementation (only if AM-D1 chooses retention)
+### AM1.2B — Finite-retention implementation (not chosen)
 
 1. Put the duration and deletion predicate in configuration; app code uses `config()`, not `env()`.
 2. Extend the existing media cleanup command/service rather than creating a second scheduler path.
