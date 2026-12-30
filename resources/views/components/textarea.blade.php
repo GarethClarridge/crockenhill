@@ -30,6 +30,7 @@ $describedBy = implode(' ', $describedBy);
     }
 }" x-init="
     count = $refs.textarea.value.length;
+    $nextTick(() => count = $refs.textarea.value.length);
     @if($autofocus) $nextTick(() => $refs.textarea.focus()) @endif
     if (autogrow) {
         $nextTick(() => resize($refs.textarea));

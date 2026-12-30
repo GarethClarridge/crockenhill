@@ -49,6 +49,10 @@
               Services
             </x-button>
 
+            <x-button link="{{ route('admin.rota.index') }}" icon="user-group" iconStyle="solid">
+              Sunday rota
+            </x-button>
+
             <x-button link="{{ route('admin.services.add') }}" icon="plus" iconStyle="solid">
               Add to service
             </x-button>

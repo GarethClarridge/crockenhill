@@ -69,8 +69,8 @@
             </div>
 
             <div class="grid grid-cols-2 gap-4">
-                <x-input type="date" label="Date" wire:model="form.date" required />
-                <x-select label="Service" wire:model="form.service"
+                <x-input type="date" label="Date" wire:model.live="form.date" required />
+                <x-select label="Service" wire:model.live="form.service"
                     :options="collect($services)->map(fn($s) => ['id' => $s->value, 'name' => $s->label()])"
                     required />
             </div>
@@ -101,6 +101,12 @@
             @unless($isTalk)
                 <x-input label="Bible reference" wire:model="form.reference" maxlength="255"
                     placeholder="e.g., John 3:16-21" />
+                @if($plannedPassage)
+                    <div class="flex flex-wrap items-center gap-3 text-sm text-gray-700">
+                        <p>The rota planned {{ $plannedPassage }}.</p>
+                        <x-form-button type="button" variant="outline" size="sm" wire:click="usePlannedPassage">Use this passage</x-form-button>
+                    </div>
+                @endif
             @endunless
 
             <x-input label="Series" wire:model="form.series" maxlength="255"

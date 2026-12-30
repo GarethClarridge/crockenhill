@@ -12,10 +12,12 @@ use App\Livewire\Forms\SermonFormData;
 use App\Livewire\Traits\WithAdminAuthorization;
 use App\Livewire\Traits\WithNotifications;
 use App\Models\Preacher;
+use App\Models\RotaServicePlan;
 use App\Models\Sermon;
 use App\Presenters\SermonViewPresenter;
 use App\Services\Sermon\SuspectRecordingHold;
 use App\Services\Sermon\WeeklyPublicationGate;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\View\View;
 use Livewire\Attributes\Locked;
@@ -58,6 +60,29 @@ class EditSermon extends Component
     public function removePoint(int $index): void
     {
         $this->form->removePoint($index);
+    }
+
+    /** Fill in the passage planned on the Sunday rota. It is kept only when the form is saved. */
+    public function usePlannedPassage(): void
+    {
+        if (blank($this->form->reference)) {
+            $this->form->reference = $this->plannedPassage();
+        }
+    }
+
+    /**
+     * The rota's passage for the date and service on the form, which may not be saved yet. Offered
+     * only while the sermon has none and nobody has chosen to leave it blank.
+     */
+    private function plannedPassage(): ?string
+    {
+        if ($this->isTalk || ! $this->sermon->referenceMayBeFilledByAnalysis() || ! Carbon::hasFormat($this->form->date, 'Y-m-d')) {
+            return null;
+        }
+
+        $plan = RotaServicePlan::forService($this->form->date, SermonService::tryFrom($this->form->service));
+
+        return $plan === null || $plan->not_held_here ? null : $plan->passage;
     }
 
     public function save(): void
@@ -162,6 +187,7 @@ class EditSermon extends Component
             'services' => SermonService::cases(),
             'preachers' => $this->preacherOptions,
             'points' => $this->form->points,
+            'plannedPassage' => blank($this->form->reference) ? $this->plannedPassage() : null,
         ])->layout('layouts.admin', ['title' => 'Edit: '.$this->sermon->title, 'heading' => 'Edit '.$this->contentTypeLabel]);
     }
 }

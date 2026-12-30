@@ -1071,6 +1071,74 @@ CREATE TABLE `projector_calendar_slots` (
   KEY `projector_calendar_slots_start_datetime_index` (`start_datetime`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `rota_changes`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `rota_changes` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT,
+  `rota_sunday_id` bigint unsigned NOT NULL,
+  `rota_service_plan_id` bigint unsigned DEFAULT NULL,
+  `user_id` int unsigned DEFAULT NULL,
+  `user_name` varchar(255) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `changes` json NOT NULL,
+  `created_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `rota_changes_rota_sunday_id_foreign` (`rota_sunday_id`),
+  KEY `rota_changes_rota_service_plan_id_foreign` (`rota_service_plan_id`),
+  KEY `rota_changes_user_id_foreign` (`user_id`),
+  CONSTRAINT `rota_changes_rota_service_plan_id_foreign` FOREIGN KEY (`rota_service_plan_id`) REFERENCES `rota_service_plans` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `rota_changes_rota_sunday_id_foreign` FOREIGN KEY (`rota_sunday_id`) REFERENCES `rota_sundays` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `rota_changes_user_id_foreign` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `rota_service_plans`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `rota_service_plans` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT,
+  `rota_sunday_id` bigint unsigned NOT NULL,
+  `service` varchar(10) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `leader` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `preacher_id` bigint unsigned DEFAULT NULL,
+  `preacher_name` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `passage` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `reader` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `childrens_talk_speaker` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `childrens_talk_subject` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `mission_speaker` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `mission_partner` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `prayer_topics` varchar(500) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `communion` tinyint(1) NOT NULL DEFAULT '0',
+  `communion_leader` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `communion_prayer` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `communion_distribution` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `needs_cover` json NOT NULL,
+  `not_held_here` tinyint(1) NOT NULL DEFAULT '0',
+  `not_held_reason` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `version` int unsigned NOT NULL DEFAULT '1',
+  `created_at` timestamp NULL DEFAULT NULL,
+  `updated_at` timestamp NULL DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `rota_service_plans_rota_sunday_id_service_unique` (`rota_sunday_id`,`service`),
+  KEY `rota_service_plans_preacher_id_foreign` (`preacher_id`),
+  CONSTRAINT `rota_service_plans_preacher_id_foreign` FOREIGN KEY (`preacher_id`) REFERENCES `preachers` (`id`) ON DELETE SET NULL,
+  CONSTRAINT `rota_service_plans_rota_sunday_id_foreign` FOREIGN KEY (`rota_sunday_id`) REFERENCES `rota_sundays` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `rota_sundays`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `rota_sundays` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT,
+  `date` date NOT NULL,
+  `notes` varchar(500) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `version` int unsigned NOT NULL DEFAULT '1',
+  `created_at` timestamp NULL DEFAULT NULL,
+  `updated_at` timestamp NULL DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `rota_sundays_date_unique` (`date`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `scripture_passages`;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!50503 SET character_set_client = utf8mb4 */;
@@ -1985,3 +2053,5 @@ INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_12_02_130000_add_r
 INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_12_02_130100_expand_sermon_audio_fingerprint_envelope_capacity',122);
 INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_12_05_170000_create_projector_calendar_slots_table',123);
 INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_12_23_140000_drop_unused_tables',124);
+INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_12_30_120000_create_rota_tables',125);
+INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_12_30_130000_add_2027_to_the_sunday_rota',126);

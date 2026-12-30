@@ -30,6 +30,7 @@ use App\Models\ServiceSection;
 use App\Models\User;
 use App\Presenters\ChurchServiceShowPresenter;
 use App\Presenters\EnsembleAnswerWording;
+use App\Presenters\PlannedServicePresenter;
 use App\Queries\ChurchServiceProcessingRunQuery;
 use App\Queries\ReviewInboxQuery;
 use App\Queries\ServiceRecordingsQuery;
@@ -179,6 +180,7 @@ class ShowChurchService extends Component
             'repairs' => $repairs,
             'reviewEmailIds' => app(ReviewInboxQuery::class)->emailIdsFor($this->churchService),
             'recordingAudio' => $recordingAudio,
+            'plannedRows' => app(PlannedServicePresenter::class)->rows($this->churchService, $readModel->primaryProcessingRunView?->run),
             'recordings' => app(ServiceRecordingsQuery::class)->forService($this->churchService),
             'sectionCheckFocus' => $this->sectionCheckFocus($readModel, $checks, $recordingAudio),
             'ensembleSectionTypes' => array_map(

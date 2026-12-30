@@ -141,6 +141,10 @@
         </x-card>
     </section>
 
+    @if($plannedRows !== [])
+        @include('livewire.admin.church-services.partials.rota-plan')
+    @endif
+
     @if(count($recordings) > 1)
         <section class="space-y-3" aria-labelledby="recordings-heading">
             <h2 id="recordings-heading" class="font-display text-2xl text-gray-900">Recordings used</h2>
