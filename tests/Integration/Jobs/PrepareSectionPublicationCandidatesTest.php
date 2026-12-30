@@ -392,6 +392,55 @@ class PrepareSectionPublicationCandidatesTest extends TestCase
         $this->assertNotNull($other->fresh()->extracted_video_path);
     }
 
+    /**
+     * #1593: runs 966 and 1029 hold only a hymn's announcement, and its ending rule found the last music before the section
+     * began. E26 makes no clip of those; a song planned backwards that E26 does not catch is refused by name, not cut.
+     */
+    #[Test]
+    public function a_song_planned_to_end_before_it_starts_is_blocked_and_records_why(): void
+    {
+        Storage::fake('local');
+        Storage::fake('public');
+        Bus::fake([AutoPublishServiceSection::class]);
+        config([
+            'media-processing.storage.temp_disk' => 'local',
+            'media-processing.storage.sermon_disk' => 'public',
+            'media-processing.section_publishing.enabled' => true,
+            'media-processing.section_publishing.handlers' => ['song' => SongPublicationHandler::class],
+        ]);
+        $item = ChurchServiceItem::factory()->create(['song_id' => Song::factory()->create()->id]);
+        $processingLog = MediaProcessingLog::factory()->livestream()->processing()->create(['source_file_path' => 'livestreams/source.mp4']);
+        Storage::disk('local')->put('livestreams/source.mp4', 'source-video');
+        $section = ServiceSection::factory()->create([
+            'media_processing_log_id' => $processingLog->id, 'church_service_item_id' => $item->id,
+            'section_type' => ServiceSectionType::Song, 'status' => ServiceSectionStatus::Identified,
+            'start_time' => 1152.58, 'end_time' => 1171.16, 'needs_manual_review' => false,
+            'publication_status' => ServiceSectionPublicationStatus::NotApplicable,
+            'song_match_type' => ServiceSectionSongMatchType::Confirmed, 'metadata' => ['confidence_level' => 'high'],
+        ]);
+        $this->partialMock(CueSafeExtractionPlan::class, function (MockInterface $mock): void {
+            $mock->shouldReceive('forSection')->andReturn(['segments' => [['start_time' => 1154.11, 'end_time' => 1153.86]],
+                'cue_edge_widening' => [], 'audio_fade_out' => 0.5, 'audio_voice_removal' => null, 'audio_segments' => null]);
+        });
+        $videoExtractor = $this->createMock(VideoExtractionService::class);
+        $videoExtractor->expects($this->never())->method('extractMedia');
+
+        (new PrepareSectionPublicationCandidates($processingLog))->handle(
+            $videoExtractor,
+            app(StorageAdapterHelper::class),
+            app(SectionPublicationHandlerFactory::class),
+            app(ServiceSectionPublicationTransitionService::class)
+        );
+
+        $section->refresh();
+        $blocked = $section->metadata->raw['publication_candidate_extraction_blocked'] ?? [];
+        $this->assertSame('cut_plan_invalid', $blocked['reason'] ?? null);
+        $this->assertStringContainsString('Final cut bounds are unordered', $blocked['detail'] ?? '');
+        $this->assertNull($section->extracted_video_path);
+        $this->assertSame(ServiceSectionPublicationStatus::NotApplicable, $section->publication_status);
+        Bus::assertNotDispatched(AutoPublishServiceSection::class);
+    }
+
     #[Test]
     public function run_1221s_song_cut_includes_the_shared_welcome_cue_and_records_the_widening(): void
     {
