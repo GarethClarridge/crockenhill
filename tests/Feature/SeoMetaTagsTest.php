@@ -95,6 +95,16 @@ class SeoMetaTagsTest extends TestCase
     }
 
     #[Test]
+    public function community_faq_gives_the_correct_baby_talk_day(): void
+    {
+        $this->get('/community')
+            ->assertOk()
+            ->assertSee('"@type": "FAQPage"', false)
+            ->assertSee('Baby Talk for parents and toddlers on Wednesday mornings', false)
+            ->assertDontSee('Baby Talk for parents and toddlers on Monday mornings', false);
+    }
+
+    #[Test]
     public function dynamic_page_renders_meta_description_and_open_graph_tags(): void
     {
         $page = Page::factory()->create([
