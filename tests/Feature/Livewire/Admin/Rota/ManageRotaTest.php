@@ -450,16 +450,21 @@ class ManageRotaTest extends TestCase
     }
 
     #[Test]
-    public function every_slot_is_listed_on_a_phone_in_the_order_of_the_service(): void
+    public function a_phone_lists_the_slots_in_order_and_leaves_out_blank_ones_but_leader_and_preacher(): void
     {
-        $sunday = RotaServicePlan::factory()->on('2027-01-03')->create()->sunday;
-        RotaServicePlan::factory()->evening()->create(['rota_sunday_id' => $sunday->id]);
+        $sunday = RotaServicePlan::factory()->on('2027-01-03')->create([
+            'reader' => 'Rae Reader', 'childrens_talk_speaker' => 'Tam Talker', 'needs_cover' => ['mission'],
+            'sermon_title' => 'God so loved', 'passage' => 'John 3:16', 'communion' => true,
+        ])->sunday;
+        RotaServicePlan::factory()->evening()->create(['rota_sunday_id' => $sunday->id, 'prayer_topics' => 'Schools work']);
+        RotaServicePlan::factory()->on('2027-01-10')->create();
 
         $cards = explode('data-rota-cards', Livewire::test(ManageRota::class)->html())[1];
 
         $this->assertSame(
             ['Leader', 'Children’s talk', 'Mission slot', 'Bible reader', 'Preacher', 'Sermon', 'Passage', 'Communion',
-                'Leader', 'Prayer topics', 'Bible reader', 'Preacher', 'Sermon', 'Passage', 'Communion'],
+                'Leader', 'Prayer topics', 'Preacher',
+                'Leader', 'Preacher'],
             preg_match_all('/<dt[^>]*>([^<]+)</', $cards, $labels) ? $labels[1] : [],
         );
     }
