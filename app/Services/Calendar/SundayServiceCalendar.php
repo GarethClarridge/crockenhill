@@ -71,8 +71,8 @@ class SundayServiceCalendar
             foreach (array_keys(self::MEETING_SLUGS) as $service) {
                 $other = $service === SermonService::Morning->value ? SermonService::Evening->value : SermonService::Morning->value;
                 $syncCoversDay = $latest[$service] > $date
-                    && $found[$other]->contains(fn (CalendarEvent $event): bool => ! $this->isCancelled($event));
-                $readings[$date][$service] = $this->reading($found[$service], $syncCoversDay);
+                    && $found[$other]->contains(fn (CalendarEvent $event): bool => ! $this->isCancelled($event, $other));
+                $readings[$date][$service] = $this->reading($found[$service], $service, $syncCoversDay);
             }
         }
 
@@ -98,10 +98,10 @@ class SundayServiceCalendar
     }
 
     /** @param Collection<int, CalendarEvent> $candidates */
-    private function reading(Collection $candidates, bool $syncCoversDay): CalendarServiceReading
+    private function reading(Collection $candidates, string $service, bool $syncCoversDay): CalendarServiceReading
     {
         // A cancelled service may be replaced by a separate event, such as a joint service.
-        $event = $candidates->first(fn (CalendarEvent $event): bool => ! $this->isCancelled($event));
+        $event = $candidates->first(fn (CalendarEvent $event): bool => ! $this->isCancelled($event, $service));
 
         if ($event === null) {
             return new CalendarServiceReading(
@@ -117,10 +117,17 @@ class SundayServiceCalendar
         }, $event);
     }
 
-    private function isCancelled(CalendarEvent $event): bool
+    /** Whether this service is off. A title may instead cancel the day's other service. */
+    private function isCancelled(CalendarEvent $event, string $service): bool
     {
-        return $event->status === CalendarEventStatus::Cancelled
-            || preg_match('/\bcancell?ed\b|\bno (?:sunday )?(?:morning |evening )?service\b/i', $event->title) === 1;
+        if ($event->status === CalendarEventStatus::Cancelled) {
+            return true;
+        }
+
+        $other = $service === SermonService::Morning->value ? SermonService::Evening->value : SermonService::Morning->value;
+        $title = preg_replace("/\\b{$other}(?: service)?(?: is)? cancell?ed\\b/i", '', $event->title);
+
+        return preg_match("/\\bcancell?ed\\b|\\bno (?:sunday )?(?:{$service} )?service\\b/i", (string) $title) === 1;
     }
 
     private function seriesId(CalendarEvent $event): ?string

@@ -62,6 +62,18 @@ class RotaCalendarTest extends TestCase
     }
 
     #[Test]
+    public function a_title_cancelling_the_other_service_leaves_this_one_on(): void
+    {
+        $morning = $this->event(self::SUNDAY, 'morning', ['title' => 'Morning service — no evening service']);
+        $evening = $this->event(self::SUNDAY, 'evening', ['title' => 'Evening service (morning service cancelled)']);
+        $this->assertSame([CalendarServiceStatus::AtChurch, CalendarServiceStatus::AtChurch], $this->read());
+
+        $morning->update(['title' => 'Morning service cancelled']);
+        $evening->update(['title' => 'No service']);
+        $this->assertSame([CalendarServiceStatus::NotHeld, CalendarServiceStatus::NotHeld], $this->read());
+    }
+
+    #[Test]
     public function a_missing_service_counts_only_when_the_sync_covers_the_day(): void
     {
         $this->assertSame([CalendarServiceStatus::Unknown, CalendarServiceStatus::Unknown], $this->read());

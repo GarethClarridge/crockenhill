@@ -69,8 +69,8 @@
             </div>
 
             <div class="grid grid-cols-2 gap-4">
-                <x-input type="date" label="Date" wire:model="form.date" required />
-                <x-select label="Service" wire:model="form.service"
+                <x-input type="date" label="Date" wire:model.live="form.date" required />
+                <x-select label="Service" wire:model.live="form.service"
                     :options="collect($services)->map(fn($s) => ['id' => $s->value, 'name' => $s->label()])"
                     required />
             </div>

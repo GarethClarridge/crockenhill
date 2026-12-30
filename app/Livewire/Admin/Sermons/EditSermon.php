@@ -17,6 +17,7 @@ use App\Models\Sermon;
 use App\Presenters\SermonViewPresenter;
 use App\Services\Sermon\SuspectRecordingHold;
 use App\Services\Sermon\WeeklyPublicationGate;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\View\View;
 use Livewire\Attributes\Locked;
@@ -69,14 +70,17 @@ class EditSermon extends Component
         }
     }
 
-    /** The rota's passage, offered only while the sermon has none and nobody has chosen to leave it blank. */
+    /**
+     * The rota's passage for the date and service on the form, which may not be saved yet. Offered
+     * only while the sermon has none and nobody has chosen to leave it blank.
+     */
     private function plannedPassage(): ?string
     {
-        if ($this->isTalk || ! $this->sermon->referenceMayBeFilledByAnalysis()) {
+        if ($this->isTalk || ! $this->sermon->referenceMayBeFilledByAnalysis() || ! Carbon::hasFormat($this->form->date, 'Y-m-d')) {
             return null;
         }
 
-        $plan = RotaServicePlan::forService($this->sermon->date->toDateString(), $this->sermon->service);
+        $plan = RotaServicePlan::forService($this->form->date, SermonService::tryFrom($this->form->service));
 
         return $plan === null || $plan->not_held_here ? null : $plan->passage;
     }

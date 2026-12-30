@@ -157,6 +157,28 @@ class RotaElsewhereTest extends TestCase
     }
 
     #[Test]
+    public function the_planned_passage_follows_the_date_and_service_on_the_form(): void
+    {
+        $this->plan(['passage' => 'John 3:16-21']);
+        RotaServicePlan::factory()->on(self::DATE)->evening()->create(['passage' => 'Romans 8:1']);
+        $sermon = $this->sermon(['reference' => null, 'reference_provenance' => null]);
+
+        Livewire::test(EditSermon::class, ['sermon' => $sermon])
+            ->set('form.service', 'evening')
+            ->assertSee('The rota planned Romans 8:1.')
+            ->call('usePlannedPassage')
+            ->assertSet('form.reference', 'Romans 8:1');
+
+        Livewire::test(EditSermon::class, ['sermon' => $sermon])
+            ->set('form.date', 'not a date')
+            ->assertDontSee('The rota planned')
+            ->set('form.date', '2024-05-19')
+            ->assertDontSee('The rota planned')
+            ->call('usePlannedPassage')
+            ->assertSet('form.reference', null);
+    }
+
+    #[Test]
     public function no_passage_is_offered_for_a_talk_or_a_service_not_held_here(): void
     {
         $plan = $this->plan(['passage' => 'John 3:16-21']);
