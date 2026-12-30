@@ -1,0 +1,60 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Browser;
+
+use App\Models\RotaServicePlan;
+use App\Models\User;
+use Carbon\CarbonImmutable;
+use Facebook\WebDriver\WebDriverKeys;
+use Illuminate\Foundation\Testing\DatabaseTruncation;
+use Laravel\Dusk\Browser;
+use Tests\DuskTestCase;
+
+class SundayRotaTest extends DuskTestCase
+{
+    use DatabaseTruncation;
+
+    public function test_an_admin_edits_a_service_and_the_gap_closes(): void
+    {
+        $admin = User::factory()->crockenhillAdmin()->create();
+        $gap = CarbonImmutable::now('Europe/London')->next(CarbonImmutable::SUNDAY)->addWeek();
+        $full = $gap->addWeek();
+        // Two years can meet in this fortnight, and the page shows one at a time.
+        if ($full->year !== $gap->year) {
+            [$gap, $full] = [$gap->addWeeks(2), $full->addWeeks(2)];
+        }
+        $plan = RotaServicePlan::factory()->on($gap->toDateString())->create(['leader' => 'Lee Leader']);
+        RotaServicePlan::factory()->on($full->toDateString())->create(['leader' => 'Fay Full', 'preacher_name' => 'Pat Preacher']);
+
+        $this->browse(function (Browser $browser) use ($admin, $gap, $plan): void {
+            $browser->loginAs($admin)
+                ->visit('/church/members')
+                ->clickLink('Sunday rota')
+                ->waitForLocation('/admin/rota')
+                ->visit('/admin/rota?year='.$gap->year)
+                ->waitForText('Fay Full')
+                ->check('#gaps')
+                ->waitUntilMissingText('Fay Full')
+                ->assertSee('Lee Leader');
+
+            $edit = "[data-rota-table] button[wire\\:click='editService({$plan->id})']";
+            $browser->click($edit)
+                ->waitFor('[data-rota-editor]')
+                ->type('#serviceForm-visitingPreacher', 'Vic Visitor')
+                ->press('Save')
+                ->waitUntilMissing('[data-rota-editor]')
+                ->waitUntilMissingText('Lee Leader')
+                ->uncheck('#gaps')
+                ->waitForText('Vic Visitor')
+                ->click($edit)
+                ->waitFor('[data-rota-editor]')
+                ->keys('', WebDriverKeys::ESCAPE)
+                ->waitUntilMissing('[data-rota-editor]');
+        });
+
+        $this->assertSame('Vic Visitor', $plan->refresh()->preacher_name);
+        $this->assertSame(2, $plan->version);
+    }
+}

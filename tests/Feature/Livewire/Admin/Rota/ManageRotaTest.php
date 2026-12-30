@@ -1,0 +1,347 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Feature\Livewire\Admin\Rota;
+
+use App\Enums\PageArea;
+use App\Livewire\Admin\Rota\ManageRota;
+use App\Livewire\SearchSite;
+use App\Models\ChurchService;
+use App\Models\Page;
+use App\Models\Preacher;
+use App\Models\RotaChange;
+use App\Models\RotaServicePlan;
+use App\Models\RotaSunday;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Livewire\Livewire;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Test;
+use Tests\TestCase;
+
+/**
+ * The Sunday rota page (#1583).
+ */
+class ManageRotaTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private User $admin;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->travelTo('2026-12-30 12:00:00');
+        $this->admin = User::factory()->crockenhillAdmin()->create(['name' => 'Ann Admin']);
+        $this->actingAs($this->admin);
+    }
+
+    #[Test]
+    public function an_admin_can_open_the_page(): void
+    {
+        $this->get(route('admin.rota.index'))->assertOk()->assertSeeLivewire(ManageRota::class);
+    }
+
+    #[Test]
+    public function a_visitor_and_a_member_are_refused_the_page(): void
+    {
+        $this->actingAs(User::factory()->create());
+        $this->get(route('admin.rota.index'))->assertForbidden();
+
+        auth()->logout();
+        $this->get(route('admin.rota.index'))->assertRedirect(route('login'));
+    }
+
+    #[Test]
+    #[DataProvider('peopleWithoutAccess')]
+    public function a_visitor_and_a_member_are_refused_when_saving(bool $signedIn): void
+    {
+        $plan = RotaServicePlan::factory()->create(['leader' => 'Before']);
+        $page = Livewire::test(ManageRota::class)->call('editService', $plan->id)->set('serviceForm.leader', 'After');
+
+        $signedIn ? $this->actingAs(User::factory()->create()) : auth()->logout();
+
+        $page->call('saveService')->assertForbidden();
+        $this->assertSame('Before', $plan->refresh()->leader);
+        $this->assertDatabaseCount('rota_changes', 0);
+    }
+
+    /** @return array<string, array{bool}> */
+    public static function peopleWithoutAccess(): array
+    {
+        return ['signed out' => [false], 'member' => [true]];
+    }
+
+    #[Test]
+    public function only_admins_see_a_link_to_the_page(): void
+    {
+        $this->get(route('members.home'))->assertSee(route('admin.rota.index'));
+
+        $this->actingAs(User::factory()->create());
+        $this->get(route('members.home'))->assertOk()->assertDontSee('/admin/rota');
+    }
+
+    #[Test]
+    public function every_field_of_a_service_is_saved(): void
+    {
+        $preacher = Preacher::factory()->create();
+        $plan = RotaServicePlan::factory()->create();
+
+        Livewire::test(ManageRota::class)
+            ->call('editService', $plan->id)
+            ->set('serviceForm.leader', ' Lee Leader ')
+            ->set('serviceForm.preacherId', $preacher->id)
+            ->set('serviceForm.passage', 'jn 3:16-21')
+            ->set('serviceForm.reader', 'Rae Reader')
+            ->set('serviceForm.childrensTalkSpeaker', 'Tam Talker')
+            ->set('serviceForm.childrensTalkSubject', 'The lost sheep')
+            ->set('serviceForm.communion', true)
+            ->set('serviceForm.needsCover', ['childrens_talk', 'leader'])
+            ->call('saveService')
+            ->assertHasNoErrors()
+            ->assertSet('editingServiceId', null)
+            ->assertDispatched('notify', type: 'success', message: 'Rota updated');
+
+        $plan->refresh();
+        $this->assertSame('Lee Leader', $plan->leader);
+        $this->assertSame($preacher->id, $plan->preacher_id);
+        $this->assertSame('John 3:16-21', $plan->passage);
+        $this->assertSame('Rae Reader', $plan->reader);
+        $this->assertSame('Tam Talker', $plan->childrens_talk_speaker);
+        $this->assertSame('The lost sheep', $plan->childrens_talk_subject);
+        $this->assertTrue($plan->communion);
+        $this->assertSame(['leader', 'childrens_talk'], $plan->needs_cover);
+        $this->assertDatabaseCount('church_services', 0);
+    }
+
+    #[Test]
+    public function a_service_can_be_marked_as_not_held_here(): void
+    {
+        $plan = RotaServicePlan::factory()->on('2027-01-03')->create();
+
+        $page = Livewire::test(ManageRota::class)
+            ->call('editService', $plan->id)
+            ->set('serviceForm.notHeldHere', true)
+            ->set('serviceForm.notHeldReason', '5 Churches')
+            ->call('saveService')
+            ->assertSee('Not held here · 5 Churches');
+
+        $page->call('editService', $plan->id)->set('serviceForm.notHeldHere', false)->call('saveService');
+        $this->assertNull($plan->refresh()->not_held_reason);
+    }
+
+    #[Test]
+    public function the_sundays_own_details_are_saved_and_shown(): void
+    {
+        $sunday = RotaSunday::factory()->create(['date' => '2027-03-28']);
+
+        Livewire::test(ManageRota::class)
+            ->call('editSunday', $sunday->id)
+            ->set('sundayForm.missionPartner', 'A Mission')
+            ->set('sundayForm.notes', 'Easter Sunday')
+            ->call('saveSunday')
+            ->assertHasNoErrors()
+            ->assertSee('A Mission')
+            ->assertSee('Easter Sunday');
+
+        $this->assertSame('Ann Admin', $sunday->refresh()->latestChange?->user_name);
+    }
+
+    #[Test]
+    public function a_visitors_name_does_not_create_a_preacher_and_can_be_linked_later(): void
+    {
+        $plan = RotaServicePlan::factory()->create();
+        $page = Livewire::test(ManageRota::class)
+            ->call('editService', $plan->id)
+            ->set('serviceForm.visitingPreacher', 'Vic Visitor')
+            ->call('saveService');
+
+        $this->assertDatabaseCount('preachers', 0);
+        $this->assertSame('Vic Visitor', $plan->refresh()->plannedPreacher());
+
+        $preacher = Preacher::factory()->create(['name' => 'Vic Visitor']);
+        $page->call('editService', $plan->id)
+            ->assertSet('serviceForm.visitingPreacher', 'Vic Visitor')
+            ->set('serviceForm.preacherId', $preacher->id)
+            ->call('saveService');
+
+        $this->assertSame($preacher->id, $plan->refresh()->preacher_id);
+        $this->assertEquals([['field' => 'Preacher', 'from' => 'Vic Visitor (visitor)', 'to' => 'Vic Visitor']], RotaChange::query()->latest('id')->first()?->changes);
+    }
+
+    #[Test]
+    public function removing_a_preacher_keeps_the_name_on_the_rota(): void
+    {
+        $preacher = Preacher::factory()->create(['name' => 'Pat Preacher']);
+        $plan = RotaServicePlan::factory()->create();
+        Livewire::test(ManageRota::class)->call('editService', $plan->id)
+            ->set('serviceForm.preacherId', $preacher->id)->call('saveService');
+
+        $preacher->delete();
+
+        $this->assertNull($plan->refresh()->preacher_id);
+        $this->assertSame('Pat Preacher', $plan->plannedPreacher());
+    }
+
+    #[Test]
+    public function a_passage_must_be_a_bible_reference_or_blank(): void
+    {
+        $plan = RotaServicePlan::factory()->create(['passage' => 'John 1:1']);
+
+        Livewire::test(ManageRota::class)
+            ->call('editService', $plan->id)
+            ->set('serviceForm.passage', 'something nice')
+            ->call('saveService')
+            ->assertHasErrors('serviceForm.passage')
+            ->set('serviceForm.passage', '')
+            ->call('saveService')
+            ->assertHasNoErrors();
+
+        $this->assertNull($plan->refresh()->passage);
+    }
+
+    #[Test]
+    public function a_change_made_by_someone_else_is_not_overwritten(): void
+    {
+        $plan = RotaServicePlan::factory()->create();
+        $mine = Livewire::test(ManageRota::class)->call('editService', $plan->id)->set('serviceForm.reader', 'My reader');
+
+        $this->actingAs(User::factory()->crockenhillAdmin()->create(['name' => 'Bob Admin']));
+        Livewire::test(ManageRota::class)->call('editService', $plan->id)->set('serviceForm.leader', 'Their leader')->call('saveService');
+
+        $this->actingAs($this->admin);
+        $mine->call('saveService')
+            ->assertSet('changedElsewhere', true)
+            ->assertSee('Someone else has changed this since you opened it')
+            ->assertSee('Bob Admin')
+            ->assertSet('serviceForm.reader', 'My reader');
+        $this->assertSame(['Their leader', null], [$plan->refresh()->leader, $plan->reader]);
+
+        // Saving again is still refused, until their version has been seen.
+        $mine->call('saveService');
+        $this->assertNull($plan->refresh()->reader);
+        $mine->call('reopen')->assertSet('serviceForm.leader', 'Their leader')
+            ->set('serviceForm.reader', 'My reader')->call('saveService');
+        $this->assertSame(['Their leader', 'My reader'], [$plan->refresh()->leader, $plan->reader]);
+    }
+
+    #[Test]
+    public function a_change_to_the_sunday_by_someone_else_is_not_overwritten(): void
+    {
+        $sunday = RotaSunday::factory()->create();
+        $mine = Livewire::test(ManageRota::class)->call('editSunday', $sunday->id)->set('sundayForm.notes', 'Mine');
+        Livewire::test(ManageRota::class)->call('editSunday', $sunday->id)->set('sundayForm.notes', 'Theirs')->call('saveSunday');
+
+        $mine->call('saveSunday')->assertSet('changedElsewhere', true);
+        $this->assertSame('Theirs', $sunday->refresh()->notes);
+    }
+
+    #[Test]
+    public function who_last_changed_a_service_is_shown_in_uk_time_and_every_change_is_kept(): void
+    {
+        $this->travelTo('2027-06-01 12:00:00');
+        $plan = RotaServicePlan::factory()->on('2027-06-06')->create(['leader' => 'First']);
+        $page = Livewire::test(ManageRota::class);
+        $page->call('editService', $plan->id)->set('serviceForm.leader', 'Second')->call('saveService');
+        $page->call('editService', $plan->id)->set('serviceForm.leader', '')->call('saveService');
+
+        $page->assertSee('Ann Admin, 1 Jun 2027, 13:00')
+            ->call('editService', $plan->id)
+            ->assertSee('Leader: First → Second')
+            ->assertSee('Leader: Second → blank');
+    }
+
+    #[Test]
+    public function saving_without_a_change_records_nothing(): void
+    {
+        $plan = RotaServicePlan::factory()->create(['leader' => 'Same', 'needs_cover' => ['leader', 'reader']]);
+
+        Livewire::test(ManageRota::class)
+            ->call('editService', $plan->id)
+            ->set('serviceForm.needsCover', ['reader', 'leader'])
+            ->call('saveService')
+            ->assertDispatched('notify', message: 'Nothing had changed');
+
+        $this->assertDatabaseCount('rota_changes', 0);
+        $this->assertSame(1, $plan->refresh()->version);
+    }
+
+    #[Test]
+    public function the_page_opens_on_the_coming_sundays_year(): void
+    {
+        RotaServicePlan::factory()->on('2026-12-27')->create();
+        RotaServicePlan::factory()->on('2027-01-03')->create();
+
+        Livewire::test(ManageRota::class)
+            ->assertSet('year', '2027')
+            ->assertSee('3 January 2027')
+            ->assertDontSee('27 December 2026')
+            ->set('year', '2026')
+            ->assertSee('27 December 2026')
+            ->set('year', 'nonsense')
+            ->assertSet('year', '2027');
+    }
+
+    #[Test]
+    public function adding_a_year_fills_in_every_sunday_and_repeating_it_changes_nothing(): void
+    {
+        $kept = RotaServicePlan::factory()->on('2027-01-10')->create(['leader' => 'Already here']);
+
+        $page = Livewire::test(ManageRota::class)
+            ->assertSee('Add the Sundays in 2027')
+            ->call('addYear')
+            ->assertDontSee('Add the Sundays in 2027');
+
+        $this->assertDatabaseCount('rota_sundays', 52);
+        $this->assertDatabaseCount('rota_service_plans', 104);
+        $this->assertSame(['2027-01-03', '2027-12-26'], [
+            RotaSunday::query()->oldest('date')->first()?->date->toDateString(),
+            RotaSunday::query()->latest('date')->first()?->date->toDateString(),
+        ]);
+
+        $page->call('addYear');
+        $this->assertDatabaseCount('rota_sundays', 52);
+        $this->assertDatabaseCount('rota_service_plans', 104);
+        $this->assertSame('Already here', $kept->refresh()->leader);
+    }
+
+    #[Test]
+    public function the_gaps_filter_shows_only_coming_sundays_that_need_somebody(): void
+    {
+        $this->travelTo('2027-02-10 12:00:00');
+        $filled = ['leader' => 'L', 'preacher_name' => 'P'];
+        RotaServicePlan::factory()->on('2027-02-07')->create();
+        RotaServicePlan::factory()->on('2027-02-14')->create($filled);
+        RotaServicePlan::factory()->on('2027-02-21')->create(['leader' => 'L']);
+        RotaServicePlan::factory()->on('2027-02-28')->evening()->create([...$filled, 'needs_cover' => ['reader']]);
+        RotaServicePlan::factory()->on('2027-03-07')->create(['not_held_here' => true]);
+
+        Livewire::test(ManageRota::class)
+            ->set('gaps', true)
+            ->assertDontSee('7 February 2027')
+            ->assertDontSee('14 February 2027')
+            ->assertSee('21 February 2027')
+            ->assertSee('28 February 2027')
+            ->assertSee('Needs cover')
+            ->assertDontSee('7 March 2027');
+    }
+
+    #[Test]
+    public function names_on_the_rota_stay_off_search_the_sitemap_and_members_pages(): void
+    {
+        config(['church.services.public_from' => '1980-01-01']);
+        Page::factory()->create(['area' => PageArea::Church]);
+        RotaServicePlan::factory()->on('2026-12-27')->create(['leader' => 'Zebedee Rotaname', 'preacher_name' => 'Zebedee Rotaname']);
+        ChurchService::factory()->create(['date' => '2026-12-27', 'service' => 'morning']);
+
+        Livewire::withQueryParams(['q' => 'Zebedee'])->test(SearchSite::class)->assertDontSee('Rotaname');
+        $this->get('/sitemap.xml')->assertOk()->assertDontSee('rota');
+
+        $this->actingAs(User::factory()->create());
+        foreach ([route('church.services.index'), route('church.services.show', ['2026-12-27', 'morning']), '/', route('calendar.index')] as $url) {
+            $this->assertStringNotContainsString('Rotaname', (string) $this->get($url)->getContent(), $url);
+        }
+    }
+}
