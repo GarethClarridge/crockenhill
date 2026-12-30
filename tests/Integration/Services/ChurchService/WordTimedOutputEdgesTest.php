@@ -3224,6 +3224,14 @@ class WordTimedOutputEdgesTest extends TestCase
     #[TestWith(['That you know us better.', -65, false])]
     #[TestWith(['Our reading is Genesis 42.', null, false])]
     #[TestWith(['Good morning everyone.', null, false])]
+    #[TestWith(['that you know us better.', null, true])]
+    #[TestWith(['In order that we might serve you well.', null, true])]
+    #[TestWith(['so that your people may be glad.', null, true])]
+    #[TestWith(['Whom we have come to worship this morning.', null, true])]
+    #[TestWith(['In order that we might serve you, we ask for your help.', null, false])]
+    #[TestWith(['That is our prayer this morning.', null, false])]
+    #[TestWith(['So that brings us to the sermon.', null, false])]
+    #[TestWith(['Whom shall we serve?', null, false])]
     public function only_a_fragment_after_a_dead_feed_is_skipped(string $text, ?int $level, bool $skip): void
     {
         $log = $this->logWithCues([['start' => 3000.0, 'end' => 3002.0, 'text' => $text], ['start' => 3005.0, 'end' => 3010.0, 'text' => 'You know our needs.']]);
@@ -3236,11 +3244,19 @@ class WordTimedOutputEdgesTest extends TestCase
     }
 
     #[Test]
-    #[TestWith(['Our reading is Genesis 42.', 3004.5])]
-    #[TestWith(['Good morning.', 2999.5])]
-    public function a_muted_handover_needs_a_second_announcement(string $reading, float $expected): void
+    #[TestWith(['Come and bring our Bible reading to us this morning.', 'Our reading is Genesis 42.', 3004.5])]
+    #[TestWith(['Come and bring our Bible reading to us this morning.', 'Good morning.', 2999.5])]
+    #[TestWith(['going to read for us now.', 'Our reading is Genesis 42.', 3004.5])]
+    #[TestWith(['To come up and bring it to us.', 'Our reading is Genesis 42.', 3004.5])]
+    #[TestWith(['Good morning everyone.', 'Our reading is Genesis 42.', 2999.5])]
+    #[TestWith(["Well, let's have our morning reading.", 'Our reading is Genesis 42.', 2999.5])]
+    #[TestWith(["Let me read to us from God's Word.", 'Our reading is Genesis 42.', 2999.5])]
+    #[TestWith(['Laurie will bring that to us.', 'Our reading is Genesis 42.', 2999.5])]
+    #[TestWith(['Reading about the brothers who sold Joseph.', 'Our reading is Genesis 42.', 2999.5])]
+    #[TestWith(['Reading from Genesis this morning.', 'Our reading is Genesis 42.', 2999.5])]
+    public function a_muted_handover_needs_a_second_announcement(string $handover, string $reading, float $expected): void
     {
-        $log = $this->logWithCues([['start' => 3000.0, 'end' => 3002.0, 'text' => 'Come and bring our Bible reading to us this morning.'],
+        $log = $this->logWithCues([['start' => 3000.0, 'end' => 3002.0, 'text' => $handover],
             ['start' => 3002.08, 'end' => 3003.0, 'text' => 'Thank you, Laurie.'],
             ['start' => 3005.0, 'end' => 3010.0, 'text' => $reading]]);
         $this->withLevels($log, [[2997, 3000, null], [3003, 3005, -65]]);

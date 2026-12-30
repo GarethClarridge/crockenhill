@@ -15,9 +15,23 @@ class OpeningSentenceTail
     /** The books of the Bible, as an announcement names them. */
     private const BIBLE_BOOK = '/\\b('.EdgeTimings::BIBLE_BOOKS.')\\b/iu';
 
+    /** A clause that hangs on words before it, with no comma after which its main clause could follow: "that you know us better". */
+    private const DEPENDENT = '/^(?:(?:so\\s+)?that\\s+(?:i|you|he|she|it|we|they|my|your|his|her|its|our|their|the|there)|in\\s+order\\s+(?:that|to)|which|whom|whose)\\b[^,?!]*\\.$/iu';
+
+    /** A handover to the reader. */
+    private const ARRANGES_READING = '/\\b(?:read|reading|(?:do|bring|introduce)\\s+(?:that|it))\\b/iu';
+
     /**
-     * After a mute, require a dependent clause or an interrupted handover followed by
-     * a fresh reading announcement. A complete opening after silence belongs in the clip.
+     * Who does it, or a verb that needs someone to: "let's have our reading", "Laurie will bring that to us". A handover with
+     * neither has lost its beginning. The rest of what it may say, about the passage, is worth keeping.
+     */
+    private const WHOLE_OR_INFORMATIVE = '/\\d|\\b(?:i|you|he|she|we|they|let|is|are|am|was|were|will|has|have|had|can|about|because|gospel|letter|prophet|book|page)\\b|[\\x27’](?:s|re|ll|ve|m|d)\\b/iu';
+
+    /**
+     * Past a sentence whose beginning a mute took, where the sound comes back part-way through it (runs 1112 and 32826). The
+     * sound cannot show that: a noise gate also opens straight onto speech, and most sentences after digital silence are
+     * whole. The words can, whatever their capitals: a clause that hangs on something not heard, or a handover that never
+     * says who reads, with the passage announced after it (K19, K22). Any other opening stays in the clip.
      *
      * @param  list<array{start:float,end:float,text:string}>  $lines
      */
@@ -29,22 +43,17 @@ class OpeningSentenceTail
         [$first, $next] = $lines;
         $text = trim($first['text']);
         if (abs($first['start'] - $start) > 1.5 || ! preg_match('/^[^.!?]+[.!?]$/u', $text)
-            || preg_match(self::BIBLE_BOOK, $text) || $next['start'] < $first['end']) {
+            || preg_match(self::BIBLE_BOOK, $text) || preg_match(EdgeTimings::OPENING_INVITATION, $text) || $next['start'] < $first['end']) {
             return null;
         }
-        $handover = preg_match('/^come and bring (?:our|the) (?:bible )?reading\b/i', $text);
-        if ($handover) {
-            $thanks = preg_match('/^thank you\b[^.!?]*[.!?]$/i', trim($next['text']));
-            $announcement = $thanks ? ($lines[2] ?? null) : $next;
-            if (! $announcement || ! preg_match(self::BIBLE_BOOK, $announcement['text'])) {
+        if (preg_match(self::ARRANGES_READING, $text) && ! preg_match(self::WHOLE_OR_INFORMATIVE, $text)) {
+            if (preg_match('/^thank you\b[^.!?]*[.!?]$/i', trim($next['text'])) && isset($lines[2])) {
+                [$first, $next] = [$next, $lines[2]];
+            }
+            if (! preg_match(self::BIBLE_BOOK, $next['text'])) {
                 return null;
             }
-            if ($thanks) {
-                $first = $next;
-                $next = $announcement;
-            }
-        } elseif (! preg_match('/^that (?:i|you|he|she|we|they)\b/i', $text)
-            || preg_match(EdgeTimings::OPENING_INVITATION, $text)) {
+        } elseif (! preg_match(self::DEPENDENT, $text)) {
             return null;
         }
 
