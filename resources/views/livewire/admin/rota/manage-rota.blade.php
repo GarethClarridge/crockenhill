@@ -156,7 +156,7 @@
                             @foreach(RotaServicePlan::SERVICES as $service)
                                 @if($plan = $sunday->planFor($service))
                                     <section class="flex gap-3" aria-label="{{ $service->label() }}">
-                                        <div class="w-16 shrink-0">
+                                        <div class="w-26 shrink-0 py-2">
                                             @include('livewire.admin.rota.partials.edit-service-button')
                                         </div>
                                         <div class="min-w-0 flex-1 pb-2 pt-3">

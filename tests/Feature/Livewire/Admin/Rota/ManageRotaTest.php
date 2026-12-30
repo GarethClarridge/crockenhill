@@ -470,6 +470,18 @@ class ManageRotaTest extends TestCase
     }
 
     #[Test]
+    public function a_service_nobody_has_filled_in_asks_for_details_and_others_offer_an_edit(): void
+    {
+        $plan = RotaServicePlan::factory()->on('2027-01-17')->create(['communion' => true]);
+
+        $page = Livewire::test(ManageRota::class)->assertSee('Add details');
+
+        $page->call('editService', $plan->id)->set('serviceForm.reader', 'Rae Reader')->call('saveService')
+            ->assertDontSee('Add details')
+            ->assertSeeInOrder(['service on 17 January 2027', 'Edit']);
+    }
+
+    #[Test]
     public function a_new_year_has_communion_on_first_sunday_evenings_and_third_sunday_mornings(): void
     {
         Livewire::test(ManageRota::class)->set('year', '2027')->call('addYear');
