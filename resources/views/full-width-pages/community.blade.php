@@ -25,7 +25,7 @@
 <x-schema.faq :questions="[
     [
         'question' => 'How can I meet local people in Crockenhill?',
-        'answer' => 'We host several regular activities open to everyone in the community, including our weekly Coffee Cup on Thursday mornings, Baby Talk for parents and toddlers on Monday mornings, and our Sunday morning services at 10:30am.',
+        'answer' => 'We host several regular activities open to everyone in the community, including our weekly Coffee Cup on Thursday mornings, Baby Talk for parents and toddlers on Wednesday mornings, and our Sunday morning services at 10:30am.',
     ],
     [
         'question' => 'What activities are available for children?',
