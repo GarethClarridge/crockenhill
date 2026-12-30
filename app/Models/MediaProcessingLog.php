@@ -817,6 +817,14 @@ class MediaProcessingLog extends Model
         });
     }
 
+    /** The recorded hash of the sermon transcript this run now holds, or null when none was recorded. */
+    public function recordedTranscriptHash(): ?string
+    {
+        $hash = data_get($this->processing_metadata?->toArray() ?? [], 'transcript_content.hash');
+
+        return is_string($hash) && $hash !== '' ? $hash : null;
+    }
+
     /**
      * Record the transcript that analysis actually consumed.
      *
@@ -932,15 +940,34 @@ class MediaProcessingLog extends Model
     {
         $metadata = $this->processing_metadata?->toArray() ?? [];
 
-        $current = data_get($metadata, 'transcript_content.hash');
+        $current = $this->recordedTranscriptHash();
 
-        if (! is_string($current) || $current === '') {
+        if ($current === null) {
             return false;
         }
 
         $analysed = data_get($metadata, 'analysed_transcript.hash');
 
         return ! is_string($analysed) || $analysed !== $current;
+    }
+
+    /**
+     * The banked analysis, when it is a real one of exactly this text; otherwise null.
+     *
+     * Compared with the text the analysis carries, not with a recorded hash: every analysed run
+     * carries its text, and most were analysed before hashes were recorded. A degraded completion
+     * banks the text too, with nothing worth keeping about it.
+     */
+    public function bankedAnalysisOf(string $transcript): ?SermonAnalysis
+    {
+        $analysis = $this->ai_analysis;
+
+        return $analysis instanceof SermonAnalysis
+            && ! $this->is_degraded_completion
+            && $analysis->hasValidTranscript()
+            && self::hashTranscriptContent($analysis->transcript) === self::hashTranscriptContent($transcript)
+                ? $analysis
+                : null;
     }
 
     /**

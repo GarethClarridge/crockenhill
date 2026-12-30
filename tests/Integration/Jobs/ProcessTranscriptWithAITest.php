@@ -112,6 +112,113 @@ class ProcessTranscriptWithAITest extends TestCase
         $this->assertSame(['Jesus is the Good Shepherd', 'He knows His sheep'], $sermon->fresh()->points);
     }
 
+    /** A service cut again can leave its sermon saying exactly what it said before. */
+    #[Test]
+    public function a_recut_that_leaves_the_words_alone_keeps_the_analysis_and_pays_for_nothing(): void
+    {
+        Storage::fake();
+        Storage::put('transcripts/same-words.txt', $this->sampleTranscript."\n");
+        [$sermon, $log] = $this->analysedSermon('transcripts/same-words.txt');
+        $sermon->update(['summary' => 'The summary the sermon has.', 'points' => ['The point it has']]);
+        $service = $this->createMock(SermonAnalysisInterface::class);
+        $service->expects($this->never())->method('analyzeSermon');
+
+        (new ProcessTranscriptWithAI($log))->handle($service, app(SermonRepository::class));
+
+        $this->assertSame('The summary the sermon has.', $sermon->fresh()->summary);
+        $this->assertSame(['The point it has'], $sermon->fresh()->points);
+        $this->assertSame('ai_analysis_completed', $log->fresh()->current_step);
+        $this->assertSame(
+            MediaProcessingLog::hashTranscriptContent($this->sampleTranscript),
+            data_get($log->fresh()->processing_metadata?->toArray(), 'analysed_transcript.hash'),
+        );
+    }
+
+    #[Test]
+    public function a_recut_that_leaves_the_words_alone_fills_what_the_sermon_lacks_from_the_banked_analysis(): void
+    {
+        Storage::fake();
+        Storage::put('transcripts/same-words.txt', $this->sampleTranscript);
+        [$sermon, $log] = $this->analysedSermon('transcripts/same-words.txt');
+        $sermon->update(['summary' => null, 'points' => null]);
+        $service = $this->createMock(SermonAnalysisInterface::class);
+        $service->expects($this->never())->method('analyzeSermon');
+
+        (new ProcessTranscriptWithAI($log))->handle($service, app(SermonRepository::class));
+
+        $this->assertSame('A sermon about Jesus as the Good Shepherd.', $sermon->fresh()->summary);
+        $this->assertSame(['Jesus is the Good Shepherd', 'He knows His sheep'], $sermon->fresh()->points);
+    }
+
+    #[Test]
+    public function a_recut_that_changes_the_words_is_analysed_again(): void
+    {
+        Storage::fake();
+        Storage::put('transcripts/new-words.txt', 'Good morning. '.$this->sampleTranscript);
+        [$sermon, $log] = $this->analysedSermon('transcripts/new-words.txt');
+        $sermon->update(['summary' => 'The summary of the old cut.']);
+        $service = $this->createMock(SermonAnalysisInterface::class);
+        $service->expects($this->once())->method('analyzeSermon')->willReturn($this->createAnalysis());
+
+        (new ProcessTranscriptWithAI($log))->handle($service, app(SermonRepository::class));
+
+        $this->assertSame('A sermon about Jesus as the Good Shepherd.', $sermon->fresh()->summary);
+    }
+
+    /** A fallback banks the transcript with no real analysis of it, so matching words prove nothing. */
+    #[Test]
+    public function a_degraded_analysis_of_the_same_words_is_never_reused(): void
+    {
+        Storage::fake();
+        Storage::put('transcripts/same-words.txt', $this->sampleTranscript);
+        [, $log] = $this->analysedSermon('transcripts/same-words.txt');
+        $log->update(['is_degraded_completion' => true]);
+        $service = $this->createMock(SermonAnalysisInterface::class);
+        $service->expects($this->once())->method('analyzeSermon')->willReturn($this->createAnalysis());
+
+        (new ProcessTranscriptWithAI($log))->handle($service, app(SermonRepository::class));
+
+        $this->assertFalse($log->fresh()->is_degraded_completion);
+    }
+
+    /**
+     * Mid-run, the sermon's own disk still holds the cut being replaced. Sermon 1525 was analysed
+     * from it on 2026-12-30: the summary described the old cut, not the one just made.
+     */
+    #[Test]
+    public function a_recut_is_analysed_from_the_transcript_it_wrote_not_the_one_it_replaces(): void
+    {
+        Storage::fake('local');
+        Storage::fake('historic_quarantine');
+        config(['media-processing.storage.transcript_disk' => 'local']);
+        $newWords = 'The words of the new cut. '.$this->sampleTranscript;
+        Storage::disk('historic_quarantine')->put('transcripts/sermon_1525.md', $this->sampleTranscript);
+        Storage::disk('local')->put('transcripts/sermon_1525.md', $newWords);
+        [$sermon, $log] = $this->analysedSermon('transcripts/sermon_1525.md');
+        $sermon->update(['asset_disk' => 'historic_quarantine']);
+        $log->recordTranscriptContent(MediaProcessingLog::hashTranscriptContent($newWords));
+        $service = $this->createMock(SermonAnalysisInterface::class);
+        $service->expects($this->once())->method('analyzeSermon')
+            ->with($newWords, $this->anything(), $this->anything())
+            ->willReturn($this->createAnalysis());
+
+        (new ProcessTranscriptWithAI($log))->handle($service, app(SermonRepository::class));
+
+        $this->assertFalse($log->fresh()->analysisIsOwed());
+    }
+
+    /** @return array{0: Sermon, 1: MediaProcessingLog} A run's own sermon, already analysed from the sample transcript. */
+    private function analysedSermon(string $transcriptPath): array
+    {
+        $sermon = Sermon::factory()->create(['title' => 'The Good Shepherd', 'title_provenance' => SermonTitleProvenance::AiAnalysis]);
+        $log = MediaProcessingLog::factory()->audio()->processing()->create([
+            'sermon_id' => $sermon->id, 'transcript_file_path' => $transcriptPath,
+            'ai_analysis' => $this->createAnalysis(), 'is_degraded_completion' => false,
+        ]);
+
+        return [$sermon, $log];
+    }
+
     #[Test]
     public function it_has_correct_retry_configuration(): void
     {

@@ -92,6 +92,7 @@ class TranscribeAudio extends ProcessingJob implements ShouldQueue
 
             // Update processing log
             $this->processingLog->update(['transcript_file_path' => $transcriptPath]);
+            $this->processingLog->recordTranscriptContent(MediaProcessingLog::hashTranscriptContent($transcript));
 
             // Update sermon
             $sermon = $this->processingLog->sermon;

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Media\Audio;
 
+use App\Models\MediaProcessingLog;
 use App\Traits\SanitizesLogData;
 use Exception;
 use Illuminate\Support\Facades\Log;
@@ -254,10 +255,11 @@ class TranscriptStorageService
 
         $disk = $this->locateTranscriptDisk($path, $ownerDisk);
 
-        if ($disk === null) {
-            return null;
-        }
+        return $disk === null ? null : $this->readFromDisk($disk, $path);
+    }
 
+    private function readFromDisk(string $disk, string $path): ?string
+    {
         try {
             $content = Storage::disk($disk)->get($path);
 
@@ -272,6 +274,27 @@ class TranscriptStorageService
 
             return null;
         }
+    }
+
+    /**
+     * Read the copy of a transcript whose content is the one recorded, wherever it sits.
+     *
+     * While a sermon is being cut again two copies share one path: the new one on the transcript
+     * disk and the one it replaces on the sermon's own disk, which {@see self::readTranscriptFromPath()}
+     * tries first. No order of disks is right in both that case and a repair made in place, so the
+     * content decides. With no record, or no copy that matches it, the usual order stands.
+     */
+    public function readRecordedTranscript(string $transcriptPath, ?string $ownerDisk, ?string $contentHash): ?string
+    {
+        foreach ($contentHash === null ? [] : array_unique([$ownerDisk, ...$this->getTranscriptReadDisks()]) as $disk) {
+            $content = blank($disk) ? null : $this->readFromDisk($disk, trim($transcriptPath));
+
+            if ($content !== null && MediaProcessingLog::hashTranscriptContent($content) === $contentHash) {
+                return $content;
+            }
+        }
+
+        return $this->readTranscriptFromPath($transcriptPath, $ownerDisk);
     }
 
     /**

@@ -86,13 +86,16 @@ class ProcessTranscriptWithAI extends ProcessingJob implements ShouldQueue
                 'word_count' => str_word_count($transcript),
             ]);
 
-            // Get existing series for matching
-            $existingSeries = $sermonRepository->getExistingSeries();
+            /**
+             * A re-cut can move the sermon's edges without changing a word of it. The same
+             * words need no second paid analysis, and a second one would only reword the
+             * summary and points visitors read. Everything after this still runs.
+             */
+            $bankedAnalysis = $this->processingLog->bankedAnalysisOf($transcript);
 
-            // Perform comprehensive AI analysis
-            $analysis = $analysisService->analyzeSermon(
+            $analysis = $bankedAnalysis ?? $analysisService->analyzeSermon(
                 $transcript,
-                $existingSeries,
+                $sermonRepository->getExistingSeries(),
                 $this->processingLog->processing_id,
             );
 
@@ -171,13 +174,15 @@ class ProcessTranscriptWithAI extends ProcessingJob implements ShouldQueue
             }
 
             // No human-edit path exists for these fields, so a sermon made by this run
-            // takes them; one that was already there keeps what it has (Q3) and only
-            // fills what is missing.
-            if (! $this->isRecut($sermon) || blank($sermon->summary)) {
+            // takes them; one that was already there (Q3), or whose words have not
+            // changed, keeps what it has and only fills what is missing.
+            $keepsItsAnalysis = $bankedAnalysis !== null || $this->isRecut($sermon);
+
+            if (! $keepsItsAnalysis || blank($sermon->summary)) {
                 $updateData['summary'] = $analysis->summary;
             }
 
-            if (! $this->isRecut($sermon) || blank($sermon->points)) {
+            if (! $keepsItsAnalysis || blank($sermon->points)) {
                 $updateData['points'] = $analysis->points;
             }
 
@@ -197,7 +202,9 @@ class ProcessTranscriptWithAI extends ProcessingJob implements ShouldQueue
 
             // Update processing log and mark step as complete
             $this->updateProcessingRunStep($this->processingLog, 'ai_analysis_completed');
-            $this->logStepComplete('analyzing', 'AI analysis completed successfully');
+            $this->logStepComplete('analyzing', $bankedAnalysis === null
+                ? 'AI analysis completed successfully'
+                : 'Kept the analysis already made of these words');
 
             Log::info('AI analysis completed', [
                 'processing_id' => $this->processingLog->processing_id,
@@ -223,7 +230,9 @@ class ProcessTranscriptWithAI extends ProcessingJob implements ShouldQueue
             // Try fallback
             $fallbackAnalysis = $this->createFallbackAnalysis();
             if ($fallbackAnalysis) {
-                $this->processingLog->update(['ai_analysis' => $fallbackAnalysis]);
+                // Marked with the fallback it describes, so a crash below cannot leave it
+                // looking like a real analysis of this text.
+                $this->processingLog->update(['ai_analysis' => $fallbackAnalysis, 'is_degraded_completion' => true]);
 
                 // Update sermon if it exists. The fallback carries no real analysis —
                 // its title is filename-derived and its other fields are empty — so it
@@ -279,7 +288,6 @@ class ProcessTranscriptWithAI extends ProcessingJob implements ShouldQueue
                 }
 
                 $this->updateProcessingRunStep($this->processingLog, 'ai_analysis_fallback');
-                $this->processingLog->update(['is_degraded_completion' => true]);
             } else {
                 $this->markProcessingRunAsFailed($this->processingLog, $e->getMessage(), 'analyzing_transcript');
                 $this->logStepFailed('analyzing', $e->getMessage());
@@ -378,9 +386,10 @@ class ProcessTranscriptWithAI extends ProcessingJob implements ShouldQueue
      */
     private function loadTranscriptFromStorage(string $transcriptPath): ?string
     {
-        return app(TranscriptStorageService::class)->readTranscriptFromPath(
+        return app(TranscriptStorageService::class)->readRecordedTranscript(
             $transcriptPath,
             $this->processingLog->sermon?->asset_disk,
+            $this->processingLog->recordedTranscriptHash(),
         );
     }
 

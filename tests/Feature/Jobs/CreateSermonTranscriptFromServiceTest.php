@@ -58,6 +58,10 @@ class CreateSermonTranscriptFromServiceTest extends TestCase
             'Welcome. The sermon text. Closing prayer.',
             Storage::disk('local')->get((string) $sermon->transcript_file_path),
         );
+        $this->assertSame(
+            MediaProcessingLog::hashTranscriptContent('Welcome. The sermon text. Closing prayer.'),
+            $log->recordedTranscriptHash(),
+        );
     }
 
     #[Test]

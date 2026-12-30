@@ -93,6 +93,7 @@ class CreateSermonTranscriptFromService extends ProcessingJob implements ShouldQ
         $transcriptPath = $transcriptStorage->storeTranscript($sermon->id, $sermonText);
 
         $this->processingLog->update(['transcript_file_path' => $transcriptPath]);
+        $this->processingLog->recordTranscriptContent(MediaProcessingLog::hashTranscriptContent($sermonText));
         $sermon->update(['transcript_file_path' => $transcriptPath]);
 
         // Which full-service transcript this text was sliced from, so a later
