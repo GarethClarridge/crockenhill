@@ -65,6 +65,11 @@ class SentenceStarts
             } catch (OutputEdgeTimingsMissing) {
                 continue;
             }
+            if ($payload['unusable'] ?? false) {
+                EdgeDecision::recordRejectedWindows($audit, $index, 'start', $original, $time, [$window]);
+
+                continue;
+            }
             $words = DecodedWords::withoutSmear($payload['words'], $payload['tokens'] ?? $payload['words']);
             $offWindowStart = $this->offWindowStart($evidence, $audit, $index, $words, $time, $original);
             if ($offWindowStart !== null && $offWindowStart['time'] < $spans[$index]['end_time']) {

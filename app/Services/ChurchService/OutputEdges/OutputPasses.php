@@ -94,6 +94,15 @@ class OutputPasses
             $spans = $this->deadFeedOpeningCheck->apply($evidence, $cues, $spans, $audit);
         }
 
+        // A rejected transcription also returns no words. Keep the proposed cut for review
+        // and bind the operator's answer to the rejection before applying it.
+        foreach ($audit as $key => $entry) {
+            if (isset($entry['rejected_windows']) && ! EdgeReason::of($entry)?->isUnresolved()) {
+                $audit[$key]['proposed_reason'] = $entry['reason'];
+                $audit[$key]['reason'] = EdgeReason::UnusableWordTimes->value;
+            }
+        }
+
         $audit = $this->answerIdentity->apply($evidence, $output->composedSpans, $output->songEnds, $output->sermonEnd, $cues, $output->levels, $output->timeline, $audit);
         $spans = $this->answeredEdges->apply($evidence, $spans, $audit);
         if (! $output->songEnds) {

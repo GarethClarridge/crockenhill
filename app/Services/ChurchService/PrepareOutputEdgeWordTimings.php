@@ -108,7 +108,8 @@ class PrepareOutputEdgeWordTimings
     {
         $start = $window['start'];
         $retry = ($window['window_rule'] ?? null) === OutputEdgeWordTimings::SPOKEN_RETRY;
-        foreach ($retry ? [3, 6, 9] : [0] as $shift) {
+        $original = [];
+        foreach ($retry ? [3, 6, 9] : [0, 3, 6, 9] as $shift) {
             // At the beginning of a recording add context on the right instead.
             $from = max(0.0, $start - $shift);
             $until = $window['end'] + max(0.0, $shift - $start);
@@ -120,20 +121,28 @@ class PrepareOutputEdgeWordTimings
             } finally {
                 $this->extractor->delete($clip);
             }
-            if (! $retry) {
-                // Keep the retry in its own window. A later decode cannot move the cut past speech.
-                if (($window['spoken_start'] ?? false) && OutputEdgeWordTimings::impossibleOpening($words, retry: true)) {
+            if ($shift === 0) {
+                if (! OutputEdgeWordTimings::impossibleOpening($words, retry: true)) {
+                    return [$words, $start, false];
+                }
+                // Spoken openings use a separate retry so the sound check can guard a later start.
+                if ($window['spoken_start'] ?? false) {
                     return [[], $start, true];
                 }
+                $original = array_column($words, 'word');
 
-                return [$words, $start, false];
+                continue;
             }
             $overlap = array_values(array_filter($words, static fn (array $word): bool => $word['end'] >= $start - $from && $word['start'] <= $window['end'] - $from));
             if (OutputEdgeWordTimings::impossibleOpening($overlap, retry: true)) {
                 continue;
             }
             $inside = array_values(array_filter($words, static fn (array $word): bool => $word['start'] >= $start - $from && $word['end'] <= $window['end'] - $from));
-            if (OutputEdgeWordTimings::retainsOpening($inside, $window['cues'][0]['text'] ?? '')) {
+            // For other edges require the same tokens, including sound descriptions.
+            $retained = $retry
+                ? OutputEdgeWordTimings::retainsOpening($inside, $window['cues'][0]['text'] ?? '')
+                : array_column($inside, 'word') === $original;
+            if ($retained) {
                 return [$inside, $from, false];
             }
         }

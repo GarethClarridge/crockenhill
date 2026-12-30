@@ -48,6 +48,21 @@ final class OutputEdgeEvidence
     /** @var array<string, mixed> */
     private array $read = [];
 
+    /** @var list<array{start:float,end:float,window_rule?:string,word_timing?:string}> */
+    private array $rejectedReads = [];
+
+    /** Count uses, including cache hits, so one edge cannot inherit another edge's rejection. */
+    public function rejectedReads(): int
+    {
+        return count($this->rejectedReads);
+    }
+
+    /** @return list<array{start:float,end:float,window_rule?:string,word_timing?:string}> */
+    public function rejectedWindowsSince(int $before): array
+    {
+        return array_values(array_unique(array_slice($this->rejectedReads, $before), SORT_REGULAR));
+    }
+
     /**
      * @param  list<ServiceSection>|null  $sections  The run's sections in time order; null reads them
      * @param  list<Song>|null  $songs  The songs its sections and service items name; null reads them
@@ -284,6 +299,10 @@ final class OutputEdgeEvidence
             }
 
             throw $decoded;
+        }
+
+        if ($decoded['unusable'] ?? false) {
+            $this->rejectedReads[] = array_intersect_key($window, array_flip(['start', 'end', 'window_rule', 'word_timing']));
         }
 
         return $decoded;

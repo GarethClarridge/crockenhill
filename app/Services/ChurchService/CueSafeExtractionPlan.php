@@ -10,6 +10,7 @@ use App\Enums\ServiceSectionType;
 use App\Models\MediaProcessingLog;
 use App\Models\ServiceSection;
 use App\Models\Song;
+use App\Services\ChurchService\OutputEdges\EdgeDecision;
 use App\Services\ChurchService\OutputEdges\EdgeReason;
 use App\Services\ChurchService\OutputEdges\OutputEdgeEvidence;
 use App\Services\ChurchService\OutputEdges\OutputPasses;
@@ -118,11 +119,14 @@ class CueSafeExtractionPlan
         $audit = [];
         foreach ($placed as $index => $span) {
             foreach ($planners as $edge => $planner) {
+                $before = $evidence->rejectedReads();
                 $decision = $planner->plan($output, $index, $span);
                 if ($decision !== null) {
                     $span[$edge.'_time'] = $decision->time;
                     $audit[] = $decision->toArray();
                 }
+                EdgeDecision::recordRejectedWindows($audit, $index, $edge, $output->spans[$index][$edge.'_time'],
+                    $span[$edge.'_time'], $evidence->rejectedWindowsSince($before));
             }
             $placed[$index] = $span;
         }

@@ -52,6 +52,28 @@ final readonly class EdgeDecision
     }
 
     /**
+     * A failed timing check still needs review when the planner leaves the detected time unchanged.
+     *
+     * @param  list<array<string,mixed>>  $audit
+     * @param  'start'|'end'  $edge
+     * @param  list<array{start:float,end:float,window_rule?:string,word_timing?:string}>  $windows
+     */
+    public static function recordRejectedWindows(array &$audit, int $index, string $edge, float $original, float $time, array $windows): void
+    {
+        if ($windows === []) {
+            return;
+        }
+        $key = self::indexIn($audit, $index, $edge);
+        if ($key === null) {
+            $audit[] = self::placed($index, $edge, $original, $time, EdgeReason::UnusableWordTimes,
+                [...self::NO_WORDS, 'rejected_windows' => $windows])->toArray();
+
+            return;
+        }
+        $audit[$key]['rejected_windows'] = [...($audit[$key]['rejected_windows'] ?? []), ...$windows];
+    }
+
+    /**
      * Whether the operator placed an edge, by an answer to a refusal or by ear, so that no rule moves it.
      *
      * @param  list<array<string, mixed>>  $audit
