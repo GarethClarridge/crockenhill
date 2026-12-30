@@ -39,6 +39,8 @@ Each place has one job. Decided 2026-12-22.
 
 - **GitHub issues are the only to-do list for the website.** `P1` is now, `P2` is next, `P3` is
   later. Every open issue has exactly one of these labels. The maintainer sets the order.
+- **Don't start an issue labelled `parked`,** even if it is in a list you were given, unless the
+  maintainer names it. It keeps its priority label. Decided 2026-12-30.
 - **Plans** (`docs/plans/`) say how to do a bigger job and what it waits for. They have no order of
   their own. A plan with no open issue is not scheduled.
 - **The Trello "Website" board** holds ideas nobody has decided on, and jobs that are not code. When
