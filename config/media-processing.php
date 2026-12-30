@@ -496,6 +496,12 @@ return [
             // The model runs only where this many windows have enough words to judge it by: one usable
             // window admitted three inaudible versions in §12.3. Fewer, and the part keeps today's treatment.
             'min_references' => 2,
+            // A stretch this long whose voice level the model lowered this far is checked for lost words. Measured
+            // 12-30 on ten talks and four sermons: a voice it keeps moves under 5 dB, one it takes for noise 35 to 55.
+            'silenced_db' => 20.0,
+            'silenced_window_seconds' => 5.0,
+            // Fewer content words than this is what a transcriber invents on a pause ("Thank you").
+            'silenced_min_content_words' => 3,
         ],
         // The DeepFilterNet CLI (`deep-filter`), pinned per architecture in the images (B21).
         'deep_filter' => [
