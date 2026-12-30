@@ -3,6 +3,8 @@
 **29 December 2026 · Acceptance remains open.** The [shared planner checks](OUTPUT-EDGE-EVIDENCE-2026-12-25.md#checking-later-corrections--1564)
 and [song repair](SONG-ENDINGS-2026-12-28.md) are development evidence. They do not lift the batch hold.
 
+**30 December 2026.** For the big re-cut, start at [§4.9 part 9](#9-the-big-re-cut-planned-again-2026-12-30).
+
 **27 December 2026.** Start at [§4.9 part 8](#8-trial-of-six-and-decision-audit-2026-12-27).
 The local trial finished. One sermon passed automatically. Listening and batch approval remain open.
 [#1554](https://github.com/GarethClarridge/crockenhill/issues/1554) tracks the replay without hand decisions (G33). These six are separate from the production release below.
@@ -3881,6 +3883,82 @@ the held "Your Word". Four of six sermons are right: 32823, 32824, 32825 and 104
 Rules for the two remaining faults already exist and stop short of them: the move to the first heard word needs
 quiet before it (504914 has a song), and `OpeningSentenceTail` acts only at the start of a recording (32826 is 21
 minutes in). #1561 widens both; not built.
+
+#### 9. The big re-cut, planned again (2026-12-30)
+
+**Not started. Nothing was cut, paid for or published to make this plan.** It replaces the group sizes, order and estimates of parts 4 and 6. Listening
+answers and rulings there still stand. All 459 current whole-service recordings were planned on `7d64ef916` and each planned cut
+was compared with the finished one. Times within 0.05 s count as the same.
+
+**What would be cut**
+
+| Work | Size | State |
+|---|---|---|
+| New runs from better sources (groups A, B and F) | 51: 50 replacements and Carols by Candlelight (20 December 2020) | 45 can be replaced now; five are refused (below) |
+| Sermons cut again from the same source | 86, by more than a quarter of a second | Ready. 33 of them may be held for badly timed words (#1561) |
+| Songs and talks cut again | 397 songs and 90 talks, on 177 recordings | Ready. 283 of the songs start later |
+| Sermons that can't be planned yet | 62 | Their words or their ending beside a song haven't been read. Known after step 1 |
+
+The sermon and clip work is on 198 recordings altogether. `sections:recut` keeps a clip only if its planned cut is unchanged, so
+songs that move because a rule changed are included. It may also make clips that don't exist yet: up to 155 songs and 31 talks.
+
+**Left out**
+
+- 25 sermons that move by a quarter of a second or less. Cutting them would take hours and nobody would hear it.
+- 28 sermons whose cut waits on a review question or hold already on file.
+- 43 recordings whose saved answers aren't in their sections. They refuse a sermon re-cut until `historic-import:rerun-recompose`
+  has run. 41 are finished recordings, with 81 songs and 18 talks that would move. Recompose them after the batch, except 942-style hand edits (X7).
+- 51 recordings that failed or stopped. They belong to the review queue (#1407).
+
+**Settle first**
+
+1. **Five old runs refuse to be replaced:** 18421, 18430, 18431, 1380 and 1381. For the last four, the sermon record is older than the run,
+   so retirement won't delete it. 18421 is refused because an earlier failed run exists for that service. Needed: a retirement that keeps such
+   a record for the new run to use. 18431 (29 September 2024) matters most: its sermon is on the live site and opens badly.
+2. **Space.** Staging has 145 GB free. The better sources need about 53 GB of working copies, and the importer keeps 20 GB clear. Re-cuts leave
+   the old files in place. A rough total with every old file kept is 135 GB, so the batch may not fit in one go. Check after each stage; deleting
+   old copies needs the maintainer's yes.
+3. **Changes to content, not only edges.** Compare with the finished file before accepting: 936, 942, 989, 1230, 1265, 1270, 1295, 1312, 1318,
+   1322, 1325, 1338, 1339, 1360. Run 942 no longer loses its closing prayer: its plan now ends where the finished file does. 1270 would lose
+   five minutes and must not be cut until that is explained.
+
+**Order**
+
+1. **A middle group of 25 services first** (maintainer, 30 December: something between the six the rules were fitted to and the whole batch).
+   Chosen by rule or by a seeded random draw, not by what they would show, and fixed before anything is cut (`middle.json`):
+   - **Never heard while the rules were built (17):** all 12 with a sermon or clips to cut again (966, 1003, 1006, 1010, 1030, 1065, 1090, 1097, 1193,
+     1377, 18427, 18433), and five new runs from better sources (7 April and 22 December 2024; 27 April, 15 June and 24 August 2025).
+     Another 406 services have had at least one cut heard, so these are nearly all the fresh ones there are.
+   - **Random mix (8):** drawn from the 56 services with both a sermon and clips ready: 960, 964, 988, 1052, 1168, 1220, 1250, 1282.
+
+   **Not started; it needs the maintainer's yes.** Back up the current files and rows first, and publish nothing. The five new runs need their old local runs
+   retired, which deletes those sermon records: save them first, then put back the hand-set preachers for 7 April 2024 and 27 April 2025
+   (`historic-import:apply-carried-decisions`).
+
+   Read these services' evidence, cut them, then listen, fresh ones first: up to 24 sermons and at least 32 songs and talks. About 9 to 10 hours on the
+   Mac and well under a dollar. Record the real times, to replace the estimates below. Report the fresh and mixed results separately, and count cuts
+   already heard apart from new ones. A fault gets a general fix, then a new random draw, before the batch goes on.
+2. **Read the evidence for the rest** of the 281 recordings (`historic-import:prepare-output-edges`). It cuts nothing. About 6 hours at November's measured
+   0.85 recordings a minute. It includes the separated sound that #1560's twelve songs need; the two on run 1164 get theirs from its new run.
+   Then plan everything again, because the counts above will move.
+3. The remaining new runs, sermons and clips, in stages. Start with the known bad openings (#1561) and the content changes above.
+4. Audit every new cut once with a paid audio model (#1469). The maintainer hears the flagged ones and a random sample of the rest.
+
+**Time and cost, estimated**
+
+| Part | Time | Basis |
+|---|---|---|
+| Evidence | about 6 h | November's rate |
+| 51 new runs | 22 to 29 h | the trial of six |
+| 86 to 148 sermons | 26 to 44 h | 18 minutes each, from one sermon on 30 December |
+| About 490 clips | about 6 h | 13 minutes for 19 songs in October |
+
+That is 60 to 85 hours of the Mac running, so three to four days without a break. Model calls should come to under $2: $0.73 to $0.97 for the new runs, and
+well under a dollar for endings and new summaries. The audit in step 4 is a separate $3 to $6 and needs its own yes.
+Sermons whose words change get a new summary and points; the rest keep theirs (`7d64ef916`, maintainer's decision, 30 December).
+
+**Limits.** This is a plan on the evidence saved today, not a listening result. 281 recordings still lack something a real cut would read first.
+Each stage needs the maintainer's yes. Lists and scripts: `storage/scratch/batch-plan-20261230/` (`stages.json`, `list.csv`, `runs.csv`, `retire.json`).
 
 ## 5. Go/no-go
 
