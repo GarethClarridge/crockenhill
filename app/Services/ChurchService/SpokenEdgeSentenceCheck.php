@@ -146,7 +146,7 @@ TXT;
      * two cuts (Codex review, 2026-10-07). Without the edge words to plan, every part's edges are
      * taken as cut. Each cut is an output's start or end: a clip ending where the sermon output
      * runs on is no cut at the sermon part's start. An opening the dead-feed rule moves the sermon
-     * to is a cut too, tagged so it can be asked about without a spoken neighbour.
+     * or a talk to is a cut too, tagged so it can be asked about without a spoken neighbour.
      *
      * @param  list<ServiceSection>  $sections
      * @param  list<int>  $sermonSectionIds
@@ -157,6 +157,7 @@ TXT;
     {
         $handlers = app(SectionPublicationHandlerFactory::class);
         $pairing = app(TalkReadingPairing::class);
+        $evidence = OutputEdgeEvidence::of($log);
         $edges = [];
         $selected = [];
 
@@ -167,6 +168,14 @@ TXT;
                 // A talk cut with its reading opens at the reading, and plays on through the join.
                 $cut = $pairing->sectionsCut($section);
                 array_push($edges, ['start', (float) $cut[0]->start_time], ['end', $end]);
+
+                if ($section->section_type === ServiceSectionType::ShortTalk) {
+                    try {
+                        array_push($edges, ...self::deadFeedOpenings(app(CueSafeExtractionPlan::class)->forSection($section, evidence: $evidence)));
+                    } catch (OutputEdgeTimingsMissing) {
+                        // Without its words the talk is not cut, so it has no opening to ask about.
+                    }
+                }
             }
 
             if (in_array($section->id, $sermonSectionIds, true)) {
@@ -183,11 +192,7 @@ TXT;
         try {
             $planned = app(CueSafeExtractionPlan::class)->forSpans($log, $parts, sermonEnd: true);
             $segments = $planned['segments'];
-            foreach ($planned['cue_edge_widening'] as $entry) {
-                if ($entry['edge'] === 'start' && isset($entry['dead_feed']['time'])) {
-                    $edges[] = ['start', (float) $entry['dead_feed']['time'], self::DEAD_FEED_OPENING];
-                }
-            }
+            array_push($edges, ...self::deadFeedOpenings($planned));
         } catch (OutputEdgeTimingsMissing) {
             $segments = $parts;
         }
@@ -226,6 +231,18 @@ TXT;
         }
 
         return $edges;
+    }
+
+    /**
+     * The openings the dead-feed rule moved a spoken output to.
+     *
+     * @param  array{cue_edge_widening: list<array<string, mixed>>, ...<string, mixed>}  $plan
+     * @return list<array{0: 'start', 1: float, 2: 'dead_feed_opening'}>
+     */
+    private static function deadFeedOpenings(array $plan): array
+    {
+        return array_values(array_map(static fn (array $entry): array => ['start', (float) $entry['dead_feed']['time'], self::DEAD_FEED_OPENING],
+            array_filter($plan['cue_edge_widening'], static fn (array $entry): bool => $entry['edge'] === 'start' && isset($entry['dead_feed']['time']))));
     }
 
     /**

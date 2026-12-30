@@ -114,8 +114,9 @@ class PrepareOutputEdgeEvidence
     }
 
     /**
-     * Every song and the sermon, planned from what is banked. A reading or talk is asked only for the words at its edges,
-     * a talk's end being before a song announcement it closes on: no rule of its plan has been prepared for beyond those.
+     * Every song, reading, talk and the sermon, planned from what is banked. A reading or talk is asked for the words at its
+     * edges, a talk's end being before a song announcement it closes on, and then for whatever its own plan reads beyond
+     * those: a cut a dead feed moves is checked where the sound returns (#1523).
      *
      * @param  array<string, mixed>  $composition
      */
@@ -139,6 +140,11 @@ class PrepareOutputEdgeEvidence
                 $end = $this->plannedEnd($section, $run, $selectedIds);
                 $before = $section->section_type === ServiceSectionType::ShortTalk ? app(ClosingSongAnnouncement::class)->lineBefore($evidence, $span['start_time'], $end) : null;
                 $this->cutPlans->askAtEdges($evidence, [['start_time' => $span['start_time'], 'end_time' => $before['end'] ?? $end]]);
+                try {
+                    $this->cutPlans->forSection($section, evidence: $evidence);
+                } catch (OutputEdgeTimingsMissing) {
+                    // What it asked for is noted; one whose words cannot be had is left to extraction, which refuses it by name.
+                }
             }
         }
 

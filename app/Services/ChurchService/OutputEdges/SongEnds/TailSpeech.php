@@ -39,8 +39,9 @@ class TailSpeech
         $located = $onset->locate($evidence, $end, $decision['time'] ?? $end, $timeline, $start, $lyrics);
 
         if ($located === null) {
-            // Read without asking: a line below can still move this cut, and only the song's own last cut is decoded and
-            // separated ({@see PlannedSongEvidence}).
+            // The evidence at this cut is asked for here: a line below can still move the cut, and what is asked for a
+            // planned song is asked at the cut it ends with ({@see PlannedSongEvidence}, #1524).
+            $this->agreedSpeech->ask($evidence, $decision, $timeline);
             $agreed = $evidence->unasked(function () use ($evidence, $decision, $timeline, $lyrics, $cues, &$stems): ?array {
                 return $this->agreedSpeech->before($evidence, $decision, $timeline, $lyrics, $cues, $stems);
             });

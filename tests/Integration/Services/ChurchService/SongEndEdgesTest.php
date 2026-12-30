@@ -14,6 +14,8 @@ use App\Models\Song;
 use App\Services\ChurchService\CueSafeExtractionPlan;
 use App\Services\ChurchService\OutputEdgeAnswers;
 use App\Services\ChurchService\OutputEdges\EdgeReason;
+use App\Services\ChurchService\OutputEdges\EvidenceNeeds;
+use App\Services\ChurchService\OutputEdges\EvidenceStage;
 use App\Services\ChurchService\OutputEdges\OutputEdgeEvidence;
 use App\Services\ChurchService\OutputEdges\SongEnds\PlannedSongEvidence;
 use App\Services\ChurchService\OutputEdges\SongEnds\SongEnding;
@@ -2242,6 +2244,34 @@ class SongEndEdgesTest extends TestCase
         $this->assertNull($plan['audio_voice_removal'] ?? null);
     }
 
+    /**
+     * #1524: the agreed speech is looked for at the cut before the line rule moves it, so that cut's decodes and separation
+     * are asked for although the song ends elsewhere. Once they are banked nothing more is asked for there.
+     */
+    #[Test]
+    public function the_cut_a_split_line_replaces_has_its_words_and_separated_voice_asked_for(): void
+    {
+        $asked = static function (ServiceSection $section): array {
+            $needs = new EvidenceNeeds;
+            app(CueSafeExtractionPlan::class)->forSection($section, evidence: new OutputEdgeEvidence($section->processingLog->fresh(), needs: $needs));
+
+            return ['windows' => array_map(static fn (array $window): float => $window['start'], array_values($needs->windowsAt(EvidenceStage::SongCut))),
+                'separated' => array_column($needs->of(EvidenceStage::SongStems), 'cut')];
+        };
+        $section = $this->leaderLineOverTheLastChord(cutPrepared: false);
+        $edge = $this->endEdge(app(CueSafeExtractionPlan::class)->forSection($section));
+        $this->assertSame('Do you please sit down?', $edge['split_line']['line'] ?? null, json_encode($edge, JSON_THROW_ON_ERROR));
+        $replaced = $edge['split_line']['from'];
+
+        $missing = $asked($section->fresh());
+
+        foreach (app(SongEndSpeechOnset::class)->windows($replaced, $section->processingLog->duration) as $window) {
+            $this->assertContains($window['start'], $missing['windows']);
+        }
+        $this->assertContains($replaced, $missing['separated']);
+        $this->assertSame(['windows' => [], 'separated' => []], $asked($this->leaderLineOverTheLastChord()));
+    }
+
     /** Without the song's lyrics a sung line cannot be told from a spoken one, so the outro's end stands. */
     #[Test]
     public function an_agreed_speech_end_inside_a_line_stands_without_lyrics(): void
@@ -2255,7 +2285,7 @@ class SongEndEdgesTest extends TestCase
     }
 
     /** 1304 §3875's last lines, levels, classifier windows, cut and tail decodes, and the cut's separation. */
-    private function leaderLineOverTheLastChord(bool $withLyrics = true): ServiceSection
+    private function leaderLineOverTheLastChord(bool $withLyrics = true, bool $cutPrepared = true): ServiceSection
     {
         $section = $this->song(1200.0, 1322.4, [
             ['start' => 1311.86, 'end' => 1317.84, 'text' => 'But since our baby is mercy is born'],
@@ -2274,15 +2304,17 @@ class SongEndEdgesTest extends TestCase
             ['start' => 1322.70, 'end' => 1323.39, 'word' => ' down.'],
         ]);
         $this->bank($section, 1324.58, $this->spokenWords(1324.58, ['Well,', 'it', "wasn't", 'that', 'long', 'ago']));
-        $this->bankCut($section, 1322.27, [
-            ['start' => 1320.77, 'end' => 1321.27, 'word' => ' Do'],
-            ['start' => 1321.27, 'end' => 1321.67, 'word' => ' please'],
-            ['start' => 1321.67, 'end' => 1321.88, 'word' => ' sit'],
-            ['start' => 1321.88, 'end' => 1322.39, 'word' => ' down.'],
-            ...$this->spokenWords(1324.77, ['Well,', 'it', "wasn't", 'that', 'long', 'ago', 'that', 'Roy']),
-        ]);
-        $this->bankStems($section, 1322.27, voice: [[-8, -2.4, -30.0], [-2.4, -1.1, -66.0], [-1.1, 0.2, -36.0], [0.2, 2.8, -57.0], [2.8, 16, -30.0]],
-            instruments: [[-8, -3.8, -19.0], [-3.8, -0.9, -33.0], [-0.9, -0.5, -50.0], [-0.5, 16, -62.0]]);
+        if ($cutPrepared) {
+            $this->bankCut($section, 1322.27, [
+                ['start' => 1320.77, 'end' => 1321.27, 'word' => ' Do'],
+                ['start' => 1321.27, 'end' => 1321.67, 'word' => ' please'],
+                ['start' => 1321.67, 'end' => 1321.88, 'word' => ' sit'],
+                ['start' => 1321.88, 'end' => 1322.39, 'word' => ' down.'],
+                ...$this->spokenWords(1324.77, ['Well,', 'it', "wasn't", 'that', 'long', 'ago', 'that', 'Roy']),
+            ]);
+            $this->bankStems($section, 1322.27, voice: [[-8, -2.4, -30.0], [-2.4, -1.1, -66.0], [-1.1, 0.2, -36.0], [0.2, 2.8, -57.0], [2.8, 16, -30.0]],
+                instruments: [[-8, -3.8, -19.0], [-3.8, -0.9, -33.0], [-0.9, -0.5, -50.0], [-0.5, 16, -62.0]]);
+        }
         $this->bankTailWindows($section, 1322.4, [
             'slide-13' => [['Amen', 1320.5, 1320.5], ['.', 1320.65, 1321.4]],
             'slide-10' => [['down', 1318.5, 1320.71], ['.', 1320.71, 1322.39]],

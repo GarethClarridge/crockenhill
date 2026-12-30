@@ -332,6 +332,7 @@ class PrepareOutputEdgeEvidenceTest extends TestCase
         $cutPlans->shouldReceive('askAtEdges')->andReturnUsing(function (OutputEdgeEvidence $evidence, array $spans) use (&$enumerated): void {
             array_push($enumerated, ...$spans);
         });
+        $cutPlans->shouldReceive('forSection')->andReturn(['segments' => [], 'cue_edge_widening' => []]);
         $cutPlans->shouldReceive('forSpans')->once()->andReturnUsing(function (OutputEdgeEvidence $evidence, array $spans) use (&$enumerated): never {
             array_push($enumerated, ...$spans);
 

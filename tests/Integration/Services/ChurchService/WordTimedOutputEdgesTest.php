@@ -29,6 +29,7 @@ use App\Services\ChurchService\OutputEdgeWordTimings;
 use App\Services\ChurchService\PrepareOutputEdgeEvidence;
 use App\Services\ChurchService\PrepareOutputEdgeWordTimings;
 use App\Services\ChurchService\SongEndSpeechOnset;
+use App\Services\ChurchService\SpokenEdgeSentenceCheck;
 use App\Services\ChurchService\Structure\DeadFeedInsideSection;
 use App\Services\ChurchService\Structure\ServiceStructureValidator;
 use App\Services\ChurchService\Structure\UntranscribedSpeechBeforeSection;
@@ -2881,6 +2882,59 @@ class WordTimedOutputEdgesTest extends TestCase
 
         $this->assertEqualsWithDelta(2149.1, $plan['segments'][0]['start_time'], 0.001);
         $this->assertSame(2149.1, round($plan['cue_edge_widening'][0]['dead_feed']['time'], 3));
+    }
+
+    /** #1523: the check on an opening a dead feed exposed says so on the edge when it had no words to read. */
+    #[Test]
+    public function an_opening_after_a_dead_feed_records_that_its_words_were_missing(): void
+    {
+        $log = $this->laterLineStretchedOverADeadFeed();
+        $log->forceFill(['audio_timeline_path' => 'temp/timeline.json'])->save();
+        Storage::disk('local')->put('temp/timeline.json', AudioTimelineFixture::json([[0, 5000, 0.01, 0.9]], 5000.0));
+        ServiceSection::factory()->create(['media_processing_log_id' => $log->id, 'section_type' => ServiceSectionType::ShortTalk, 'start_time' => 2133.5, 'end_time' => 2200.0]);
+        $this->withLevels($log, [[2121.0, 2149.4, null], [2149.4, 2200.0, -30.0]]);
+        $opening = static fn (): array => app(CueSafeExtractionPlan::class)->forSpans($log->fresh(), [['start_time' => 2133.5, 'end_time' => 3735.0]])['cue_edge_widening'][0]['dead_feed'];
+
+        $this->assertSame('words_missing', $opening()['unchecked'] ?? null);
+
+        $evidence = app(OutputEdgeWordTimings::class);
+        $identity = $evidence->identity($log, $evidence->timingWindow($evidence->cues($log), 2149.1, 5000.0));
+        app(ServiceArtifactStorage::class)->putJson($log->processing_id, $evidence->kind($identity), ['identity' => $identity, 'compute_seconds' => 1.0, 'words' => [
+            ['start' => 2149.6, 'end' => 2150.0, 'word' => ' Well,'], ['start' => 2150.1, 'end' => 2150.5, 'word' => ' salt'], ['start' => 2150.5, 'end' => 2150.7, 'word' => ' in'],
+        ]]);
+
+        $this->assertArrayNotHasKey('unchecked', $opening());
+    }
+
+    /** #1523: a talk's opening after a dead feed is asked about, as a sermon's is. */
+    #[Test]
+    public function a_talks_opening_after_a_dead_feed_is_asked_about(): void
+    {
+        $log = $this->laterLineStretchedOverADeadFeed();
+        $talk = ServiceSection::factory()->create(['media_processing_log_id' => $log->id, 'section_type' => ServiceSectionType::ShortTalk, 'start_time' => 2133.5, 'end_time' => 2200.0]);
+        $openings = static fn (): array => array_values(array_filter(app(SpokenEdgeSentenceCheck::class)->outputEdges($log->fresh(), [$talk->fresh()], []),
+            static fn (array $edge): bool => ($edge[2] ?? null) === 'dead_feed_opening'));
+        $this->bankWindow($log, 2200.0, []);
+        $this->withLevels($log, [[2121.0, 2149.4, -62.0], [2149.4, 2210.0, -30.0]]);
+        $this->assertSame([], $openings());
+
+        $this->withLevels($log, [[2121.0, 2149.4, null], [2149.4, 2210.0, -30.0]]);
+
+        $this->assertCount(1, $openings());
+        $this->assertEqualsWithDelta(2149.1, $openings()[0][1], 0.001);
+    }
+
+    /** The line heard when the sound returns is stretched back into the silence, and is not the one the section opens on. */
+    private function laterLineStretchedOverADeadFeed(): MediaProcessingLog
+    {
+        $log = $this->logWithCues([
+            ['start' => 2133.5, 'end' => 2135.5, 'text' => 'Thank you.'],
+            ['start' => 2148.0, 'end' => 2153.4, 'text' => 'Well, salt in the Bible.'],
+            ['start' => 2190.0, 'end' => 2200.0, 'text' => 'And that is why it matters.'],
+        ]);
+        $this->bankWindow($log, 2133.5, [['start' => 2133.6, 'end' => 2134.0, 'word' => ' Thank'], ['start' => 2134.0, 'end' => 2135.0, 'word' => ' you.']]);
+
+        return $log;
     }
 
     /** A short word inside the dead stretch is sound: the start stops before it, so no word is lost. */
