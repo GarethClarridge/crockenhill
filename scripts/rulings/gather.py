@@ -1799,6 +1799,28 @@ gather_blind_pairs('edge-review-20261226', 'pair', 33)
 gather_blind_pairs('edge-review-20261226b', 'round2', 27)
 gather_blind_pairs('edge-review-20261226c', 'round3', 15)
 
+# 12-30, #1561: cuts held for doubtful word times. "Four Song Edges" replays four of them with all the evidence real
+# processing gathers; it was answered last, so it replaces the earlier answers, whose clips were not the cuts it makes.
+HELD_PAGES = {'held-cuts-20261230': ('listen-1561', 20), 'held-song-ends-20261230': ('listen-1561/three', 3),
+              'full-evidence-20261230': ('listen-1561/four', 4)}
+HELD_EXPECT = {'right': 'keep', 'ok': 'keep', 'left_in': 'inward', 'cut_off': 'outward'}
+HELD_PARTS = {'held1561-1168-sermon-start': 2310}  # the join, where the sermon picks up at its prayer
+
+for source, (directory, count) in HELD_PAGES.items():
+    answers = saved(f'{directory}/answers/rulings')
+    keys = index_page(load(f'{directory}/key.json'))
+    kinds = {(item['run'], item['key']): item['type'] for item in load(f'{directory}/items.json')}
+    if len(answers) != count or answers.keys() != keys.keys():
+        sys.exit(f'{source}: answers do not match the listening page')
+    for question_id, ruling in answers.items():
+        key = keys[question_id]
+        section_id = None if key['key'] == 'sermon' else int(key['key'].removeprefix('section:'))
+        add(source, ruling, run=key['run'], edge=key['edge'], heard=key['cut'], expect=HELD_EXPECT[ruling['choice']],
+            output='section' if section_id else 'sermon', section_id=section_id, section_type=kinds[key['run'], key['key']])
+        records[-1]['answer_source'] = 'operator'
+        if question_id in HELD_PARTS:
+            records[-1]['part'] = {'section_id': HELD_PARTS[question_id]}
+
 for record in records:
     if record['output'] == 'section' and record['section_id'] is None:
         column = 'start' if record['edge'] == 'start' else 'end'
