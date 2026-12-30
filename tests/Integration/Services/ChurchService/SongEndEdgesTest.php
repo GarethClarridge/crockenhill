@@ -85,6 +85,19 @@ class SongEndEdgesTest extends TestCase
         $this->assertSame(SongMusicEdges::TAIL, $plan['audio_fade_out']);
     }
 
+    #[Test]
+    public function rejected_word_times_over_a_last_note_leave_the_end_for_review(): void
+    {
+        $section = $this->outroTheCutMisses();
+        $this->bankNotes($section, [[3300.0, 3632.4]]);
+        $musicEnd = $this->endEdge(app(CueSafeExtractionPlan::class)->forSection($section))['song_music_edge']['music_time'];
+        $this->bankCut($section, $musicEnd, [], unusable: true);
+        $plan = app(CueSafeExtractionPlan::class)->forSection($section->fresh());
+
+        self::assertSame([['span_index' => 0, 'edge' => 'end', 'original_time' => 3620.0]],
+            CueSafeExtractionPlan::unresolvedEdges($plan['cue_edge_widening']));
+    }
+
     /** E33: no spoken words in a song, heard again on 3222's "Please sit down". */
     #[Test]
     public function a_song_moved_to_its_last_note_stops_before_talking_over_it(): void
@@ -1097,7 +1110,7 @@ class SongEndEdgesTest extends TestCase
      * 1250 §3131: "Marlene" is decoded over 4.4 s of the song's fading music, so the reading
      * started at the song's cut on 3.5 s of music ("Both have music. Should be more like 28:59",
      * 10-29). The song's own cut is right (canary 13); the reading starts where its first word was
-     * said, a spoken word's length before the next word heard at speaking pace.
+     * said, before the next word heard at speaking pace by the time her name takes at the pace of the words after it.
      */
     #[Test]
     public function a_spoken_part_whose_first_word_is_smeared_over_the_songs_music_starts_where_it_was_said(): void
@@ -1127,7 +1140,7 @@ class SongEndEdgesTest extends TestCase
         $plan = app(CueSafeExtractionPlan::class)->forSection($reading->fresh());
 
         $this->assertLessThan(1736.0, $songCut, 'the song keeps its own cut');
-        $this->assertEqualsWithDelta(1738.97, $plan['segments'][0]['start_time'], 0.01);
+        $this->assertEqualsWithDelta(1738.93, $plan['segments'][0]['start_time'], 0.01);
         $start = collect($plan['cue_edge_widening'])->first(static fn (array $entry): bool => $entry['edge'] === 'start');
         $this->assertSame(['heard' => 'is', 'smeared' => 1], array_intersect_key($start['after_song_sound']['smeared_opening'], ['heard' => true, 'smeared' => true]));
     }
@@ -1195,6 +1208,44 @@ class SongEndEdgesTest extends TestCase
         $this->assertLessThanOrEqual(558.08, $plan['segments'][0]['end_time']);
         $this->assertGreaterThanOrEqual(555.01, $plan['segments'][0]['end_time']);
         $this->assertSame('song_end_silence', $this->endEdge($plan)['reason']);
+    }
+
+    #[Test]
+    #[TestWith([1576.10])]
+    #[TestWith([1579.0])]
+    public function rejected_word_times_after_the_last_lyric_leave_the_song_end_for_review(float $end): void
+    {
+        $sung = ['start' => 1574.10, 'end' => 1576.10, 'text' => 'Hallelujah.'];
+        $talk = ['start' => 1584.13, 'end' => 1593.26, 'text' => 'And now let us pray together.'];
+        $section = $this->song(1514.10, $end, [$sung, $talk], [[1500, 1610, self::LOUD]]);
+        $this->bank($section, 1576.10, [['start' => 1574.24, 'end' => 1576.09, 'word' => ' Hallelujah.']]);
+        $this->bank($section, 1584.13, [], unusable: true);
+
+        $plan = app(CueSafeExtractionPlan::class)->forSection($section);
+
+        self::assertSame([['span_index' => 0, 'edge' => 'end', 'original_time' => $end]],
+            CueSafeExtractionPlan::unresolvedEdges($plan['cue_edge_widening']));
+    }
+
+    /**
+     * A song's end is read from its music as well as its words, and all eleven of a random sample whose words were badly
+     * timed were heard as right (#1561). Only a decode that kept no words at all is a question, as in the test above.
+     */
+    #[Test]
+    #[TestWith([1584.13], 'the first word after the song')]
+    #[TestWith([1586.0], 'a later word')]
+    public function a_drawn_out_word_in_the_talking_after_a_song_does_not_send_its_end_to_review(float $from): void
+    {
+        $sung = ['start' => 1574.10, 'end' => 1576.10, 'text' => 'Hallelujah.'];
+        $talk = ['start' => 1584.13, 'end' => 1593.26, 'text' => 'And now let us pray together.'];
+        $section = $this->song(1514.10, 1576.10, [$sung, $talk], [[1500, 1610, self::LOUD]]);
+        $this->bank($section, 1576.10, [['start' => 1574.24, 'end' => 1576.09, 'word' => ' Hallelujah.']]);
+        $said = $from === 1584.13 ? [] : [['start' => 1584.13, 'end' => 1584.5, 'word' => ' And'], ['start' => 1584.6, 'end' => 1585.0, 'word' => ' now']];
+        $this->bank($section, 1584.13, [...$said, ['start' => $from, 'end' => 1590.0, 'word' => ' let'], ['start' => 1590.1, 'end' => 1590.5, 'word' => ' us']], unusable: true);
+
+        $plan = app(CueSafeExtractionPlan::class)->forSection($section);
+
+        self::assertSame([], CueSafeExtractionPlan::unresolvedEdges($plan['cue_edge_widening']));
     }
 
     /**
@@ -2416,7 +2467,7 @@ class SongEndEdgesTest extends TestCase
      * @param  list<array{start: float, end: float, word: string}>  $words
      * @param  list<array{start: float, end: float, word: string}>  $onlyInLastWindow  Words only the latest window heard, so none agree on them
      */
-    private function bankCut(ServiceSection $section, float $cut, array $words, array $onlyInLastWindow = []): void
+    private function bankCut(ServiceSection $section, float $cut, array $words, array $onlyInLastWindow = [], bool $unusable = false): void
     {
         $log = $section->processingLog->fresh();
         $evidence = app(OutputEdgeWordTimings::class);
@@ -2427,7 +2478,7 @@ class SongEndEdgesTest extends TestCase
             // An aligned decode: a clearly spoken word's aligned end is its own end.
             $inside = array_map(static fn (array $word): array => $word + ['aligned_end' => $word['end']], $inside);
             app(ServiceArtifactStorage::class)->putJson($log->processing_id, $evidence->kind($evidence->identity($log, $window)), [
-                'identity' => $evidence->identity($log, $window), 'words' => $inside, 'compute_seconds' => 1.0,
+                'identity' => $evidence->identity($log, $window), 'words' => $inside, 'unusable' => $unusable, 'compute_seconds' => 1.0,
             ]);
         }
         $section->unsetRelation('processingLog');
@@ -2599,14 +2650,14 @@ class SongEndEdgesTest extends TestCase
     }
 
     /** @param list<array{start: float, end: float, word: string}> $words */
-    private function bank(ServiceSection $section, float $edge, array $words): void
+    private function bank(ServiceSection $section, float $edge, array $words, bool $unusable = false): void
     {
         $log = $section->processingLog->fresh();
         $evidence = app(OutputEdgeWordTimings::class);
         foreach ([$evidence->timingWindow($evidence->cues($log), $edge, $log->duration), $evidence->window($evidence->cues($log), $edge, $log->duration, $log)] as $window) {
             $this->assertNotNull($window);
             app(ServiceArtifactStorage::class)->putJson($log->processing_id, $evidence->kind($evidence->identity($log, $window)), [
-                'identity' => $evidence->identity($log, $window), 'words' => $words, 'compute_seconds' => 1.0,
+                'identity' => $evidence->identity($log, $window), 'words' => $words, 'unusable' => $unusable, 'compute_seconds' => 1.0,
             ]);
         }
         $section->unsetRelation('processingLog');

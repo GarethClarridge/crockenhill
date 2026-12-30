@@ -95,7 +95,7 @@ class LastWordSounds
     /**
      * A last word drawn out past {@see EdgeTimings::LONGEST_SPOKEN_WORD} up to the next word's start hides the pause between them,
      * and the next word can already be sounding in it: 951's update ended on "time. So", with "time." decoded over 1.3 s.
-     * The end goes to the quiet inside that word, when the levels show one after the time it takes to say.
+     * The end goes to the first quiet inside that word once it has been said.
      *
      * @param  array<string, mixed>  $decision
      * @return array<string, mixed>
@@ -108,8 +108,25 @@ class LastWordSounds
             || abs($time - (float) $word['end']) > 0.001 || (float) $decision['word_after']['start'] > $time + 0.001 || ($levels->loudestNear($time) ?? -INF) < $levels->threshold + SoundLevels::ONSET_HEARD_ABOVE) {
             return $decision;
         }
-        $quiet = $levels->firstQuiet((float) $word['start'] + EdgeTimings::SMEARED_WORD_SECONDS, $time, EdgeTimings::DROPPED_WORD_QUIET);
+        $quiet = $this->quietOnceSaid($levels, (float) $word['start'], $time);
 
         return $quiet === null ? $decision : [...$decision, 'time' => $quiet['start'] + min(self::LAST_WORD_LINGER, ($quiet['end'] - $quiet['start']) / 2), 'before_word_inside_last' => ['placed_time' => $time]];
+    }
+
+    /**
+     * The first quiet after a word has sounded for {@see SoundLevels::HEARD_SECONDS}. A sound that stops sooner is the end
+     * of the word before it: 1286's "soon." was decoded from the last of "verses", 0.8 s before it was said, and was lost.
+     *
+     * @return array{start: float, end: float}|null
+     */
+    private function quietOnceSaid(SoundLevels $levels, float $from, float $until): ?array
+    {
+        do {
+            $sounding = array_find($levels->between($from, $until), static fn (array $sample): bool => $sample['rms'] >= $levels->threshold);
+            $quiet = $sounding === null ? null : $levels->firstQuiet($sounding['time'], $until, EdgeTimings::DROPPED_WORD_QUIET);
+            $from = $quiet['end'] ?? $until;
+        } while ($sounding !== null && $quiet !== null && $quiet['start'] - $sounding['time'] < SoundLevels::HEARD_SECONDS);
+
+        return $quiet;
     }
 }

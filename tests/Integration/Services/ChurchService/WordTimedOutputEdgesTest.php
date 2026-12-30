@@ -317,6 +317,148 @@ class WordTimedOutputEdgesTest extends TestCase
     }
 
     #[Test]
+    #[TestWith([true, false])]
+    #[TestWith([false, false])]
+    #[TestWith([true, true])]
+    public function rejected_word_times_are_not_evidence_of_silence(bool $unusable, bool $song): void
+    {
+        $log = $this->log(['start' => 18.0, 'end' => 20.0, 'text' => 'Thank you.']);
+        $words = app(OutputEdgeWordTimings::class);
+        $identity = $words->identity($log, ['start' => 17.0, 'end' => 21.0]);
+        app(ServiceArtifactStorage::class)->putJson($log->processing_id, $words->kind($identity), [
+            'identity' => $identity, 'unusable' => $unusable, 'words' => [],
+        ]);
+        $plan = app(CueSafeExtractionPlan::class)->forSpans($log->fresh(), [['start_time' => 5.0, 'end_time' => 20.0]], songEnds: $song);
+        self::assertSame($unusable ? [['span_index' => 0, 'edge' => 'end', 'original_time' => 20.0]] : [],
+            CueSafeExtractionPlan::unresolvedEdges($plan['cue_edge_widening']));
+    }
+
+    /**
+     * One bad time does not spoil a whole decode: a cut is reviewed only where it could rest on that time (#1561). The words
+     * stay as the decoder gave them, so the cut is where it would have been either way.
+     *
+     * @param  array<int, array{0: float, 1: float}>  $broken  Times that replace a word's own, by its position in the line
+     */
+    #[Test]
+    #[TestWith([[2 => [102.0, 105.6]], false], 'a word drawn out long before the end')]
+    #[TestWith([[1 => [101.0, 101.4], 2 => [101.0, 101.4], 3 => [101.0, 101.4]], false], 'words piled on one instant long before the end')]
+    #[TestWith([[2 => [102.0, 105.6]], false, true], 'a held note long before a song ends')]
+    #[TestWith([[9 => [109.0, 112.9]], true], 'the last word is drawn out')]
+    #[TestWith([[8 => [108.0, 111.6], 9 => [111.6, 112.0]], false], 'the last word is timed properly')]
+    #[TestWith([[7 => [109.0, 109.4], 8 => [109.0, 109.4], 9 => [109.0, 109.4]], true], 'the last words are piled on one instant')]
+    public function an_end_is_reviewed_only_where_a_bad_time_could_have_placed_it(array $broken, bool $reviewed, bool $song = false): void
+    {
+        $line = ['start' => 100.0, 'end' => 111.5, 'text' => 'one two three four five six seven eight nine ten.'];
+        $log = $this->log($line);
+        $words = [];
+        foreach (explode(' ', $line['text']) as $i => $word) {
+            [$from, $to] = $broken[$i] ?? [100.0 + $i, 100.4 + $i];
+            $words[] = ['start' => $from, 'end' => $to, 'word' => ' '.$word];
+        }
+        $evidence = app(OutputEdgeWordTimings::class);
+        $identity = $evidence->identity($log, ['start' => 99.0, 'end' => 112.5]);
+        $plan = function (bool $unusable) use ($log, $evidence, $identity, $words, $song): array {
+            app(ServiceArtifactStorage::class)->putJson($log->processing_id, $evidence->kind($identity), ['identity' => $identity, 'unusable' => $unusable, 'words' => $words]);
+
+            return app(CueSafeExtractionPlan::class)->forSpans($log->fresh(), [['start_time' => 50.0, 'end_time' => 111.5]], songEnds: $song);
+        };
+        [$before, $after] = [$plan(false), $plan(true)];
+
+        self::assertSame($before['segments'], $after['segments']);
+        self::assertSame($reviewed ? [['span_index' => 0, 'edge' => 'end', 'original_time' => 111.5]] : [], CueSafeExtractionPlan::unresolvedEdges($after['cue_edge_widening']));
+        if (! $reviewed) {
+            self::assertSame($before['cue_edge_widening'], $after['cue_edge_widening']);
+        }
+    }
+
+    /**
+     * The last word is drawn out from 109.0 to 112.4. It was said where there is sound, so what counts is whether the end
+     * would cross any sound if the word were somewhere else in that stretch (#1561).
+     *
+     * @param  list<array{0: float, 1: float, 2: float}>  $quiet
+     */
+    #[Test]
+    #[TestWith([[[107.4, 109.0, -70.0], [109.5, 114.0, -70.0]], false], 'one short sound, so the word can only be there')]
+    #[TestWith([[[107.4, 109.0, -70.0], [109.5, 111.5, -70.0]], true], 'two sounds, and it could be either')]
+    #[TestWith([[[90.0, 91.0, -70.0]], true], 'sound throughout')]
+    #[TestWith([[], true], 'levels that do not cover it')]
+    public function a_bad_time_is_reviewed_only_where_the_word_could_be_somewhere_else_that_sounds(array $quiet, bool $reviewed): void
+    {
+        $line = ['start' => 100.0, 'end' => 112.4, 'text' => 'one two three four five six seven eight ten.'];
+        $log = $this->log($line);
+        $this->withLevels($log, $quiet);
+        $words = [];
+        foreach (explode(' ', $line['text']) as $i => $word) {
+            $words[] = $word === 'ten.' ? ['start' => 109.0, 'end' => 112.4, 'word' => ' ten.'] : ['start' => 100.0 + $i, 'end' => 100.4 + $i, 'word' => ' '.$word];
+        }
+        $evidence = app(OutputEdgeWordTimings::class);
+        foreach ([$evidence->timingWindow([$line], 112.4, 5000.0), $evidence->window([$line], 112.4, 5000.0, $log)] as $window) {
+            $identity = $evidence->identity($log, $window);
+            app(ServiceArtifactStorage::class)->putJson($log->processing_id, $evidence->kind($identity), ['identity' => $identity, 'unusable' => true, 'words' => $words]);
+        }
+
+        $plan = app(CueSafeExtractionPlan::class)->forSpans($log->fresh(), [['start_time' => 50.0, 'end_time' => 112.4]]);
+
+        self::assertSame($reviewed ? [['span_index' => 0, 'edge' => 'end', 'original_time' => 112.4]] : [],
+            CueSafeExtractionPlan::unresolvedEdges($plan['cue_edge_widening']), json_encode($plan, JSON_THROW_ON_ERROR));
+    }
+
+    /** The lead-in reaches fifteen seconds back, so most of it has no say in where a start goes. */
+    #[Test]
+    #[TestWith([[[190.0, 194.0, ' then.'], [194.5, 195.0, ' Amen.'], [200.0, 200.4, ' Good']], false], 'a word drawn out in the item before')]
+    #[TestWith([[[196.0, 200.0, ' then.'], [200.0, 200.4, ' Good']], false], 'the word before drawn out up to a start timed properly')]
+    #[TestWith([[[194.5, 195.0, ' then.'], [196.0, 200.4, ' Good']], true], 'the first word drawn out')]
+    public function a_start_is_reviewed_only_where_a_bad_time_in_its_lead_in_could_have_placed_it(array $leadIn, bool $reviewed): void
+    {
+        $line = ['start' => 200.0, 'end' => 204.0, 'text' => 'Good morning everyone.'];
+        $log = $this->log($line);
+        $said = [['start' => 200.0, 'end' => 200.4, 'word' => ' Good'], ['start' => 200.5, 'end' => 200.9, 'word' => ' morning'], ['start' => 201.0, 'end' => 201.6, 'word' => ' everyone.']];
+        $heard = [['start' => 188.0, 'end' => 188.5, 'word' => ' So'], ...array_map(static fn (array $word): array => ['start' => $word[0], 'end' => $word[1], 'word' => $word[2]], $leadIn), ...array_slice($said, 1)];
+        $this->bankStart($log, 200.0, $said, $heard);
+        $evidence = app(OutputEdgeWordTimings::class);
+        $identity = $evidence->identity($log, $evidence->leadInWindow([$line], 200.0, 5000));
+        app(ServiceArtifactStorage::class)->putJson($log->processing_id, $evidence->kind($identity), ['identity' => $identity, 'unusable' => true, 'words' => $heard]);
+
+        $plan = app(CueSafeExtractionPlan::class)->forSpans($log->fresh(), [['start_time' => 200.0, 'end_time' => 300.0]]);
+
+        self::assertSame($reviewed ? [['span_index' => 0, 'edge' => 'start', 'original_time' => 200.0]] : [], CueSafeExtractionPlan::unresolvedEdges($plan['cue_edge_widening']));
+    }
+
+    #[Test]
+    public function rejected_word_times_in_the_lead_in_leave_the_sentence_start_for_review(): void
+    {
+        $cue = ['start' => 18.0, 'end' => 20.0, 'text' => 'Thank you.'];
+        $log = $this->log($cue);
+        $this->bank($log, $cue, [['start' => 18.0, 'end' => 18.3, 'word' => 'Thank'], ['start' => 18.4, 'end' => 18.9, 'word' => 'you.']]);
+        $words = app(OutputEdgeWordTimings::class);
+        $identity = $words->identity($log, $words->leadInWindow([$cue], 18.0, 5000));
+        app(ServiceArtifactStorage::class)->putJson($log->processing_id, $words->kind($identity), [
+            'identity' => $identity, 'unusable' => true, 'words' => [],
+        ]);
+        $plan = app(CueSafeExtractionPlan::class)->forSpans($log->fresh(), [['start_time' => 18.0, 'end_time' => 30.0]]);
+        self::assertSame([['span_index' => 0, 'edge' => 'start', 'original_time' => 18.0]],
+            CueSafeExtractionPlan::unresolvedEdges($plan['cue_edge_widening']));
+    }
+
+    #[Test]
+    public function a_review_answer_depends_on_which_window_lost_its_timings(): void
+    {
+        $cue = ['start' => 18.0, 'end' => 20.0, 'text' => 'Thank you.'];
+        $log = $this->log($cue);
+        $words = app(OutputEdgeWordTimings::class);
+        $keys = [];
+        foreach ([['start' => 17.0, 'end' => 21.0], $words->leadInWindow([$cue], 18.0, 5000)] as $window) {
+            $identity = $words->identity($log, $window);
+            app(ServiceArtifactStorage::class)->putJson($log->processing_id, $words->kind($identity), [
+                'identity' => $identity, 'unusable' => true, 'words' => [],
+            ]);
+            $plan = app(CueSafeExtractionPlan::class)->forSpans($log->fresh(), [['start_time' => 18.0, 'end_time' => 30.0]]);
+            $keys[] = CueSafeExtractionPlan::edgeAnswerKey($plan['cue_edge_widening'][0]);
+        }
+        self::assertNotSame($keys[0], $keys[1]);
+    }
+
+    #[Test]
     public function an_ambiguous_closing_phrase_is_unresolved_and_the_cut_keeps_every_occurrence(): void
     {
         $cue = ['start' => 18.0, 'end' => 20.0, 'text' => 'thank you'];
@@ -1384,6 +1526,26 @@ class WordTimedOutputEdgesTest extends TestCase
     }
 
     /**
+     * A decode that draws its first word over an empty room and stacks the rest at one instant has no times to go by: four
+     * sermons opened on up to 19 s of nothing (1202, 18421, 18431 and 1165). The sound says where the speaker begins.
+     */
+    #[Test]
+    #[TestWith([[[2985.0, 3014.6, -60.0]], 3014.1], 'an empty room, then the speaker')]
+    #[TestWith([[[2985.0, 3040.0, -60.0]], 3000.0], 'nothing loud enough to be the speaker')]
+    public function a_start_whose_words_are_all_stacked_after_an_empty_room_opens_where_the_speaker_is_heard(array $levels, float $expected): void
+    {
+        $log = $this->logWithCues([['start' => 3000.0, 'end' => 3022.9, 'text' => 'A friend of mine in ministry told me a little while ago']]);
+        $this->withLevels($log, $levels);
+        $words = [['start' => 3000.01, 'end' => 3023.85, 'word' => ' A'],
+            ...array_map(static fn (string $word): array => ['start' => 3023.85, 'end' => 3023.85, 'word' => $word], [' friend', ' of', ' mine', ' in', ' ministry', ' told'])];
+        $this->bankStart($log, 3000.0, $words);
+
+        $plan = app(CueSafeExtractionPlan::class)->forSpans($log->fresh(), [['start_time' => 3000.0, 'end_time' => 4200.0]]);
+
+        $this->assertEqualsWithDelta($expected, $plan['segments'][0]['start_time'], 0.11, json_encode($plan['cue_edge_widening'], JSON_THROW_ON_ERROR));
+    }
+
+    /**
      * One word decoded across the start says nothing of where the speech begins, so the sound does (operator, 25
      * December). 15 November's sermon opened on "some very familiar verses", its first 5 s all timed as " This"; that
      * morning's family talk opened on the end of a name called from across the room.
@@ -1902,6 +2064,11 @@ class WordTimedOutputEdgesTest extends TestCase
                 [['start' => 2987.33, 'end' => 2989.03, 'word' => ' need that is very'], ['start' => 2989.03, 'end' => 2990.19, 'word' => ' prevalent at'], ['start' => 2990.19, 'end' => 2990.35, 'word' => ' this'], ['start' => 2990.35, 'end' => 2991.69, 'word' => ' time.'], ['start' => 2991.69, 'end' => 2991.69, 'word' => ' So']],
                 [[2990.9, 2991.3, -60.0]], 2990.7, 2990.9, 2991.3,
             ],
+            '1286: a drawn-out last word that opens on the end of the word before it is not dropped for the pause before it is said' => [
+                [['start' => 2981.36, 'end' => 2985.86, 'text' => 'and Mark will come and preach on those verses soon.'], ['start' => 2985.86, 'end' => 2987.76, 'text' => "We're going to sing two songs now,"]],
+                [['start' => 2983.54, 'end' => 2984.01, 'word' => ' on those'], ['start' => 2984.01, 'end' => 2984.44, 'word' => ' verses'], ['start' => 2984.44, 'end' => 2985.88, 'word' => ' soon.'], ['start' => 2985.88, 'end' => 2988.75, 'word' => " We're"]],
+                [[2984.5, 2985.3, -60.0]], 2985.86, 2985.88, 2985.88,
+            ],
             "1195: a reading's last line is not dropped for the pause before its first word" => [
                 [['start' => 2360.0, 'end' => 2367.4, 'text' => 'Having been warned in a dream not to go back to Herod,'], ['start' => 2368.5, 'end' => 2371.44, 'text' => 'they returned to their country by another route.']],
                 [['start' => 2367.63, 'end' => 2368.01, 'word' => ' They'], ['start' => 2368.01, 'end' => 2369.0, 'word' => ' returned to'], ['start' => 2369.0, 'end' => 2370.0, 'word' => ' their country'], ['start' => 2370.0, 'end' => 2370.9, 'word' => ' by another'], ['start' => 2370.9, 'end' => 2372.4, 'word' => ' route.']],
@@ -2401,6 +2568,50 @@ class WordTimedOutputEdgesTest extends TestCase
     }
 
     #[Test]
+    #[TestWith([true])]
+    #[TestWith([false])]
+    public function a_spoken_opening_with_impossible_words_is_marked_and_tried_again(bool $recover): void
+    {
+        $cue = ['start' => 99.0, 'end' => 110.0, 'text' => 'Welcome friends.'];
+        $log = $this->log($cue);
+        $log->writeProcessingMetadata(fn (array $m): array => [...$m,
+            'service_artifacts' => [['kind' => 'audio', 'disk' => 'local', 'path' => 'service-audio/test.mp3']]]);
+        $extractor = \Mockery::mock(ServiceAudioWindowExtractor::class);
+        $starts = $recover ? [98.0, 95.0] : [98.0, 95.0, 92.0, 89.0];
+        foreach ($starts as $from) {
+            $extractor->shouldReceive('extract')->once()->with('/audio.mp3', $from, 111.0, $log->processing_id)->ordered()->andReturn('/window.mp3');
+        }
+        $extractor->shouldReceive('delete')->times(count($starts));
+        $storage = \Mockery::mock(StorageAdapterHelper::class);
+        $storage->shouldReceive('downloadToTemp')->andReturn('/audio.mp3');
+        $storage->shouldReceive('isS3CompatibleDisk')->andReturn(false);
+        $whisper = \Mockery::mock(LocalWhisperServiceTranscriptionService::class);
+        $broken = [['start' => 1.0, 'end' => 1.6, 'word' => 'Welcome'], ['start' => 1.6, 'end' => 10.0, 'word' => 'friends']];
+        $whisper->shouldReceive('transcribeEdgeWindow')->andReturn($broken, $recover ? [
+            ['start' => 4.0, 'end' => 4.5, 'word' => 'Welcome'], ['start' => 4.5, 'end' => 5.0, 'word' => 'friends'],
+        ] : array_fill(0, 3, ['start' => 10.0, 'end' => 10.0, 'word' => 'word']));
+        $service = new PrepareOutputEdgeWordTimings(app(OutputEdgeWordTimings::class), $whisper, $extractor, app(ServiceArtifactStorage::class), $storage);
+        foreach ([false, true] as $retry) {
+            $needs = new EvidenceNeeds;
+            $evidence = new OutputEdgeEvidence($log->fresh(), needs: $needs);
+            $evidence->askAround([$cue], 99.0, spokenStart: true);
+            $windows = array_filter($needs->windowsAt(EvidenceStage::Words),
+                static fn (array $window): bool => $window['start'] === 98.0 && $window['end'] === 111.0);
+            self::assertCount(1, $windows);
+            $window = array_values($windows)[0];
+            self::assertSame($retry, isset($window['window_rule']));
+            $service->prepareWindows($log->fresh(), $windows);
+            $result = (new OutputEdgeEvidence($log->fresh()))->decode($window);
+            self::assertSame(! $retry || ! $recover, $result['unusable']);
+            // The first decode is kept with its bad stretch marked. A retry that never passes keeps nothing.
+            self::assertSame($retry && ! $recover ? [] : ['Welcome', 'friends'], array_column($result['spoken_words'], 'word'));
+            if (! $retry) {
+                self::assertEqualsWithDelta([[99.6, 111.0]], $result['unusable_stretches'], 0.001);
+            }
+        }
+    }
+
+    #[Test]
     public function long_singing_and_sound_labels_do_not_request_spoken_retries(): void
     {
         $cue = ['start' => 99.0, 'end' => 110.0, 'text' => 'Amen'];
@@ -2459,6 +2670,45 @@ class WordTimedOutputEdgesTest extends TestCase
         }
         self::assertSame($before['segments'], $after['segments']);
         self::assertSame($before['cue_edge_widening'], $after['cue_edge_widening']);
+    }
+
+    #[Test]
+    #[TestWith([true])]
+    #[TestWith([false])]
+    public function other_windows_retry_impossible_times_without_losing_words(bool $aligned): void
+    {
+        $log = $this->log(['start' => 99.0, 'end' => 101.0, 'text' => 'Amen']);
+        $log->writeProcessingMetadata(fn (array $metadata): array => [...$metadata,
+            'service_artifacts' => [['kind' => 'audio', 'disk' => 'local', 'path' => 'service-audio/test.mp3']]]);
+        $extractor = \Mockery::mock(ServiceAudioWindowExtractor::class);
+        foreach ($aligned ? [98, 95, 92] : [98, 95, 92, 89] as $from) {
+            $extractor->shouldReceive('extract')->once()->with('/audio.mp3', (float) $from, 110.0, $log->processing_id)->ordered()->andReturn('/window.mp3');
+        }
+        $extractor->shouldReceive('delete')->times($aligned ? 3 : 4);
+        $storage = \Mockery::mock(StorageAdapterHelper::class);
+        $storage->shouldReceive('downloadToTemp')->once()->andReturn('/audio.mp3');
+        $storage->shouldReceive('isS3CompatibleDisk')->once()->andReturn(false);
+        $whisper = \Mockery::mock(LocalWhisperServiceTranscriptionService::class);
+        $whisper->shouldReceive('transcribeEdgeWindow')->andReturn(
+            [['start' => 1.0, 'end' => 5.0, 'word' => 'Amen', ...($aligned ? ['aligned_end' => 1.6] : [])]],
+            [['start' => 4.0, 'end' => 4.5, 'word' => 'Other', 'aligned_end' => 4.4]],
+            $aligned ? [['start' => 7.0, 'end' => 7.5, 'word' => 'Amen', 'aligned_end' => 7.4]]
+                : array_fill(0, 3, ['start' => 10.0, 'end' => 10.0, 'word' => 'Amen']),
+        );
+        $evidence = app(OutputEdgeWordTimings::class);
+        $service = new PrepareOutputEdgeWordTimings($evidence, $whisper, $extractor, app(ServiceArtifactStorage::class), $storage);
+        $window = ['start' => 98.0, 'end' => 110.0];
+        if ($aligned) {
+            $window += ['window_rule' => SongEndSpeechOnset::RULE, 'word_timing' => SongEndSpeechOnset::WORD_TIMING];
+        }
+        $windows = [$evidence->kind($evidence->identity($log, $window)) => $window];
+        $service->prepareWindows($log->fresh(), $windows);
+        $result = $evidence->read($log->fresh(), $window);
+        self::assertSame(! $aligned, $result['unusable']);
+        self::assertEquals($aligned ? [['start' => 99.0, 'end' => 99.5, 'word' => 'Amen', 'aligned_end' => 99.4]]
+            : [['start' => 99.0, 'end' => 103.0, 'word' => 'Amen']], $result['tokens']);
+        self::assertSame($aligned ? null : [[98.0, 110.0]], $result['unusable_stretches'] ?? null);
+        self::assertSame(0, $service->prepareWindows($log->fresh(), $windows)['decoded']);
     }
 
     /**

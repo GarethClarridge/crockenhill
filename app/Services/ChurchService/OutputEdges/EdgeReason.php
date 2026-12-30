@@ -39,6 +39,9 @@ enum EdgeReason: string
     /** No word was decoded at the edge, so every transcript line it falls inside is kept whole. */
     case NoWordsWholeCue = 'no_words_whole_cue';
 
+    /** The decoder heard words but could not time them reliably. */
+    case UnusableWordTimes = 'unusable_word_times';
+
     /**
      * The audit reason for an edge on a cue boundary whose opening or closing run is heard more
      * than once within reach: the words cannot say which occurrence the cue starts or ends with.
@@ -200,7 +203,7 @@ enum EdgeReason: string
      */
     public function isUnresolved(): bool
     {
-        return in_array($this, [self::AmbiguousCueAnchor, self::SongEndUnresolved, self::SpokenEndUnresolved, self::SpokenStartUnresolved], true);
+        return in_array($this, [self::UnusableWordTimes, self::AmbiguousCueAnchor, self::SongEndUnresolved, self::SpokenEndUnresolved, self::SpokenStartUnresolved], true);
     }
 
     /** Whether it moves a song's end past a cut while the next item keeps that cut ({@see SongEnding::cutBeforeTheMove()}). */

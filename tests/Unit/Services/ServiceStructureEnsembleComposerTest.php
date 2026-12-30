@@ -80,6 +80,41 @@ class ServiceStructureEnsembleComposerTest extends TestCase
     }
 
     /**
+     * #1554, run 1221: the reader stopped at John 10:33, as three of the four drafts say. The draft whose times sat
+     * nearest the others' was the one naming verse 36, and its passage was written with its times. The sermon keeps the
+     * passage of the draft whose times it has.
+     */
+    #[Test]
+    public function the_reading_most_drafts_name_is_kept_whichever_drafts_times_are_used(): void
+    {
+        $draw = fn (int $start, string $reading, string $sermon): ServiceStructure => $this->structure(
+            $this->section(ServiceSectionType::BibleReading, $start, 2246, $reading),
+            new ServiceStructureSection(ServiceSectionType::Sermon, null, 2460.0, 4031.0, 0.9, null, null, null, $sermon),
+        );
+        $references = function (ServiceStructure ...$draws): array {
+            $result = app(ServiceStructureEnsembleComposer::class)->compose(array_map($this->vote(...), $draws));
+            $this->assertSame([], $result->disputes);
+            [$reading, $sermon] = $result->structure->sections;
+
+            return [$reading->startTime, $reading->readingReference, $sermon->sermonReference];
+        };
+
+        $this->assertSame([2034.0, 'John 10:11-33', 'John 10:11-21'], $references(
+            $draw(2034, 'John 10:11-36', 'John 10:11-21'),
+            $draw(2034, 'John 10:11-33', 'John 10:11-18'),
+            $draw(2028, 'John 10:11-33', 'John 10:11-18'),
+            $draw(2035, 'John 10:11–33', 'John 10:11-18'),
+        ));
+        // Two against two: the draft whose times are used keeps its own passage.
+        $this->assertSame([2034.0, 'John 10:11-36', 'John 10:11-21'], $references(
+            $draw(2034, 'John 10:11-36', 'John 10:11-21'),
+            $draw(2034, 'John 10:11-36', 'John 10:11-21'),
+            $draw(2034, 'John 10:11-33', 'John 10:11-18'),
+            $draw(2034, 'John 10:11-33', 'John 10:11-18'),
+        ));
+    }
+
+    /**
      * F08: John 8:12-25 holds the whole reading John 8:12-20, so extraction pairs them; John
      * 8:18-30 only crosses it, so extraction asks. The two references overlap each other and
      * every counterpart, but they do not cut the same reading.

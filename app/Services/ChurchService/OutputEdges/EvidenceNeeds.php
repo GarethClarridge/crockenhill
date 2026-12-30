@@ -41,8 +41,11 @@ final class EvidenceNeeds
     {
         $this->note(EvidenceStage::ofWindow($window), $key, []);
 
-        if (isset($this->needs[$key])) {
-            $this->windows[$key] ??= $window;
+        if (! $this->quiet && isset($this->needs[$key])) {
+            // The wide read may have requested the same clip before the spoken edge.
+            if (! isset($this->windows[$key]) || ($window['spoken_start'] ?? false)) {
+                $this->windows[$key] = $window;
+            }
         }
     }
 

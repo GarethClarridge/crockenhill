@@ -128,10 +128,15 @@ final class ReadingHandover
     private function afterThanks(OutputEdgeEvidence $evidence, SoundLevels $levels, array $entry, float $start, string $name): ?float
     {
         try {
-            $words = $evidence->decode($entry['window'])['spoken_words'];
+            $decoded = $evidence->decode($entry['window']);
         } catch (OutputEdgeTimingsMissing) {
             return null;
         }
+        // This runs after edges are sent to review, so it moves a start only on times that can be trusted.
+        if ($decoded['unusable'] ?? false) {
+            return null;
+        }
+        $words = $decoded['spoken_words'];
         if (DecodedWords::normalize(implode(' ', array_column(array_slice($words, 0, 3), 'word'))) !== DecodedWords::normalize('thank you '.$name)) {
             return null;
         }

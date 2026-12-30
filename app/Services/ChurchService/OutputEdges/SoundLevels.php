@@ -9,6 +9,9 @@ use App\Services\ChurchService\Structure\DeadFeedInsideSection;
 /** A run's sound levels and the level below which a sample counts as silence, with the questions the edge rules ask of them. */
 final class SoundLevels
 {
+    /** Known RMS logs sample at least every 0.1 s. Missing frames cannot prove silence. */
+    public const MAXIMUM_SAMPLE_GAP = 0.1;
+
     /** Seconds below the threshold that count as the silence a song ends at. */
     public const SONG_END_SILENCE_SECONDS = 1.0;
 
@@ -175,6 +178,13 @@ final class SoundLevels
         $samples = $this->between($from, $to);
 
         return $samples !== [] && ! array_any($samples, fn (array $sample): bool => ! is_finite($sample['rms']) ? false : $sample['rms'] >= $this->threshold);
+    }
+
+    /** Whether anything sounds between two times. A stretch the levels do not cover may; one shorter than they measure does not. */
+    public function soundBetween(float $from, float $to): bool
+    {
+        return $to - $from > self::MAXIMUM_SAMPLE_GAP ? ! $this->quietThroughout($from, $to)
+            : array_any($this->between($from, $to), fn (array $sample): bool => $sample['rms'] >= $this->threshold);
     }
 
     /**

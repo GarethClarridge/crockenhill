@@ -25,9 +25,6 @@ class OutOfDeadFeed
     /** What a start moved out of a dead feed keeps before the first sound. */
     private const DEAD_FEED_LEAD = 0.3;
 
-    /** Known RMS logs sample at least every 0.1 s; missing frames cannot prove digital zero. */
-    private const SONG_SILENCE_MAXIMUM_SAMPLE_GAP = 0.1;
-
     public function __construct(
         private readonly RmsAnalysisService $rmsAnalysisService,
     ) {}
@@ -97,7 +94,7 @@ class OutOfDeadFeed
         $rms = $this->rmsAnalysisService;
 
         foreach ($samples as $sample) {
-            if (self::SONG_SILENCE_MAXIMUM_SAMPLE_GAP + 0.0001 < $sample['time'] - $previous) {
+            if (SoundLevels::MAXIMUM_SAMPLE_GAP + 0.0001 < $sample['time'] - $previous) {
                 return null;
             }
             $previous = $sample['time'];

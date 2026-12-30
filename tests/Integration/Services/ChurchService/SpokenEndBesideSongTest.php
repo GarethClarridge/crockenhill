@@ -43,6 +43,35 @@ class SpokenEndBesideSongTest extends TestCase
     use BanksNoWordOutputEdges;
     use DatabaseTransactions;
 
+    #[Test]
+    #[TestWith(["Well, we're going to close with a hymn."])]
+    #[TestWith(["So we're going to sing a hymn that we haven't sung before."])]
+    #[TestWith(["Let's stand, shall we, and sing our concluding carol."])]
+    public function a_clear_hymn_handover_after_amen_can_precede_the_first_line_in_the_question(string $handover): void
+    {
+        $log = $this->service([
+            ['start' => 98.0, 'end' => 100.0, 'text' => 'In Jesus’ name. Amen.'],
+            ['start' => 101.0, 'end' => 102.0, 'text' => 'Amen. Amen.'],
+            ['start' => 104.0, 'end' => 108.0, 'text' => $handover],
+            ['start' => 115.0, 'end' => 120.0, 'text' => 'It is in the hymn book.'],
+        ], [['sermon', 0.0, 185.0], ['song', 185.0, 320.0]]);
+        $spans = [['start_time' => 0.0, 'end_time' => 185.0]];
+        $check = app(SermonSongIntroductionCheck::class);
+        $this->assertSame(100.0, $check->read($log, $spans)['end'] ?? null);
+        $this->assertFalse($check->prepare($log, $spans)['asked']);
+    }
+
+    #[Test]
+    public function a_reading_closed_by_thanks_before_an_instruction_to_sing_needs_no_vote(): void
+    {
+        $log = $this->service([
+            ['start' => 95.0, 'end' => 100.0, 'text' => 'We thank God for the reading of his word.'],
+            ['start' => 101.0, 'end' => 104.0, 'text' => "Let's stand, shall we, again, as we sing number 737."],
+        ], [['bible_reading', 0.0, 100.0], ['song', 101.0, 200.0], ['sermon', 201.0, 400.0]]);
+        $spans = [['start_time' => 0.0, 'end_time' => 100.0], ['start_time' => 201.0, 'end_time' => 400.0]];
+        $this->assertSame(100.0, app(SermonSongIntroductionCheck::class)->read($log, $spans, 0)['end'] ?? null);
+    }
+
     /** The K16 tail must not include the first syllable of the following line (10-28 review). */
     #[Test]
     #[TestWith([99.9, 100.0, true])]

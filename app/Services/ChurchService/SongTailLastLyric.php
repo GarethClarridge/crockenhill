@@ -109,9 +109,16 @@ class SongTailLastLyric
      */
     public function heardSinging(OutputEdgeEvidence $evidence, float $from, float $to, ?string $lyrics): bool
     {
+        return $this->lastHeardSinging($evidence, $from, $to, $lyrics) !== null;
+    }
+
+    /** When the last of those words starts. A word is stretched over the rest after it, so only its start places it. */
+    public function lastHeardSinging(OutputEdgeEvidence $evidence, float $from, float $to, ?string $lyrics): ?float
+    {
         if ($lyrics === null || trim($lyrics) === '') {
-            return false;
+            return null;
         }
+        $last = null;
         $phrases = $this->phrases($this->terms($lyrics));
         $heard = [];
 
@@ -121,14 +128,44 @@ class SongTailLastLyric
             }
             $words = $this->sungWords($phrases, $window['words'], $from, $to);
 
-            if (array_any($words, static fn (array $word): bool => array_any($heard, static fn (array $other): bool => $other['text'] === $word['text']
-                && abs($other['start'] - $word['start']) <= self::AGREE))) {
-                return true;
+            foreach ($words as $word) {
+                $agreed = array_filter($heard, static fn (array $other): bool => $other['text'] === $word['text'] && abs($other['start'] - $word['start']) <= self::AGREE);
+                $last = max([$last, ...($agreed === [] ? [] : [$word['start'], ...array_column($agreed, 'start')])]);
             }
             $heard = [...$heard, ...$words];
         }
 
-        return false;
+        return $last;
+    }
+
+    /**
+     * When each word that two decodes agree on starts between two times, whatever the word is.
+     *
+     * @return list<float>
+     */
+    public function agreedWords(OutputEdgeEvidence $evidence, float $after, float $until): array
+    {
+        $heard = $agreed = [];
+
+        foreach ($evidence->decodedWindows() as $window) {
+            if ($window['start'] >= $until || $window['end'] <= $after) {
+                continue;
+            }
+            $words = array_filter(array_map(fn (array $word): array => ['text' => $this->term($word['word']), 'start' => $word['start']], $window['words']),
+                static fn (array $word): bool => $word['text'] !== '' && $word['start'] > $after && $word['start'] < $until);
+
+            foreach ($words as $word) {
+                foreach ($heard as $other) {
+                    if ($other['text'] === $word['text'] && abs($other['start'] - $word['start']) <= self::AGREE) {
+                        $agreed[] = min($word['start'], $other['start']);
+                    }
+                }
+            }
+            $heard = [...$heard, ...$words];
+        }
+        sort($agreed);
+
+        return $agreed;
     }
 
     /**

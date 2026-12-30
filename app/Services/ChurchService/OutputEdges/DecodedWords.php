@@ -182,8 +182,9 @@ final class DecodedWords
      * opens a run of speech (the first word, one after a pause of {@see EdgeTimings::OBSERVED_PAUSE}, or one after another
      * smeared word) and is decoded over more than {@see EdgeTimings::LONGEST_SPOKEN_WORD}, or is decoded over more than
      * {@see self::SMEARED_ANYWHERE} wherever it falls. It was said at the end of that stretch, as
-     * {@see SongCutBefore::smearedOpening()} reads it after a song: it is put {@see EdgeTimings::SMEARED_WORD_SECONDS} before the
-     * word after it said at speaking pace, and a run of them one such step each. A slow word inside a run
+     * {@see SongCutBefore::smearedOpening()} reads it after a song: it is put before the word after it said at speaking
+     * pace by the time its letters take at the pace of the words that follow ({@see self::secondsPerLetter()}), and so
+     * is each of a run of them. A slow word inside a run
      * ("recently," at 1.1 s) is left alone, and so is a smeared word with no word at speaking pace after it.
      * A word's own length is its letters' (a stop's token stretches the word before it over the silence after).
      *
@@ -212,26 +213,46 @@ final class DecodedWords
 
         $retimed = [];
         $anchor = null;
-        $distance = 0;
 
         for ($index = count($words) - 1; $index >= 0; $index--) {
             $word = $words[$index];
             $retimed[$index] = ['start' => $word['start'], 'end' => $word['end'], 'word' => $word['word'], 'smeared' => false];
             if (! $smeared[$index]) {
-                [$anchor, $distance] = [$word['start'], 0];
+                [$anchor, $pace] = [$word['start'], self::secondsPerLetter($words, $word['start'])];
 
                 continue;
             }
             if ($anchor === null) {
                 continue;
             }
-            $distance++;
-            $start = max($word['start'], $anchor - EdgeTimings::SMEARED_WORD_SECONDS * $distance);
-            $retimed[$index] = ['start' => $start, 'end' => $start + EdgeTimings::SMEARED_WORD_SECONDS, 'word' => $word['word'], 'smeared' => true];
+            $start = max($word['start'], $anchor - self::letters($word['word']) * $pace);
+            $retimed[$index] = ['start' => $start, 'end' => $anchor, 'word' => $word['word'], 'smeared' => true];
+            $anchor = $start;
         }
         ksort($retimed);
 
         return array_values($retimed);
+    }
+
+    /**
+     * How long a speaker takes over each letter, from the words said at speaking pace from a time on: the length a word
+     * was given when it was drawn out over something else has to come from the words around it. A word with no length of
+     * its own says nothing.
+     *
+     * @param  list<array{start: float, end: float, word: string, ...}>  $words
+     */
+    public static function secondsPerLetter(array $words, float $from): float
+    {
+        $timed = array_filter($words, static fn (array $word): bool => $word['start'] >= $from && $word['end'] > $word['start']
+            && $word['end'] - $word['start'] <= EdgeTimings::LONGEST_SPOKEN_WORD);
+        $letters = array_sum(array_map(static fn (array $word): int => self::letters($word['word']), $timed));
+
+        return $letters === 0 ? 0.0 : array_sum(array_map(static fn (array $word): float => $word['end'] - $word['start'], $timed)) / $letters;
+    }
+
+    public static function letters(string $word): int
+    {
+        return (int) preg_match_all('/[\p{L}\p{N}]/u', $word);
     }
 
     /**

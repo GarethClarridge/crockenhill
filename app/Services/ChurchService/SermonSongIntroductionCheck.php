@@ -164,6 +164,11 @@ TXT;
             return ['asked' => false, 'end' => $question['end'], 'ties_to_sermon' => null];
         }
 
+        $answer = $this->keptLine(OutputEdgeEvidence::of($log), $question, $sermonSpans, $part);
+        if ($answer !== null) {
+            return ['asked' => false, 'end' => $answer['end'], 'ties_to_sermon' => $answer['ties_to_sermon']];
+        }
+
         return $this->answerQuestion($log, $question);
     }
 
@@ -281,11 +286,71 @@ TXT;
         $evidence = OutputEdgeEvidence::of($run);
         $question = $this->question($evidence, $sermonSpans, $part);
 
-        return match (true) {
-            $question === null => null,
-            $question['lines'] === [] => ['end' => $question['end'], 'ties_to_sermon' => null, 'line' => null],
-            default => $this->answer($evidence, $question['identity']),
-        };
+        if ($question === null) {
+            return null;
+        }
+
+        return $this->keptLine($evidence, $question, $sermonSpans, $part);
+    }
+
+    /**
+     * @param  array{identity: array<string, mixed>, end: float, lines: array<mixed>, ...}  $question
+     * @param  list<array{start_time: float, end_time: float}>  $spans
+     * @return array{end: float|null, ties_to_sermon: bool|null, line: string|null}|null
+     */
+    private function keptLine(OutputEdgeEvidence $evidence, array $question, array $spans, ?int $part): ?array
+    {
+        if ($question['lines'] === []) {
+            return ['end' => $question['end'], 'ties_to_sermon' => null, 'line' => null];
+        }
+        $answer = $this->answer($evidence, $question['identity']);
+        $index = $part ?? array_key_last($spans);
+        if (($answer['end'] ?? null) !== null || $index === null || ! isset($spans[$index])) {
+            return $answer;
+        }
+
+        $reading = ($question['identity']['part'] ?? null) === ServiceSectionType::BibleReading->value;
+
+        return $this->explicitHandover($evidence, $spans[$index]['start_time'], $question['end'], $reading) ?? $answer;
+    }
+
+    /**
+     * A long hymn introduction can put the closing prayer outside the question's context.
+     * Only a direct handover identifies the preceding line. Keep the speaker's first Amen.
+     *
+     * @return array{end:float, ties_to_sermon:bool, line:string}|null
+     */
+    private function explicitHandover(OutputEdgeEvidence $evidence, float $start, float $end, bool $reading): ?array
+    {
+        $closing = null;
+        $found = null;
+        $timeline = $evidence->timeline();
+        foreach ($evidence->recordedCues() as $cue) {
+            if ($cue['start'] < max($start, $end - self::SONG_REACH) || ! TranscriptCueEvidence::isEvidence($cue, $timeline)) {
+                continue;
+            }
+            $text = trim($cue['text']);
+            if ($cue['start'] > $end + self::PAST_SONG_START) {
+                break;
+            }
+            if ($closing !== null && preg_match('/^(?:amen[.! ]*)+$/i', $text)) {
+                continue;
+            }
+            if ($closing !== null && $cue['start'] >= $closing['end']
+                && preg_match("/^(?:(?:well|so|okay),? )?(?:let['’]s stand(?:, shall we,?)?(?: again,?)? (?:to|and|as we) sing|we['’]re going to (?:close with|sing) a hymn)\\b/i", $text)) {
+                $found = $closing;
+            }
+            if ($cue['start'] > $end) {
+                break;
+            }
+            $closes = $reading ? preg_match('/^we thank God for the reading of his word[.!]?$/i', $text) : preg_match('/\bamen[.!]?$/iu', $text);
+            if ($closes && ! preg_match('/^(?:amen[.! ]*)+$/i', $text)) {
+                $found = null;
+            }
+            $closing = $closes && $cue['end'] <= $end ? ['end' => $cue['end'], 'ties_to_sermon' => false, 'line' => $text] : null;
+        }
+
+        return $found;
     }
 
     /**

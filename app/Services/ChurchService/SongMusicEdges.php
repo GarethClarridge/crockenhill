@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\Services\ChurchService;
 
 use App\Services\ChurchService\OutputEdges\EdgeReason;
+use App\Services\ChurchService\OutputEdges\EdgeTimings;
+use App\Services\ChurchService\OutputEdges\SoundLevels;
 use App\Services\Media\Audio\AudioTimeline;
 use App\Services\Media\Audio\SustainedNotesTrack;
 
@@ -117,7 +119,7 @@ final class SongMusicEdges
      * @param  list<array{start: float, end: float, text: string}>  $cues
      * @return array{time: float, reason: EdgeReason}|null
      */
-    public function start(AudioTimeline $timeline, \Closure $notes, float $cut, array $songsBefore, array $cues): ?array
+    public function start(AudioTimeline $timeline, \Closure $notes, float $cut, array $songsBefore, array $cues, ?SoundLevels $levels = null): ?array
     {
         $at = $timeline->windowAt($cut);
         $floor = $songsBefore === [] ? 0.0 : max(array_column($songsBefore, 'end'));
@@ -134,8 +136,83 @@ final class SongMusicEdges
             return $after;
         }
 
-        return $this->takingInMusic($notes, $cut, $this->introductionBefore($timeline, $notes, $cut, $at, $floor))
-            ?? $this->leavingOutNoMusic($notes, $cut, $after);
+        $intro = $this->takingInMusic($notes, $cut, $this->introductionBefore($timeline, $notes, $cut, $at, $floor));
+        if ($intro !== null) {
+            $intro['time'] = $this->beforeAttack($levels, $intro['time'] + self::LEAD, $floor, $cues);
+
+            return $intro;
+        }
+
+        return $this->leavingOutNoMusic($notes, $cut, $after)
+            ?? $this->nearFirstNote($timeline, $notes, $levels, $cut, $at, $floor, $cues);
+    }
+
+    /**
+     * The attack precedes the first sustained pitch. Follow it back only to a quiet gap.
+     *
+     * @param  list<array{start:float,end:float,text:string}>  $cues
+     */
+    private function beforeAttack(?SoundLevels $levels, float $note, float $floor, array $cues): float
+    {
+        $placed = max($floor, $note - self::LEAD);
+        $attack = $levels?->soundBegan(max($floor, $note - self::MUSIC_UNDER_LAST_WORDS), $note);
+        if ($attack === null || $attack >= $note) {
+            return $placed;
+        }
+        $start = max($floor, $attack - self::LEAD);
+
+        return array_any($cues, static fn (array $cue): bool => $cue['end'] > $start && $cue['start'] < $placed) ? $placed : $start;
+    }
+
+    /**
+     * Resolve smaller errors only around a clear instrumental start beside a quiet gap.
+     *
+     * @param  \Closure(): ?SustainedNotesTrack  $notes
+     * @param  list<array{start:float,end:float,text:string}>  $cues
+     * @return array{time:float,reason:EdgeReason}|null
+     */
+    private function nearFirstNote(AudioTimeline $timeline, \Closure $notes, ?SoundLevels $levels, float $cut, int $at, float $floor, array $cues): ?array
+    {
+        $window = $timeline->windows[$at];
+        if ($levels === null || ! $this->holdsMusic($timeline, $at) || $window['speech'] >= self::NO_SPEECH
+            || max($window['singing'], $window['choir'] ?? 1.0) >= self::NO_SINGING_YET) {
+            return null;
+        }
+        $earliest = max($floor, $window['start'] - $timeline->windowSeconds);
+        $note = $this->firstNote($notes, $window, $earliest);
+        if ($note === null || $note <= $earliest || $note > $window['end'] || ($floor > 0 && $note - $floor < self::BETWEEN_SONGS)) {
+            return null;
+        }
+        $start = $this->beforeAttack($levels, $note, $floor, $cues);
+        if ($start < $cut) {
+            // The preceding window must contain both the announcement and the first notes.
+            if ($note >= $window['start'] || ! $this->holdsMusic($timeline, $at - 1)
+                || $timeline->windows[$at - 1]['speech'] < self::TALKING || $cut - $start >= self::MISSED_INTRODUCTION
+                || ! array_any($cues, static fn (array $cue): bool => $cue['end'] > $earliest && $cue['end'] <= $start)
+                || array_any($cues, static fn (array $cue): bool => $cue['end'] > $start && $cue['start'] < $cut)
+                || ! $levels->quietThroughout($start, $start + SoundLevels::HEARD_SECONDS)) {
+                return null;
+            }
+
+            return $this->takingInMusic($notes, $cut, ['time' => $start, 'reason' => EdgeReason::SongStartMusicIntroduction]);
+        }
+        if ($start - $cut < EdgeTimings::DEAD_FEED_SECONDS || $this->musicBetween($notes, $cut, $start) > 0) {
+            return null;
+        }
+        $samples = $levels->between($cut, $start);
+        $last = $cut;
+        foreach ($samples as $sample) {
+            if (SoundLevels::MAXIMUM_SAMPLE_GAP + 0.0001 < $sample['time'] - $last || $sample['rms'] >= $levels->threshold) {
+                return null;
+            }
+            $last = $sample['time'];
+        }
+
+        if ($start - $last > SoundLevels::MAXIMUM_SAMPLE_GAP + 0.0001 || $levels->deadSeconds($samples, $cut, $start) < EdgeTimings::DEAD_FEED_SECONDS) {
+            return null;
+        }
+
+        return ['time' => $start, 'reason' => EdgeReason::SongStartBeforeAnyMusic];
     }
 
     /**
@@ -218,6 +295,23 @@ final class SongMusicEdges
     private function introductionBefore(AudioTimeline $timeline, \Closure $notes, float $cut, int $at, float $floor): ?array
     {
         $first = $this->holdsMusic($timeline, $at) ? $at : $at + 1;
+
+        // A quiet introduction can fall below the classifier's music threshold. Trace
+        // sustained notes back to confirmed music only across windows free of speech.
+        if (! $this->holdsMusic($timeline, $first)) {
+            $first = $at;
+            while ($first > 0 && $at - $first < self::REACH && ! $this->holdsMusic($timeline, $first)) {
+                $window = $timeline->windows[$first];
+                if ($window['start'] < $floor || $window['speech'] >= self::NO_SPEECH
+                    || $this->musicBetween($notes, $window['start'], $window['end']) < self::LEAST_MUSIC_TAKEN_IN) {
+                    return null;
+                }
+                $first--;
+            }
+            if ($timeline->windows[$first]['start'] < $floor || $timeline->windows[$first]['speech'] >= self::NO_SPEECH) {
+                return null;
+            }
+        }
 
         if ($floor > $cut || ! $this->holdsMusic($timeline, $first)) {
             return null;

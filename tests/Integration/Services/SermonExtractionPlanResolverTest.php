@@ -401,6 +401,38 @@ class SermonExtractionPlanResolverTest extends TestCase
     }
 
     #[Test]
+    public function an_explicit_reflection_leading_into_prayer_stays_with_the_response(): void
+    {
+        $log = MediaProcessingLog::factory()->livestream()->create(['duration' => 5000]);
+        $sermon = $this->sermon($log, 1, 100, 700);
+        $reflection = $this->section($log, ServiceSectionType::Other, 2, 700, 730);
+        $response = $this->section($log, ServiceSectionType::Other, 3, 730, 750);
+        $prayer = $this->section($log, ServiceSectionType::Prayer, 4, 750, 800);
+        $this->section($log, ServiceSectionType::Other, 5, 800, 820);
+        $this->section($log, ServiceSectionType::Song, 6, 820, 980);
+        $candidate = ChurchServiceTranscript::fromCues([
+            ['start' => 701, 'end' => 710, 'text' => 'Let us spend time reflecting on this passage.'],
+            ['start' => 710, 'end' => 728, 'text' => 'We will sing a short response and then spend time in silent prayer.'],
+            ['start' => 731, 'end' => 748, 'text' => 'O Lord, hear us as we pray.'],
+            ['start' => 751, 'end' => 799, 'text' => 'Father, help us live by your word. Amen.'],
+        ], 5000, ChurchServiceTranscript::SOURCE_MOCK);
+
+        $this->assertTrue($this->resolver->compose($log)['requires_review']);
+        $plan = $this->resolver->compose($log, $candidate);
+        $this->assertSame([$sermon->id, $reflection->id, $response->id, $prayer->id], $plan['selected_section_ids']);
+        $this->assertFalse($plan['requires_review']);
+        Storage::fake('local');
+        config(['media-processing.storage.temp_disk' => 'local']);
+        $log->putServiceTranscriptPath('temp/response.json');
+        Storage::disk('local')->put('temp/response.json', json_encode($candidate->toArray(), JSON_THROW_ON_ERROR));
+        $current = $this->resolver->compose($log);
+        $this->resolver->reviewComposition($log, $plan['selected_section_ids'], $current['input_identity'], 1);
+        $this->assertSame('operator_review', $this->resolver->compose($log->fresh())['selection_source']);
+        $response->update(['section_type' => ServiceSectionType::Song]);
+        $this->assertSame([$sermon->id], $this->resolver->compose($log, $candidate)['selected_section_ids']);
+    }
+
+    #[Test]
     public function a_concluding_prayer_overlapping_the_sermon_end_is_kept_before_the_song(): void
     {
         $log = $this->logWithSermon(1500, 3200);
@@ -1116,6 +1148,74 @@ class SermonExtractionPlanResolverTest extends TestCase
         $this->assertFalse($plan['metadata']['requires_review']);
         $spans = array_map(fn (array $span): array => [$span['start_time'], $span['end_time']], $plan['segments']);
         $this->assertSame([[1710.1, 1777.2], [1777.2, 1834.2], [1834.2, 1918.2], [2105.2, 3862.2]], $spans);
+    }
+
+    #[Test]
+    public function a_single_matching_reading_crossing_the_sermon_start_is_cut_once_without_review(): void
+    {
+        $log = MediaProcessingLog::factory()->livestream()->create(['duration' => 5000]);
+        $reading = $this->reading($log, 1, 100, 205, reference: 'Philippians 1:27-2:8');
+        $sermon = $this->sermon($log, 2, 202, 800, 'Philippians 2:1-8');
+        $this->bankNoWordOutputEdges($log);
+        $plan = $this->resolver->resolve($log);
+
+        $this->assertSame([$reading->id, $sermon->id], $plan['metadata']['selected_section_ids']);
+        $this->assertFalse($plan['metadata']['requires_review']);
+        $this->assertSame([[100.0, 202.0], [202.0, 800.0]], array_map(
+            static fn (array $span): array => [$span['start_time'], $span['end_time']], $plan['segments']));
+
+        $reading->update(['end_time' => 400, 'duration' => 300]);
+        $this->assertTrue($this->resolver->compose($log)['requires_review']);
+    }
+
+    #[Test]
+    public function a_later_full_reading_supersedes_an_opening_excerpt_before_a_song(): void
+    {
+        $log = MediaProcessingLog::factory()->livestream()->create(['duration' => 5000]);
+        $this->reading($log, 1, 100, 150, reference: 'John 8:12');
+        $song = $this->section($log, ServiceSectionType::Song, 2, 160, 280);
+        $reading = $this->reading($log, 3, 300, 450, reference: 'John 8:12-20');
+        $this->section($log, ServiceSectionType::Song, 4, 460, 650);
+        $sermon = $this->sermon($log, 5, 660, 1500, 'John 8:12');
+
+        $plan = $this->resolver->compose($log);
+        $this->assertSame([$reading->id, $sermon->id], $plan['selected_section_ids']);
+        $this->assertFalse($plan['requires_review']);
+
+        $song->update(['section_type' => ServiceSectionType::Prayer]);
+        $this->assertTrue($this->resolver->compose($log)['requires_review']);
+    }
+
+    #[Test]
+    public function the_preacher_can_link_a_thematic_sermon_to_the_only_reading(): void
+    {
+        $log = MediaProcessingLog::factory()->livestream()->create(['duration' => 5000]);
+        $reading = $this->reading($log, 1, 100, 200, reference: 'Matthew 2:13-23');
+        $this->section($log, ServiceSectionType::Song, 2, 210, 400);
+        $sermon = $this->sermon($log, 3, 410, 1600);
+        $candidate = ChurchServiceTranscript::fromCues([
+            ['start' => 410, 'end' => 416, 'text' => 'That passage that we read gives you a taste of what is coming.'],
+        ], 5000, ChurchServiceTranscript::SOURCE_MOCK);
+
+        $this->assertTrue($this->resolver->compose($log)['requires_review']);
+        $this->assertSame([$reading->id, $sermon->id], $this->resolver->compose($log, $candidate)['selected_section_ids']);
+    }
+
+    #[Test]
+    public function an_announced_main_reading_directly_before_the_sermon_is_not_an_ambiguous_fragment(): void
+    {
+        $log = MediaProcessingLog::factory()->livestream()->create(['duration' => 5000]);
+        $this->reading($log, 1, 50, 140, reference: 'Luke 1:46-55');
+        $this->section($log, ServiceSectionType::Other, 2, 150, 350);
+        $reading = $this->reading($log, 3, 350, 440);
+        $sermon = $this->sermon($log, 4, 440, 1600);
+        $candidate = ChurchServiceTranscript::fromCues([
+            ['start' => 350, 'end' => 352, 'text' => "Let's hear the main reading for today."],
+            ['start' => 352, 'end' => 355, 'text' => 'This reading is taken from Philippians chapter two.'],
+        ], 5000, ChurchServiceTranscript::SOURCE_MOCK);
+
+        $this->assertTrue($this->resolver->compose($log)['requires_review']);
+        $this->assertSame([$reading->id, $sermon->id], $this->resolver->compose($log, $candidate)['selected_section_ids']);
     }
 
     /**

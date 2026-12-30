@@ -104,7 +104,8 @@ class JoinStartPlacementTest extends RuledEndingsTestCase
         $entries = $this->startEntries($plan);
 
         $this->assertSame([EdgeReason::SpokenStartFirstWord->value], array_values(array_unique(array_column($entries, 'reason'))), json_encode($entries, JSON_THROW_ON_ERROR));
-        $this->assertEqualsWithDelta(2200.39, $plan['segments'][1]['start_time'], 0.1);
+        // In the quiet before the breath, no longer on its onset: 1233 lost "Our" that way (#1548).
+        $this->assertEqualsWithDelta(2199.91, $plan['segments'][1]['start_time'], 0.1);
         $this->assertSame([], CueSafeExtractionPlan::unresolvedEdges($plan['metadata']['cue_edge_widening']));
     }
 
@@ -143,8 +144,8 @@ class JoinStartPlacementTest extends RuledEndingsTestCase
     {
         $plan = $this->planWithLeadIn('929');
 
-        // The breath before "If" is kept whole.
-        $this->assertEqualsWithDelta(2019.46, $plan['segments'][1]['start_time'], 0.03);
+        // The breath before "If" is kept whole, from the quiet before it (#1548).
+        $this->assertEqualsWithDelta(2019.3, $plan['segments'][1]['start_time'], 0.03);
     }
 
     /**
@@ -166,7 +167,7 @@ class JoinStartPlacementTest extends RuledEndingsTestCase
     #[TestWith([[[9.1, 9.14, -45.0], [10.0, 15.0, -20.0]], 9.5, 5.0], 'a click')]
     #[TestWith([[[0.0, 1.4, -45.0], [10.0, 15.0, -20.0]], 9.5, 0.0], 'the end of what was being said before')]
     #[TestWith([[[0.0, 1.04, -45.0], [1.08, 1.4, -45.0], [10.0, 15.0, -20.0]], 9.5, 0.0], 'the end of a song dipping as it dies away (1244)')]
-    #[TestWith([[[9.2, 9.7, -45.0], [10.0, 15.0, -20.0]], 9.2, 10.0], 'a breath the lead would open inside')]
+    #[TestWith([[[9.2, 9.7, -45.0], [10.0, 15.0, -20.0]], 8.7, 10.0], 'a breath the lead would open inside: the quiet before it (1233)')]
     #[TestWith([[[0.0, 6.0, -42.0], [6.0, 6.2, -48.0], [6.2, 10.0, -42.0], [10.0, 15.0, -20.0]], 6.0], 'a noisy room, never quiet (1119)')]
     public function a_start_bounded_by_sound_opens_where_that_sound_began(array $sounds, float $expected, ?float $speechFrom = null): void
     {
@@ -224,7 +225,10 @@ class JoinStartPlacementTest extends RuledEndingsTestCase
         $this->assertSame('moved', $place([['start' => 1.0, 'end' => $resume + 3.0, 'text' => 'Last Sunday morning']], $quiet), 'the line was already being said');
     }
 
-    /** Smear: a word opening a run decoded over 1 s, or any word over 3 s, was said at the end, 0.33 s before the next word. */
+    /**
+     * Smear: a word opening a run decoded over 1 s, or any word over 3 s, was said at the end, before the next word by
+     * the time its letters take at the pace of the words said after it. (This pinned a flat 0.33 s a word until #1548.)
+     */
     #[Test]
     public function smeared_words_are_put_where_they_were_said(): void
     {
@@ -236,12 +240,26 @@ class JoinStartPlacementTest extends RuledEndingsTestCase
 
         $retimed = DecodedWords::withoutSmear($words, array_map(static fn (array $word): array => $word, $words));
 
-        $this->assertEqualsWithDelta(3.67, $retimed[0]['start'], 0.001);
+        // "Ty was have" take 1.3 s over nine letters.
+        $this->assertEqualsWithDelta(4.0 - 5 * 1.3 / 9, $retimed[0]['start'], 0.001);
+        $this->assertEqualsWithDelta(4.0, $retimed[0]['end'], 0.001);
         $this->assertTrue($retimed[0]['smeared']);
         $this->assertSame(4.9, $retimed[3]['start'], 'a slow word inside a run is not a smear');
         $this->assertFalse($retimed[3]['smeared']);
-        $this->assertEqualsWithDelta(19.67, $retimed[4]['start'], 0.001);
+        $this->assertEqualsWithDelta(19.8, $retimed[4]['start'], 0.001, '"have" is said at a tenth of a second a letter');
         $this->assertEqualsWithDelta(20.0, $retimed[4]['end'], 0.001);
+    }
+
+    /** An estimated position cannot show that a start falls inside a word (32790 §504723, 1045). */
+    #[Test]
+    public function a_start_inside_where_a_drawn_out_word_was_put_is_not_inside_a_word(): void
+    {
+        $words = [['start' => 5.0, 'end' => 5.5, 'word' => 'Amen'], ['start' => 9.6, 'end' => 10.4, 'word' => 'Gareth'], ['start' => 10.4, 'end' => 10.9, 'word' => 'well']];
+        $estimated = $words;
+        $estimated[1]['smeared'] = true;
+
+        $this->assertSame('moved', SentenceStart::sentenceStartFor($words, 10.0, 0.0)['kind']);
+        $this->assertSame('kept', SentenceStart::sentenceStartFor($estimated, 10.0, 0.0)['kind']);
     }
 
     /** A smeared word with no word at speaking pace after it is left as decoded. */

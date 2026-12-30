@@ -1258,8 +1258,13 @@ class ServiceStructureEnsembleComposer
     }
 
     /**
-     * The representative, carrying the passage a supporter cited when it cited none itself
-     * ({@see self::withUncitedVariantsMerged()}).
+     * The representative, carrying the reading most supporters cite. It is chosen for its times,
+     * which say nothing about how far the reader read: run 1221 took "John 10:11-36" from the
+     * draft with the middle times although the other three heard the reading stop at verse 33. Its
+     * own passage stands when no other has more supporters, and when it cites none it takes a
+     * supporter's ({@see self::withUncitedVariantsMerged()}). A sermon's passage is not put to the
+     * vote: drafts differ over whether it is the reading or the one verse dwelt on, and most name
+     * the verse where the church's own records give the reading (969, 1033, 1222, 1261, 1290).
      *
      * @param  array{slot:int,index:int,section:ServiceStructureSection}  $representative
      * @param  non-empty-list<array{slot:int,index:int,section:ServiceStructureSection}>  $supporters
@@ -1268,22 +1273,45 @@ class ServiceStructureEnsembleComposer
     private function withSupportedReferences(array $representative, array $supporters): array
     {
         $section = $representative['section'];
-
-        if ($section->readingReference !== null || $section->sermonReference !== null) {
-            return $representative;
-        }
-
         $citing = array_values(array_filter($supporters, static fn (array $supporter): bool => $supporter['section']->readingReference !== null || $supporter['section']->sermonReference !== null));
 
         if ($citing === []) {
             return $representative;
         }
 
-        $source = $this->representative($citing)['section'];
+        $uncited = $section->readingReference === null && $section->sermonReference === null;
+        $source = $uncited ? $this->representative($citing)['section'] : $section;
         $cited = ServiceStructureSection::fromArray([...$section->toArray(),
-            'reading_reference' => $source->readingReference, 'sermon_reference' => $source->sermonReference]);
+            'reading_reference' => $this->mostCitedReference($source->readingReference, array_map(static fn (array $claim): ?string => $claim['section']->readingReference, $citing)),
+            'sermon_reference' => $source->sermonReference]);
 
         return $cited === null ? $representative : [...$representative, 'section' => $cited];
+    }
+
+    /**
+     * Two spellings of one passage are one vote each for it. A tie keeps `$own`.
+     *
+     * @param  list<string|null>  $references
+     */
+    private function mostCitedReference(?string $own, array $references): ?string
+    {
+        if ($own === null) {
+            return null;
+        }
+
+        $votes = [];
+
+        foreach (array_filter($references, is_string(...)) as $reference) {
+            $votes[mb_strtolower($this->normalizedReference($reference))][] = $reference;
+        }
+
+        $most = max([0, ...array_map(count(...), array_values($votes))]);
+
+        if (count($votes[mb_strtolower($this->normalizedReference($own))] ?? []) === $most) {
+            return $own;
+        }
+
+        return array_find($votes, static fn (array $spellings): bool => count($spellings) === $most)[0] ?? $own;
     }
 
     /**

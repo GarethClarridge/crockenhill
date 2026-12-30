@@ -52,6 +52,8 @@ class SongEndFadeSpeechTest extends TestCase
         }
         $lyrics = $this->mock(SongTailLastLyric::class);
         $lyrics->shouldReceive('heardSinging')->andReturn($case === 'sung');
+        $lyrics->shouldReceive('lastHeardSinging')->andReturn($case === 'sung' ? 420.0 : null);
+        $lyrics->shouldReceive('agreedWords')->andReturn([]);
         $decision = ['time' => 422.3, 'reason' => EdgeReason::SongEndTailSpeechOnset->value, 'fade_out' => 2.3,
             'voice_removal' => ['from' => 420.0, 'instruments' => $stems['instruments'], 'instruments_start' => 410.0],
             ...($case === 'last_lyric_later' ? ['last_lyric' => ['end' => 419.0]] : [])];

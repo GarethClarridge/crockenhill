@@ -210,8 +210,14 @@ class SermonExtractionPlanResolver
                 is_string($reference) ? $reference : null,
                 array_map(static fn (ServiceSection $reading): ?string => $reading->metadata?->readingReference, $readings),
             );
-            // A reading running into a selected part is already partly in the cut: taking it as a
-            // span of its own would cut its overlap twice, so whether it belongs is asked.
+            if ($membership['review'] && ! $this->isServiceOfLessons($log, $readings)) {
+                $choice = $this->readingFromContext($log, $sections, $readings, $first, $reference, $transcript);
+                if ($choice !== null) {
+                    $membership['selected'] = [$choice];
+                }
+            }
+            // A single matching reading can share the opening seam with the sermon.
+            // Competing parts and readings enclosing the sermon still need review.
             $overlapsSelected = static fn (ServiceSection $reading): bool => array_any($selected, static fn (ServiceSection $part): bool => $reading->end_time > $part->start_time + 0.001 && $reading->start_time < $part->end_time - 0.001);
             $readingsBefore = $this->readingsDirectlyBefore($sections, $first);
             // A group reading without a passage, with another reading further back that nothing
@@ -236,7 +242,11 @@ class SermonExtractionPlanResolver
             $readTogether = $selectedReadings;
             $selectedReadings = $this->thoseTheSermonUses($log, $selectedReadings, is_string($reference) ? $reference : null, $sermon, $transcript);
             $membership['could_be_cut'] = array_values(array_filter($membership['could_be_cut'], static fn (int $index): bool => ! in_array($readings[$index], $readTogether, true) || in_array($readings[$index], $selectedReadings, true)));
-            if ($selectedReadings !== [] && ! array_any($selectedReadings, $overlapsSelected)) {
+            $single = count($selectedReadings) === 1 ? $selectedReadings[0] : null;
+            $sharedSeam = $single !== null && $first === $sermon
+                && $single === ($preceding[array_key_last($preceding)] ?? null)
+                && $this->sharesOpeningSeam($single, $sermon);
+            if ($selectedReadings !== [] && ($sharedSeam || ! array_any($selectedReadings, $overlapsSelected))) {
                 // One reading holding the passage, or several reading it in parts (1250).
                 foreach ($selectedReadings as $reading) {
                     if (! $this->mostlyLost($sound, (float) $reading->start_time, (float) $reading->end_time)) {
@@ -278,9 +288,12 @@ class SermonExtractionPlanResolver
                 }
                 $beforeSong[] = $section;
             }
-            $prayers = array_values(array_filter($beforeSong, static fn (ServiceSection $section): bool => $section->section_type === ServiceSectionType::Prayer));
-            if (count($prayers) === 1 && ($beforeSong[0] ?? null) === $prayers[0]) {
+            $prayers = array_filter($beforeSong, static fn (ServiceSection $section): bool => $section->section_type === ServiceSectionType::Prayer);
+            $response = count($prayers) === 1 ? array_slice($beforeSong, 0, array_key_first($prayers) + 1) : [];
+            if (count($response) === 1) {
                 $selected[] = $prayers[0];
+            } elseif ($response !== [] && $this->reflectionAndPrayer($last, $response, $this->transcript($log, $transcript))) {
+                array_push($selected, ...$response);
             } elseif ($prayers !== []) {
                 $risks[] = ['kind' => 'sermon_prayer_membership_unresolved', 'detail' => 'Choose the concluding prayer: intervening sections or multiple prayers make membership uncertain.'];
             }
@@ -640,9 +653,16 @@ class SermonExtractionPlanResolver
             throw new InvalidArgumentException('Composition contains a section outside this run.');
         }
         $introduction = $this->reviewedIntroduction($log, array_values($sections->sortBy('start_time')->all()));
+        // Only the complete response already identified by the planner may include Other sections.
+        $selectedIds = array_values($current['selected_section_ids']);
+        $sermonIndex = array_search($current['sermon_section_id'], $selectedIds, true);
+        $response = $sermonIndex !== false && $current['trailing_section_ids'] !== []
+            ? array_slice($selectedIds, $sermonIndex + 1) : [];
+        $completeResponse = array_diff($response, $sectionIds) === [];
         foreach ($sections as $section) {
             if (! in_array($section->section_type, [ServiceSectionType::Sermon, ServiceSectionType::BibleReading, ServiceSectionType::Prayer], true)
                 && ! $this->continues($section, (int) $current['sermon_section_id'])
+                && ! ($completeResponse && $section->section_type === ServiceSectionType::Other && in_array($section->id, $response, true))
                 && $section->id !== $introduction?->id) {
                 throw new InvalidArgumentException('Select only the sermon introduction, reading, sermon parts and concluding prayer.');
             }
@@ -706,6 +726,95 @@ class SermonExtractionPlanResolver
             return $metadata;
         });
         $this->persistComposition($log);
+    }
+
+    private function sharesOpeningSeam(ServiceSection $reading, ServiceSection $sermon): bool
+    {
+        $overlap = $reading->end_time - $sermon->start_time;
+        $passage = $reading->metadata?->readingReference;
+        $reference = $sermon->metadata?->raw['sermon_reference'] ?? null;
+
+        // Each part must have more material of its own than it shares with the other.
+        return $overlap > 0 && $overlap < $sermon->start_time - $reading->start_time
+            && $overlap < $sermon->end_time - $reading->end_time
+            && $passage !== null && is_string($reference)
+            && $this->scriptureReferences->referenceContains($passage, $reference);
+    }
+
+    /** @param list<ServiceSection> $parts */
+    private function reflectionAndPrayer(ServiceSection $sermon, array $parts, ?ChurchServiceTranscript $transcript): bool
+    {
+        $prayer = array_pop($parts);
+        if ($transcript === null || $prayer?->section_type !== ServiceSectionType::Prayer || $parts === []) {
+            return false;
+        }
+        $end = $sermon->end_time;
+        foreach ([...$parts, $prayer] as $part) {
+            if (($part !== $prayer && $part->section_type !== ServiceSectionType::Other)
+                || $part->start_time < $end || $part->start_time - $end > self::SILENT_GAP_SECONDS) {
+                return false;
+            }
+            $end = $part->end_time;
+        }
+        $invitation = $this->sectionWords($parts[0], $transcript);
+        foreach (array_slice($parts, 1) as $response) {
+            if (! preg_match('/\b(?:Lord|God|Father)\b/i', $this->sectionWords($response, $transcript))) {
+                return false;
+            }
+        }
+
+        return preg_match('/\breflect(?:ing)? on (?:this|the) (?:passage|message|reading)\b.*\b(?:then|in) (?:silent )?prayer\b/is', $invitation) === 1
+            && preg_match('/\bamen[.!]?\s*$/i', $this->sectionWords($prayer, $transcript)) === 1;
+    }
+
+    private function sectionWords(ServiceSection $part, ChurchServiceTranscript $transcript): string
+    {
+        return implode(' ', array_column(array_filter($transcript->cues,
+            static fn (array $cue): bool => $cue['start'] >= $part->start_time && $cue['end'] <= $part->end_time), 'text'));
+    }
+
+    /**
+     * @param  array<int, ServiceSection>  $sections
+     * @param  list<ServiceSection>  $readings
+     */
+    private function readingFromContext(MediaProcessingLog $log, array $sections, array $readings, ServiceSection $first, mixed $reference, ?ChurchServiceTranscript $candidate): ?int
+    {
+        if (count($readings) === 2 && is_string($reference)) {
+            // An opening excerpt repeated in full after a song is not a second sermon reading.
+            [$early, $later] = $readings;
+            $excerpt = $early->metadata?->readingReference;
+            $full = $later->metadata?->readingReference;
+            if ($excerpt !== null && $full !== null
+                && $this->scriptureReferences->referenceContains($full, $reference)
+                && $this->scriptureReferences->referenceContains($full, $excerpt)
+                && ! $this->scriptureReferences->referenceContains($excerpt, $full)
+                && array_any($sections, static fn (ServiceSection $part): bool => $part->section_type === ServiceSectionType::Song
+                    && $part->start_time >= $early->end_time && $part->end_time <= $later->start_time)) {
+                return 1;
+            }
+        }
+
+        if ($reference !== null || $readings === []) {
+            return null;
+        }
+        $transcript = $this->transcript($log, $candidate);
+        if ($transcript === null) {
+            return null;
+        }
+        $opening = fn (ServiceSection $part): string => implode(' ', array_slice(
+            preg_split('/(?<=[.!?])\s+/', $this->sectionWords($part, $transcript), 3) ?: [], 0, 2));
+        if (count($readings) === 1 && $readings[0]->metadata?->readingReference !== null
+            && preg_match('/\b(?:that|the|this) passage (?:that )?we (?:have |just )?read (?:gives|shows|tells|teaches|introduces)\b/i', $opening($first))) {
+            return 0;
+        }
+        $index = array_key_last($readings);
+        $last = $readings[$index];
+        if ($this->readingsDirectlyBefore($sections, $first) === [$last]
+            && preg_match('/\b(?:hear|have|listen to) (?:the|our) main (?:bible )?reading\b/i', $opening($last))) {
+            return $index;
+        }
+
+        return null;
     }
 
     /**

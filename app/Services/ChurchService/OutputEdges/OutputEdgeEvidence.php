@@ -15,6 +15,7 @@ use App\Services\ChurchService\JoinSpeechEvidence;
 use App\Services\ChurchService\OutputEdgeDecodeWindow;
 use App\Services\ChurchService\OutputEdgeWordTimings;
 use App\Services\ChurchService\SongEndStems;
+use App\Services\ChurchService\UntrustedWordsMoved;
 use App\Services\Media\Audio\AudioTimeline;
 use App\Services\Media\Audio\ServiceArtifactStorage;
 use App\Services\Media\Audio\SustainedNotes;
@@ -45,8 +46,25 @@ final class OutputEdgeEvidence
 
     public readonly ?float $duration;
 
+    private readonly OutputEdgeWordTimings $timings;
+
     /** @var array<string, mixed> */
     private array $read = [];
+
+    /** @var list<array{start:float,end:float,window_rule?:string,word_timing?:string,unusable_stretches:list<array{0:float,1:float}>|null}> */
+    private array $rejectedReads = [];
+
+    /** Count uses, including cache hits, so one edge cannot inherit another edge's rejection. */
+    public function rejectedReads(): int
+    {
+        return count($this->rejectedReads);
+    }
+
+    /** @return list<array{start:float,end:float,window_rule?:string,word_timing?:string,unusable_stretches:list<array{0:float,1:float}>|null}> */
+    public function rejectedWindowsSince(int $before): array
+    {
+        return array_values(array_unique(array_slice($this->rejectedReads, $before), SORT_REGULAR));
+    }
 
     /**
      * @param  list<ServiceSection>|null  $sections  The run's sections in time order; null reads them
@@ -59,7 +77,9 @@ final class OutputEdgeEvidence
         private readonly ?array $sections = null,
         private readonly ?array $songs = null,
         private readonly ?EvidenceNeeds $needs = null,
+        ?OutputEdgeWordTimings $timings = null,
     ) {
+        $this->timings = $timings ?? app(OutputEdgeWordTimings::class);
         $this->processingId = (string) $run->processing_id;
         $this->duration = $run->duration;
     }
@@ -74,6 +94,31 @@ final class OutputEdgeEvidence
     public function onRecordedTranscript(): self
     {
         return $this->candidate === null ? $this : new self($this->run, null, $this->sections, $this->songs, $this->needs);
+    }
+
+    /**
+     * The same evidence with the words whose times cannot be trusted said as early, and as late, as they could have been
+     * ({@see UntrustedWordsMoved}). None where every word read so far is timed properly, while evidence is still being
+     * gathered, or for evidence already moved.
+     *
+     * @return list<self>
+     */
+    public function withUntrustedWordsMoved(): array
+    {
+        if ($this->rejectedReads === [] || $this->needs !== null || $this->timings instanceof UntrustedWordsMoved) {
+            return [];
+        }
+
+        // Kept, so that every output of the run is tried against one reading of its words.
+        return $this->once('untrusted words moved', fn (): array => array_map(function (bool $late): self {
+            $moved = new self($this->run, $this->candidate, $this->sections, $this->songs,
+                timings: new UntrustedWordsMoved(app(OutputEdgeDecodeWindow::class), $this->timings, $this->levels(), $late));
+            // What does not rest on a decoded word is the same either way, and slow to read again.
+            $moved->read = array_filter($this->read, static fn (string $key): bool => in_array($key, ['cues', 'levels', 'timeline', 'sections', 'songs', 'notes', 'video', 'dead feed', 'dead feed identity'], true)
+                || str_starts_with($key, 'lyrics '), ARRAY_FILTER_USE_KEY);
+
+            return $moved;
+        }, [false, true]));
     }
 
     /**
@@ -94,7 +139,7 @@ final class OutputEdgeEvidence
      */
     public function recordedCues(): array
     {
-        return $this->once('cues', fn (): array => app(OutputEdgeWordTimings::class)->cues($this->run));
+        return $this->once('cues', fn (): array => $this->timings->cues($this->run));
     }
 
     /** The run's sound levels, or null when it has no level log. */
@@ -208,16 +253,16 @@ final class OutputEdgeEvidence
      */
     public function timingWindow(array $cues, float $edge, bool $spokenStart = false): ?array
     {
-        $window = app(OutputEdgeWordTimings::class)->timingWindow($cues, $edge, $this->duration);
+        $window = $this->timings->timingWindow($cues, $edge, $this->duration);
         // Only retry the opening the transcript and decoder agree on. A shared
         // boundary may instead be timed from the previous line's closing words.
         if (! $spokenStart || $window === null || count($window['cues']) !== 1 || abs($window['cues'][0]['start'] - $edge) > 0.001) {
             return $window;
         }
-        $decoded = $this->decode($window);
+        $decoded = $this->decode([...$window, 'spoken_start' => true]);
         $first = DecodedWords::normalize($decoded['spoken_words'][0]['word'] ?? '');
-        if ($first !== '' && str_starts_with(DecodedWords::normalize($window['cues'][0]['text']).' ', $first.' ')
-            && OutputEdgeWordTimings::impossibleOpening($decoded['tokens'])) {
+        if (($decoded['unusable'] ?? false) || ($first !== '' && str_starts_with(DecodedWords::normalize($window['cues'][0]['text']).' ', $first.' ')
+            && OutputEdgeWordTimings::impossibleOpening($decoded['tokens']))) {
             $retry = [...$window, 'window_rule' => OutputEdgeWordTimings::SPOKEN_RETRY];
             try {
                 $this->decode($retry);
@@ -243,7 +288,7 @@ final class OutputEdgeEvidence
      */
     public function wideWindow(array $cues, float $edge): ?array
     {
-        return app(OutputEdgeWordTimings::class)->window($cues, $edge, $this->duration, levels: $this->levels()?->toArray());
+        return $this->timings->window($cues, $edge, $this->duration, levels: $this->levels()?->toArray());
     }
 
     /**
@@ -254,7 +299,7 @@ final class OutputEdgeEvidence
      */
     public function leadInWindow(array $cues, float $start): array
     {
-        return app(OutputEdgeWordTimings::class)->leadInWindow($cues, $start, $this->duration);
+        return $this->timings->leadInWindow($cues, $start, $this->duration);
     }
 
     /**
@@ -271,7 +316,7 @@ final class OutputEdgeEvidence
         $key = 'decode '.serialize(array_map(static fn (string $part): mixed => $window[$part] ?? null, ['start', 'end', 'window_rule', 'word_timing']));
         $decoded = $this->once($key, function () use ($window): array|OutputEdgeTimingsMissing {
             try {
-                return app(OutputEdgeWordTimings::class)->read($this->run, $window);
+                return $this->timings->read($this->run, $window);
             } catch (OutputEdgeTimingsMissing $missing) {
                 return $missing;
             }
@@ -279,11 +324,15 @@ final class OutputEdgeEvidence
 
         if ($decoded instanceof OutputEdgeTimingsMissing) {
             if ($this->needs !== null) {
-                $words = app(OutputEdgeWordTimings::class);
+                $words = $this->timings;
                 $this->needs->noteWindow($words->kind($words->identity($this->run, $window)), $window);
             }
 
             throw $decoded;
+        }
+
+        if ($decoded['unusable'] ?? false) {
+            $this->rejectedReads[] = [...array_intersect_key($window, array_flip(['start', 'end', 'window_rule', 'word_timing'])), 'unusable_stretches' => $decoded['unusable_stretches']];
         }
 
         return $decoded;
@@ -359,7 +408,7 @@ final class OutputEdgeEvidence
      */
     public function heardWords(bool $spokenOnly = false): array
     {
-        return $this->once('heard '.(int) $spokenOnly, fn (): array => app(OutputEdgeWordTimings::class)->heardWords($this->run, spokenOnly: $spokenOnly));
+        return $this->once('heard '.(int) $spokenOnly, fn (): array => $this->timings->heardWords($this->run, spokenOnly: $spokenOnly));
     }
 
     /**
@@ -369,7 +418,7 @@ final class OutputEdgeEvidence
      */
     public function decodedWindows(): array
     {
-        return $this->once('windows', fn (): array => app(OutputEdgeWordTimings::class)->bankedWindows($this->run, includeWide: true));
+        return $this->once('windows', fn (): array => $this->timings->bankedWindows($this->run, includeWide: true));
     }
 
     /**

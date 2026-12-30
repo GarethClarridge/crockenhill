@@ -790,8 +790,11 @@ class SongEndOutro
         $end = $this->endBeforeTheTalkingShows($stems, $began, $began, $cut);
         // Too little left to fade: only the speaker's first sound would be heard (977, 25 December).
         $stops = $end - $began < self::SOUND_GONE_FADE;
+        $before = $stops ? $this->beforeTheBreath($stems, $began) : $end;
+        // A fade already under way there still hides what it was hiding (2763).
+        $fading = $before - ($cut - ($decision['fade_out'] ?? 0.0));
         $moved = $stops
-            ? [...array_diff_key($decision, ['voice_removal' => true]), 'time' => $this->beforeTheBreath($stems, $began), 'fade_out' => self::CLICK]
+            ? [...array_diff_key($decision, ['voice_removal' => true]), 'time' => $before, 'fade_out' => round(max(self::CLICK, $fading), 3)]
             : [...$decision, 'time' => $end, 'fade_out' => round($end - $began, 3), 'voice_removal' => [...$decision['voice_removal'], 'from' => $began]];
 
         return $moved['time'] < $cut - 1e-6 ? [...$moved, 'fade_speech' => ['time' => $decision['fade_speech']['time'] ?? $cut, 'talking' => $began, 'basis' => 'talking_began']] : $moved;
