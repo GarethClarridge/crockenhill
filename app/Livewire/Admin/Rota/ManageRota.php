@@ -6,6 +6,7 @@ namespace App\Livewire\Admin\Rota;
 
 use App\Actions\AddRotaYear;
 use App\Actions\SaveRotaEntry;
+use App\Enums\TalkType;
 use App\Exceptions\RotaEntryChangedElsewhere;
 use App\Livewire\Forms\RotaServiceFormData;
 use App\Livewire\Forms\RotaSundayFormData;
@@ -15,6 +16,7 @@ use App\Models\Preacher;
 use App\Models\RotaChange;
 use App\Models\RotaServicePlan;
 use App\Models\RotaSunday;
+use App\Models\Sermon;
 use App\Models\User;
 use App\Queries\RotaCalendarDisagreements;
 use Carbon\CarbonImmutable;
@@ -145,7 +147,7 @@ class ManageRota extends Component
         $this->year = (string) $year;
 
         $all = RotaSunday::query()
-            ->with(['latestChange', 'servicePlans.preacher', 'servicePlans.latestChange'])
+            ->with(['latestChange', 'servicePlans.preacher', 'servicePlans.leaderProfile', 'servicePlans.childrensTalkProfile', 'servicePlans.latestChange'])
             ->whereYear('date', $year)
             ->orderBy('date')
             ->get();
@@ -168,6 +170,8 @@ class ManageRota extends Component
             'preacherOptions' => $service === null ? [] : $this->preacherOptions($service),
             'nameSuggestions' => $service === null ? [] : $this->nameSuggestions(),
             'partnerSuggestions' => $service === null ? [] : $this->used('mission_partner'),
+            'sermonSeriesSuggestions' => $service === null ? [] : $this->seriesSuggestions(TalkType::Sermon, 'sermon_series'),
+            'talkSeriesSuggestions' => $service === null ? [] : $this->seriesSuggestions(TalkType::ChildrensTalk, 'childrens_talk_series'),
         ])->layout('layouts.admin', ['title' => 'Sunday rota', 'heading' => 'Sunday rota']);
     }
 
@@ -215,7 +219,7 @@ class ManageRota extends Component
     private function preacherOptions(RotaServicePlan $plan): array
     {
         return array_values(Preacher::query()
-            ->where(fn ($query) => $query->where('is_active', true)->orWhere('id', $plan->preacher_id))
+            ->where(fn ($query) => $query->where('is_active', true)->orWhereIn('id', array_filter([$plan->preacher_id, $plan->leader_preacher_id, $plan->childrens_talk_preacher_id])))
             ->orderBy('name')
             ->get(['id', 'name'])
             ->map(fn (Preacher $preacher): array => ['id' => $preacher->id, 'name' => $preacher->name])
@@ -230,6 +234,16 @@ class ManageRota extends Component
         sort($names);
 
         return $names;
+    }
+
+    /** @return list<string> Series already recorded, or planned on the rota */
+    private function seriesSuggestions(TalkType $type, string $column): array
+    {
+        $recorded = Sermon::query()->where('content_type', $type)->whereNotNull('series')->where('series', '!=', '')->distinct()->pluck('series')->all();
+        $series = array_unique([...$recorded, ...$this->used($column)]);
+        sort($series);
+
+        return $series;
     }
 
     /** @return list<string> */

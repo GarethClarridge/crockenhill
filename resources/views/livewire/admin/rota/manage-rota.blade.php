@@ -63,12 +63,12 @@
                 :description="$gaps ? 'Every coming service has a leader and a preacher, and nobody needs cover.' : 'Add the year’s Sundays, then fill in each service.'"
             />
         @else
-            {{-- The rota opens at the coming Sunday. Only one of the two layouts is on screen. --}}
+            {{-- The rota opens at the coming Sunday, though a wide screen stays at the top when that is the year's first. Only one of the two layouts is on screen. --}}
             <div
                 @unless($gaps)
                     x-init="$nextTick(() => {
                         const coming = [...$el.querySelectorAll('[data-coming]')].find((row) => row.offsetParent !== null);
-                        if (coming?.dataset.coming === 'scroll') coming.scrollIntoView({ block: 'start', behavior: 'instant' });
+                        if (coming?.dataset.coming === 'scroll' || coming?.matches('li')) coming.scrollIntoView({ block: 'start', behavior: 'instant' });
                     })"
                 @endunless
             >
@@ -76,7 +76,7 @@
                     <table class="w-full text-left text-sm print:text-[9pt]">
                         <thead class="bg-gray-50 text-gray-700">
                             <tr>
-                                @foreach(['Sunday', 'Service', 'Leader', 'Preacher and passage', 'Bible reader', 'Children’s talk', 'Mission', 'Communion'] as $column)
+                                @foreach(['Sunday', 'Service', 'Leader', 'Children’s talk', 'Mission slot', 'Bible reader', 'Preacher and sermon', 'Communion'] as $column)
                                     <th scope="col" class="px-3 py-2 font-semibold print:px-1 print:py-0.5">{{ $column }}</th>
                                 @endforeach
                             </tr>
@@ -109,13 +109,6 @@
                                                 <td class="px-3 py-2 print:px-1 print:py-0.5">
                                                     @include('livewire.admin.rota.partials.role', ['role' => RotaRole::Leader])
                                                 </td>
-                                                <td class="px-3 py-2 print:px-1 print:py-0.5">
-                                                    @include('livewire.admin.rota.partials.role', ['role' => RotaRole::Preacher])
-                                                    @if($plan->passage)<p class="text-gray-700">{{ $plan->passage }}</p>@endif
-                                                </td>
-                                                <td class="px-3 py-2 print:px-1 print:py-0.5">
-                                                    @include('livewire.admin.rota.partials.role', ['role' => RotaRole::Reader])
-                                                </td>
                                                 @if($plan->isMorning())
                                                     @foreach([RotaRole::ChildrensTalk, RotaRole::Mission] as $role)
                                                         <td class="px-3 py-2 print:px-1 print:py-0.5">
@@ -127,6 +120,13 @@
                                                         @if($plan->prayer_topics)<span class="text-gray-600">Prayer topics:</span> {{ $plan->prayer_topics }}@endif
                                                     </td>
                                                 @endif
+                                                <td class="px-3 py-2 print:px-1 print:py-0.5">
+                                                    @include('livewire.admin.rota.partials.role', ['role' => RotaRole::Reader])
+                                                </td>
+                                                <td class="px-3 py-2 print:px-1 print:py-0.5">
+                                                    @include('livewire.admin.rota.partials.role', ['role' => RotaRole::Preacher])
+                                                    @foreach(array_filter([$plan->sermon(), $plan->passage]) as $line)<p class="text-gray-700">{{ $line }}</p>@endforeach
+                                                </td>
                                                 <td class="px-3 py-2 print:px-1 print:py-0.5">
                                                     @if($plan->communion)@include('livewire.admin.rota.partials.communion')@endif
                                                 </td>
@@ -157,23 +157,19 @@
                                         @else
                                             <dl class="mt-1 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
                                                 @foreach(RotaRole::at($plan->service, communion: false) as $role)
-                                                    @if($plan->planned($role) || $plan->needsCover($role) || in_array($role, [RotaRole::Leader, RotaRole::Preacher], true))
-                                                        <dt class="text-gray-600">{{ $role->label() }}</dt>
-                                                        <dd>@include('livewire.admin.rota.partials.role')</dd>
+                                                    @if($role === RotaRole::Reader && ! $plan->isMorning())
+                                                        <dt class="text-gray-600">Prayer topics</dt>
+                                                        <dd>{{ $plan->prayer_topics ?? '—' }}</dd>
                                                     @endif
-                                                    @if($role === RotaRole::Preacher && $plan->passage)
-                                                        <dt class="text-gray-600">Passage</dt>
-                                                        <dd>{{ $plan->passage }}</dd>
-                                                    @endif
+                                                    <dt class="text-gray-600">{{ $role->label() }}</dt>
+                                                    <dd>@include('livewire.admin.rota.partials.role', ['showBlank' => true])</dd>
                                                 @endforeach
-                                                @if($plan->prayer_topics)
-                                                    <dt class="text-gray-600">Prayer topics</dt>
-                                                    <dd>{{ $plan->prayer_topics }}</dd>
-                                                @endif
-                                                @if($plan->communion)
-                                                    <dt class="text-gray-600">Communion</dt>
-                                                    <dd>@include('livewire.admin.rota.partials.communion')</dd>
-                                                @endif
+                                                <dt class="text-gray-600">Sermon</dt>
+                                                <dd>{{ $plan->sermon() ?? '—' }}</dd>
+                                                <dt class="text-gray-600">Passage</dt>
+                                                <dd>{{ $plan->passage ?? '—' }}</dd>
+                                                <dt class="text-gray-600">Communion</dt>
+                                                <dd>@if($plan->communion)@include('livewire.admin.rota.partials.communion')@else No @endif</dd>
                                             </dl>
                                         @endif
                                         @if($plan->latestChange)

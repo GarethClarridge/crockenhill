@@ -48,7 +48,7 @@ class RotaElsewhereTest extends TestCase
         $this->sermon(['preacher_id' => Preacher::factory()->create(['name' => 'Sam Stand-in'])->id, 'reference' => 'John 3']);
 
         Livewire::test(ShowChurchService::class, ['churchService' => $service])
-            ->assertSeeInOrder(['Planned on the rota', 'Lee Leader', 'Pat Planned', 'Sam Stand-in', 'Different', 'John 3:16-21', 'Robin Reader', 'Chris Child', 'Mel Mission · Example Mission', 'Yes · Praying at communion: Perry Prayer']);
+            ->assertSeeInOrder(['Planned on the rota', 'Lee Leader', 'Chris Child', 'Mel Mission · Example Mission', 'Robin Reader', 'Pat Planned', 'Sam Stand-in', 'Different', 'John 3:16-21', 'Yes · Praying at communion: Perry Prayer']);
 
         $rows = $this->rows($service);
         $this->assertSame(['Preacher'], array_keys(array_filter(array_column($rows, 'differs', 'label'))));
@@ -120,7 +120,7 @@ class RotaElsewhereTest extends TestCase
         ]);
 
         $rows = array_column(app(PlannedServicePresenter::class)->rows($service, $run->refresh()), null, 'label');
-        $this->assertSame(['Mel Mission', false], [$rows['Mission']['recorded'], $rows['Mission']['differs']]);
+        $this->assertSame(['Mel Mission', false], [$rows['Mission slot']['recorded'], $rows['Mission slot']['differs']]);
         $this->assertSame('Sam Stand-in', $rows['Children’s talk']['recorded']);
         $this->assertTrue($rows['Children’s talk']['differs']);
         $this->assertArrayNotHasKey('Status', $rows);

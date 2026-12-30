@@ -19,20 +19,30 @@ class RotaServiceFormData extends Form
     #[Locked]
     public string $service = '';
 
+    public ?int $leaderId = null;
+
+    /** A name not on the list of preachers, kept as text. Typing one never creates a preacher. */
     public ?string $leader = null;
 
     public ?int $preacherId = null;
 
-    /** A visitor's name, kept as text. Typing one never creates a preacher. */
     public ?string $visitingPreacher = null;
+
+    public ?string $sermonSeries = null;
+
+    public ?string $sermonTitle = null;
 
     public ?string $passage = null;
 
     public ?string $reader = null;
 
+    public ?int $childrensTalkSpeakerId = null;
+
     public ?string $childrensTalkSpeaker = null;
 
-    public ?string $childrensTalkSubject = null;
+    public ?string $childrensTalkSeries = null;
+
+    public ?string $childrensTalkTitle = null;
 
     public ?string $missionSpeaker = null;
 
@@ -59,13 +69,18 @@ class RotaServiceFormData extends Form
     {
         $this->fill([
             'service' => $plan->service->value,
-            'leader' => $plan->leader,
+            'leaderId' => $plan->leader_preacher_id,
+            'leader' => $plan->leader_preacher_id === null ? $plan->leader : null,
             'preacherId' => $plan->preacher_id,
             'visitingPreacher' => $plan->preacher_id === null ? $plan->preacher_name : null,
+            'sermonSeries' => $plan->sermon_series,
+            'sermonTitle' => $plan->sermon_title,
             'passage' => $plan->passage,
             'reader' => $plan->reader,
-            'childrensTalkSpeaker' => $plan->childrens_talk_speaker,
-            'childrensTalkSubject' => $plan->childrens_talk_subject,
+            'childrensTalkSpeakerId' => $plan->childrens_talk_preacher_id,
+            'childrensTalkSpeaker' => $plan->childrens_talk_preacher_id === null ? $plan->childrens_talk_speaker : null,
+            'childrensTalkSeries' => $plan->childrens_talk_series,
+            'childrensTalkTitle' => $plan->childrens_talk_subject,
             'missionSpeaker' => $plan->mission_speaker,
             'missionPartner' => $plan->mission_partner,
             'prayerTopics' => $plan->prayer_topics,
@@ -83,19 +98,25 @@ class RotaServiceFormData extends Form
     protected function rules(): array
     {
         $text = ['nullable', 'string', 'max:255'];
+        $preacher = ['nullable', 'integer', 'exists:preachers,id'];
 
         return [
+            'leaderId' => $preacher,
             'leader' => $text,
-            'preacherId' => ['nullable', 'integer', 'exists:preachers,id'],
+            'preacherId' => $preacher,
             'visitingPreacher' => $text,
+            'sermonSeries' => $text,
+            'sermonTitle' => $text,
             'passage' => [...$text, function (string $attribute, mixed $value, Closure $fail): void {
                 if (filled($value) && $this->normalisedPassage((string) $value) === null) {
                     $fail('Enter a Bible reference, such as John 3:16-21, or leave this blank.');
                 }
             }],
             'reader' => $text,
+            'childrensTalkSpeakerId' => $preacher,
             'childrensTalkSpeaker' => $text,
-            'childrensTalkSubject' => $text,
+            'childrensTalkSeries' => $text,
+            'childrensTalkTitle' => $text,
             'missionSpeaker' => $text,
             'missionPartner' => $text,
             'prayerTopics' => ['nullable', 'string', 'max:500'],
@@ -115,10 +136,15 @@ class RotaServiceFormData extends Form
     {
         return [
             'preacherId' => 'preacher',
-            'visitingPreacher' => 'visiting preacher',
+            'leaderId' => 'leader',
+            'visitingPreacher' => 'preacher',
+            'sermonSeries' => 'sermon series',
+            'sermonTitle' => 'sermon title',
+            'childrensTalkSpeakerId' => 'children’s talk speaker',
+            'childrensTalkSeries' => 'children’s talk series',
             'childrensTalkSpeaker' => 'children’s talk speaker',
-            'childrensTalkSubject' => 'children’s talk subject',
-            'missionSpeaker' => 'mission speaker',
+            'childrensTalkTitle' => 'children’s talk title',
+            'missionSpeaker' => 'mission slot speaker',
             'missionPartner' => 'mission partner',
             'prayerTopics' => 'prayer topics',
             'communionLeader' => 'name for leading communion',
@@ -139,16 +165,24 @@ class RotaServiceFormData extends Form
 
         $service = SermonService::from($this->service);
         $isMorning = $service === SermonService::Morning;
-        $preacher = $this->preacherId === null ? null : Preacher::query()->find($this->preacherId);
+        $preachers = Preacher::query()->findMany(array_filter([$this->leaderId, $this->preacherId, $this->childrensTalkSpeakerId]));
+        $leader = $preachers->find($this->leaderId);
+        $preacher = $preachers->find($this->preacherId);
+        $talkSpeaker = $isMorning ? $preachers->find($this->childrensTalkSpeakerId) : null;
 
         return [
-            'leader' => $this->text($this->leader),
+            'leader' => $leader->name ?? $this->text($this->leader),
+            'leader_preacher_id' => $leader?->id,
             'preacher_id' => $preacher?->id,
             'preacher_name' => $preacher->name ?? $this->text($this->visitingPreacher),
+            'sermon_series' => $this->text($this->sermonSeries),
+            'sermon_title' => $this->text($this->sermonTitle),
             'passage' => $this->normalisedPassage((string) $this->passage),
             'reader' => $this->text($this->reader),
-            'childrens_talk_speaker' => $isMorning ? $this->text($this->childrensTalkSpeaker) : null,
-            'childrens_talk_subject' => $isMorning ? $this->text($this->childrensTalkSubject) : null,
+            'childrens_talk_speaker' => $isMorning ? ($talkSpeaker->name ?? $this->text($this->childrensTalkSpeaker)) : null,
+            'childrens_talk_preacher_id' => $talkSpeaker?->id,
+            'childrens_talk_series' => $isMorning ? $this->text($this->childrensTalkSeries) : null,
+            'childrens_talk_subject' => $isMorning ? $this->text($this->childrensTalkTitle) : null,
             'mission_speaker' => $isMorning ? $this->text($this->missionSpeaker) : null,
             'mission_partner' => $isMorning ? $this->text($this->missionPartner) : null,
             'prayer_topics' => $isMorning ? null : $this->text($this->prayerTopics),

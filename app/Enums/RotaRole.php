@@ -11,11 +11,12 @@ enum RotaRole: string
 {
     use HasValues;
 
+    // In the rough order of the service, which is the order they are shown in.
     case Leader = 'leader';
-    case Preacher = 'preacher';
-    case Reader = 'reader';
     case ChildrensTalk = 'childrens_talk';
     case Mission = 'mission';
+    case Reader = 'reader';
+    case Preacher = 'preacher';
     case CommunionLeader = 'communion_leader';
     case CommunionPrayer = 'communion_prayer';
     case CommunionDistribution = 'communion_distribution';
@@ -47,7 +48,7 @@ enum RotaRole: string
             self::Preacher => 'Preacher',
             self::Reader => 'Bible reader',
             self::ChildrensTalk => 'Children’s talk',
-            self::Mission => 'Mission',
+            self::Mission => 'Mission slot',
             self::CommunionLeader => 'Leading communion',
             self::CommunionPrayer => 'Praying at communion',
             self::CommunionDistribution => 'Distributing communion',

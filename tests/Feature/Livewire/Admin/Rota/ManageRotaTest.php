@@ -13,6 +13,7 @@ use App\Models\Preacher;
 use App\Models\RotaChange;
 use App\Models\RotaServicePlan;
 use App\Models\RotaSunday;
+use App\Models\Sermon;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Livewire\Livewire;
@@ -96,7 +97,10 @@ class ManageRotaTest extends TestCase
             ->set('serviceForm.passage', 'jn 3:16-21')
             ->set('serviceForm.reader', 'Rae Reader')
             ->set('serviceForm.childrensTalkSpeaker', 'Tam Talker')
-            ->set('serviceForm.childrensTalkSubject', 'The lost sheep')
+            ->set('serviceForm.childrensTalkSeries', 'Parables')
+            ->set('serviceForm.childrensTalkTitle', 'The lost sheep')
+            ->set('serviceForm.sermonSeries', 'John')
+            ->set('serviceForm.sermonTitle', 'God so loved')
             ->set('serviceForm.missionSpeaker', 'Mel Mission')
             ->set('serviceForm.missionPartner', 'A Mission')
             ->set('serviceForm.communion', true)
@@ -115,7 +119,8 @@ class ManageRotaTest extends TestCase
         $this->assertSame('John 3:16-21', $plan->passage);
         $this->assertSame('Rae Reader', $plan->reader);
         $this->assertSame('Tam Talker', $plan->childrens_talk_speaker);
-        $this->assertSame('The lost sheep', $plan->childrens_talk_subject);
+        $this->assertSame('Tam Talker · Parables · The lost sheep', $plan->childrensTalk());
+        $this->assertSame('John · God so loved', $plan->sermon());
         $this->assertSame('Mel Mission · A Mission', $plan->mission());
         $this->assertTrue($plan->communion);
         $this->assertSame(['Lou Table', 'Perry Prayer', 'Dee One, Dee Two'], [$plan->communion_leader, $plan->communion_prayer, $plan->communion_distribution]);
@@ -184,7 +189,7 @@ class ManageRotaTest extends TestCase
             ->set('serviceForm.notHeldHere', true)
             ->set('serviceForm.notHeldReason', '5 Churches')
             ->call('saveService')
-            ->assertSee('Not held here · 5 Churches');
+            ->assertSee('No service at Crockenhill · 5 Churches');
 
         $page->call('editService', $plan->id)->set('serviceForm.notHeldHere', false)->call('saveService');
         $this->assertNull($plan->refresh()->not_held_reason);
@@ -224,7 +229,7 @@ class ManageRotaTest extends TestCase
             ->call('saveService');
 
         $this->assertSame($preacher->id, $plan->refresh()->preacher_id);
-        $this->assertEquals([['field' => 'Preacher', 'from' => 'Vic Visitor (visitor)', 'to' => 'Vic Visitor']], RotaChange::query()->latest('id')->first()?->changes);
+        $this->assertEquals([['field' => 'Preacher', 'from' => 'Vic Visitor (typed in)', 'to' => 'Vic Visitor']], RotaChange::query()->latest('id')->first()?->changes);
     }
 
     #[Test]
@@ -305,8 +310,8 @@ class ManageRotaTest extends TestCase
 
         $page->assertSee('Ann Admin, 1 Jun 2027, 13:00')
             ->call('editService', $plan->id)
-            ->assertSee('Leader: First → Second')
-            ->assertSee('Leader: Second → blank');
+            ->assertSee('Leader: First (typed in) → Second (typed in)')
+            ->assertSee('Leader: Second (typed in) → blank');
     }
 
     #[Test]
@@ -399,5 +404,74 @@ class ManageRotaTest extends TestCase
         foreach ([route('church.services.index'), route('church.services.show', ['2026-12-27', 'morning']), '/', route('calendar.index')] as $url) {
             $this->assertStringNotContainsString('Rotaname', (string) $this->get($url)->getContent(), $url);
         }
+    }
+
+    #[Test]
+    public function the_leader_and_childrens_talk_speaker_can_be_chosen_from_the_preachers(): void
+    {
+        $leader = Preacher::factory()->create(['name' => 'Lee Listed']);
+        $speaker = Preacher::factory()->create(['name' => 'Tam Listed']);
+        $plan = RotaServicePlan::factory()->on('2027-01-03')->create(['leader' => 'Lee Listed']);
+
+        $page = Livewire::test(ManageRota::class)
+            ->call('editService', $plan->id)
+            ->assertSet('serviceForm.leader', 'Lee Listed')
+            ->set('serviceForm.leaderId', $leader->id)
+            ->set('serviceForm.childrensTalkSpeakerId', $speaker->id)
+            ->call('saveService')
+            ->assertHasNoErrors();
+
+        $plan->refresh();
+        $this->assertSame([$leader->id, 'Lee Listed'], [$plan->leader_preacher_id, $plan->leader]);
+        $this->assertSame([$speaker->id, 'Tam Listed'], [$plan->childrens_talk_preacher_id, $plan->childrens_talk_speaker]);
+
+        // A corrected name follows through, and the form keeps a chosen person who is no longer active.
+        $leader->update(['name' => 'Lee Renamed', 'is_active' => false]);
+        $page->call('$refresh')->assertSee('Lee Renamed')
+            ->call('editService', $plan->id)
+            ->assertSet('serviceForm.leaderId', $leader->id)
+            ->assertSet('serviceForm.leader', null)
+            ->assertSeeHtml('<option value="'.$leader->id.'"');
+
+        $leader->delete();
+        $this->assertSame([null, 'Lee Listed'], [$plan->refresh()->leader_preacher_id, $plan->plannedLeader()]);
+    }
+
+    #[Test]
+    public function the_form_suggests_series_already_used_for_that_kind_of_talk(): void
+    {
+        Sermon::factory()->create(['series' => 'Romans']);
+        $plan = RotaServicePlan::factory()->on('2027-01-10')->create(['childrens_talk_series' => 'Parables']);
+
+        Livewire::test(ManageRota::class)
+            ->call('editService', $plan->id)
+            ->assertViewHas('sermonSeriesSuggestions', ['Romans'])
+            ->assertViewHas('talkSeriesSuggestions', ['Parables']);
+    }
+
+    #[Test]
+    public function every_slot_is_listed_on_a_phone_in_the_order_of_the_service(): void
+    {
+        $sunday = RotaServicePlan::factory()->on('2027-01-03')->create()->sunday;
+        RotaServicePlan::factory()->evening()->create(['rota_sunday_id' => $sunday->id]);
+
+        $cards = explode('data-rota-cards', Livewire::test(ManageRota::class)->html())[1];
+
+        $this->assertSame(
+            ['Leader', 'Children’s talk', 'Mission slot', 'Bible reader', 'Preacher', 'Sermon', 'Passage', 'Communion',
+                'Leader', 'Prayer topics', 'Bible reader', 'Preacher', 'Sermon', 'Passage', 'Communion'],
+            preg_match_all('/<dt[^>]*>([^<]+)</', $cards, $labels) ? $labels[1] : [],
+        );
+    }
+
+    #[Test]
+    public function a_new_year_has_communion_on_first_sunday_evenings_and_third_sunday_mornings(): void
+    {
+        Livewire::test(ManageRota::class)->set('year', '2027')->call('addYear');
+
+        $communion = RotaServicePlan::query()->with('sunday')->where('communion', true)->get()
+            ->map(fn (RotaServicePlan $plan): string => $plan->sunday->date->toDateString().' '.$plan->service->value)->sort()->values();
+        $this->assertCount(24, $communion);
+        $this->assertSame(['2027-01-03 evening', '2027-01-17 morning', '2027-02-07 evening', '2027-02-21 morning'], $communion->take(4)->all());
     }
 }
