@@ -2251,17 +2251,11 @@ INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_12_30_120000_creat
 INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_12_30_130000_add_2027_to_the_sunday_rota',126);
 INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_12_30_140000_add_people_series_and_titles_to_the_rota',127);
 INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_12_30_150000_plan_usual_communion_on_the_rota',127);
-<<<<<<< HEAD
-<<<<<<< HEAD
 INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_12_31_100000_create_song_scripture_tables',128);
-=======
 INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_12_31_100000_add_chain_attempt_to_media_processing_logs_table',128);
->>>>>>> 5a461fe1c02fe95323c77647c3d09bbdfb0dfcc0
-=======
 INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_12_31_100000_create_calendar_syncs_table',128);
 INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_12_31_120000_add_morning_slot_switches_to_the_rota',129);
 INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_12_31_160000_add_notices_to_the_rota',130);
 INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_12_31_160000_create_rota_series_tables',130);
 INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_12_31_170000_create_rota_service_orders_table',131);
 INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_12_31_180000_let_series_items_be_removed_and_operations_be_undone',132);
->>>>>>> 621d318c78066eab92228739b60694a0262865bb
