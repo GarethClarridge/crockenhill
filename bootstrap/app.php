@@ -47,6 +47,12 @@ return Application::configure(basePath: dirname(__DIR__))
             ->graceTimeInMinutes(30)
             ->onOneServer()
             ->environments(['production']);
+        $schedule->command('rota:add-sundays')
+            ->dailyAt('03:00')
+            ->withoutOverlapping(30)
+            ->graceTimeInMinutes(30)
+            ->onOneServer()
+            ->environments(['production']);
         $schedule->command('sitemap:generate')
             ->dailyAt('04:00')
             ->withoutOverlapping(60)

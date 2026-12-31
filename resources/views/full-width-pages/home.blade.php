@@ -76,15 +76,6 @@
     </div>
   </div>
 
-  {{-- One-off notice for 27 December 2026. It hides itself after that day, UK time; delete it and HomeNoEveningServiceNoticeTest then. --}}
-  @if (now('Europe/London')->toDateString() === '2026-12-27')
-    {{-- -mt-16 cancels the hero's bottom margin so the notice sits flush against it. --}}
-    <section data-seasonal class="-mt-16 bg-cbc-teal-dark px-6 py-6 text-white" aria-labelledby="no-evening-service-heading">
-      <h2 id="no-evening-service-heading" class="font-display text-2xl">No evening service tonight</h2>
-      <p class="mt-2 text-base">There is no 6:00pm service today, Sunday 27 December.</p>
-    </section>
-  @endif
-
   @php $upcomingChristmasEvents = \App\Support\ChristmasEvents::upcoming(); @endphp
   @if ($upcomingChristmasEvents !== [])
     {{-- -mt-16 cancels the hero's bottom margin so the banner sits flush against it. --}}
@@ -161,6 +152,8 @@
       and hearing God's word preached. We also meet on Sunday evenings at
       6:00pm for a service mostly focussed on prayer.
     </p>
+    <x-meeting-change-notice meeting="sunday-mornings" class="mb-4" />
+    <x-meeting-change-notice meeting="sunday-evenings" />
     <p>
       You're more than welcome to join us - we'd love to see you! If you can't make it in person you can watch our morning services on
       <a class="inline" href="{{ config('church.social.youtube') }}">

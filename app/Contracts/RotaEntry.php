@@ -18,6 +18,13 @@ interface RotaEntry
      */
     public function summary(): array;
 
-    /** @return array{rota_sunday_id: int, rota_service_plan_id: int|null} */
+    /**
+     * What a blank means in the change history, for each field where it isn't simply blank.
+     *
+     * @return array<string, string>
+     */
+    public function meaningsOfBlank(): array;
+
+    /** @return array{rota_sunday_id: int, rota_service_plan_id: int|null, is_notice?: false} */
     public function changeKeys(): array;
 }

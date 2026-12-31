@@ -5,6 +5,8 @@
         : $entrySunday->date->format('j F Y');
 @endphp
 
+{{-- While a series is asked about (#1604), what was typed here is kept and shown again afterwards. --}}
+@unless($isMoving)
 <div
     wire:key="rota-editor-{{ $editingService ? 'service' : 'sunday' }}-{{ ($editingService ?? $editingSunday)->id }}"
     x-data="{ open: true }"
@@ -41,18 +43,7 @@
             @if($history->isNotEmpty())
                 <details class="border-t border-gray-200 pt-3" @if($changedElsewhere) open @endif>
                     <summary class="min-h-11 cursor-pointer py-2 text-sm font-semibold">History · last changed by {{ $history->first()->byline() }}</summary>
-                    <ol class="space-y-3 text-sm">
-                        @foreach($history as $change)
-                            <li wire:key="rota-change-{{ $change->id }}">
-                                <p class="font-medium">{{ $change->byline() }}</p>
-                                <ul>
-                                    @foreach($change->changes as $line)
-                                        <li>{{ $line['field'] }}: {{ $line['from'] ?? 'blank' }} → {{ $line['to'] ?? 'blank' }}</li>
-                                    @endforeach
-                                </ul>
-                            </li>
-                        @endforeach
-                    </ol>
+                    @include('livewire.admin.rota.partials.history-list')
                 </details>
             @endif
         </div>
@@ -66,3 +57,4 @@
         </div>
     </form>
 </div>
+@endunless

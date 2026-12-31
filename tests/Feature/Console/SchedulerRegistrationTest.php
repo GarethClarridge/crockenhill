@@ -196,10 +196,23 @@ class SchedulerRegistrationTest extends TestCase
     }
 
     #[Test]
+    public function the_rota_is_filled_in_every_day_in_production(): void
+    {
+        $event = $this->findEvent('rota:add-sundays');
+
+        $this->assertNotNull($event, 'rota:add-sundays should be registered in the scheduler');
+        $this->assertSame('0 3 * * *', $event->expression);
+        $this->assertTrue($event->withoutOverlapping);
+        $this->assertTrue($event->onOneServer);
+        $this->assertSame(['production'], $event->environments);
+    }
+
+    #[Test]
     public function long_running_tasks_have_grace_times_matching_their_overlap_lock_windows(): void
     {
         $expectedGraceTimes = [
             'calendar:sync' => 30,
+            'rota:add-sundays' => 30,
             'media:cleanup-temp-files' => 60,
             'media:cleanup-unpublished-section-assets' => 30,
             'scripture:refresh-passages' => 60,

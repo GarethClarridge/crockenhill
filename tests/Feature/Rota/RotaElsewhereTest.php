@@ -19,6 +19,7 @@ use App\Models\User;
 use App\Presenters\PlannedServicePresenter;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Livewire\Livewire;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
 
@@ -132,6 +133,64 @@ class RotaElsewhereTest extends TestCase
     }
 
     #[Test]
+    #[DataProvider('namedOrNot')]
+    public function a_role_needing_cover_is_marked_and_nobody_is_compared_for_it(bool $named): void
+    {
+        $name = fn (string $name): ?string => $named ? $name : null;
+        $plan = $this->plan([
+            'leader' => $name('Lee Leader'), 'reader' => $name('Robin Reader'),
+            'preacher_name' => $name('Pat Planned'), 'sermon_series' => 'Romans', 'sermon_title' => 'No condemnation', 'passage' => 'Romans 8',
+            'childrens_talk_speaker' => $name('Chris Child'), 'childrens_talk_series' => 'Parables', 'childrens_talk_subject' => 'The lost sheep',
+            'mission_speaker' => $name('Mel Mission'), 'mission_partner' => 'Example Mission',
+            'communion' => true, 'communion_leader' => 'Lou Table', 'communion_prayer' => $name('Perry Prayer'),
+            'needs_cover' => ['leader', 'childrens_talk', 'mission', 'reader', 'preacher', 'communion_prayer'],
+        ]);
+        $service = $this->service();
+        $run = $this->recordedTalks(['childrens_talk' => 'Sam Stand-in', 'partner_update' => 'Sid Stand-in']);
+        $this->sermon(['preacher_id' => null, 'preacher' => 'Guest Preacher', 'preacher_source' => PreacherSource::Manual, 'reference' => 'John 3:16']);
+
+        $rows = array_column(app(PlannedServicePresenter::class)->rows($service, $run), null, 'label');
+
+        $this->assertSame(['Leader', 'Children’s talk', 'Mission slot', 'Bible reader', 'Preacher'], array_keys(array_filter(array_column($rows, 'needs_cover', 'label'))));
+        $this->assertSame(['Passage'], array_keys(array_filter(array_column($rows, 'differs', 'label'))));
+        $this->assertSame($name('Pat Planned'), $rows['Preacher']['planned']);
+        $this->assertSame('Guest Preacher', $rows['Preacher']['recorded']);
+        $this->assertSame(($named ? 'Chris Child · ' : '').'Parables · The lost sheep', $rows['Children’s talk']['planned']);
+        $this->assertSame(($named ? 'Mel Mission · ' : '').'Example Mission', $rows['Mission slot']['planned']);
+        $this->assertSame('Romans · No condemnation', $rows['Sermon']['planned']);
+        $this->assertSame(
+            'Yes · Leading communion: Lou Table · Praying at communion: '.($named ? 'Perry Prayer (needs cover)' : 'needs cover'),
+            $rows['Communion']['planned'],
+        );
+        Livewire::test(ShowChurchService::class, ['churchService' => $service])->assertSeeInOrder(['Planned on the rota', 'Leader', 'Needs cover', 'Preacher', 'Needs cover']);
+        $this->assertSame(1, $plan->refresh()->version);
+
+        // Once somebody is settled, a different recorded speaker is a difference again.
+        $plan->update(['needs_cover' => [], 'preacher_name' => 'Pat Planned', 'childrens_talk_speaker' => 'Chris Child', 'mission_speaker' => 'Mel Mission']);
+        $rows = array_column(app(PlannedServicePresenter::class)->rows($service, $run), null, 'label');
+        $this->assertSame(['Children’s talk', 'Mission slot', 'Preacher', 'Passage'], array_keys(array_filter(array_column($rows, 'differs', 'label'))));
+    }
+
+    /** @return array<string, array{bool}> */
+    public static function namedOrNot(): array
+    {
+        return ['somebody named' => [true], 'nobody named' => [false]];
+    }
+
+    #[Test]
+    public function a_service_not_held_here_shows_its_status_and_any_recording_but_nobody_planned(): void
+    {
+        $this->plan(['leader' => 'Lee Leader', 'preacher_name' => 'Pat Planned', 'passage' => 'Romans 8', 'communion' => true, 'needs_cover' => ['reader'], 'not_held_here' => true, 'not_held_reason' => '5 Churches']);
+        $service = $this->service();
+        $row = ['label' => 'Status', 'planned' => 'No service at Crockenhill · 5 Churches', 'recorded' => null, 'differs' => false, 'needs_cover' => false];
+        $this->assertSame([$row], $this->rows($service));
+
+        // A sermon added by hand has no processing run, but was still recorded that day.
+        $this->sermon(['reference' => 'John 3:16']);
+        $this->assertSame([[...$row, 'recorded' => 'There is a recording', 'differs' => true]], $this->rows($service));
+    }
+
+    #[Test]
     public function the_planned_passage_is_offered_and_kept_only_when_saved(): void
     {
         $this->plan(['passage' => 'John 3:16-21']);
@@ -232,13 +291,32 @@ class RotaElsewhereTest extends TestCase
         return ChurchService::factory()->create(['date' => self::DATE, 'service' => $service]);
     }
 
+    /** @param array<string, string> $speakers By talk type */
+    private function recordedTalks(array $speakers): MediaProcessingLog
+    {
+        $run = MediaProcessingLog::factory()->livestream()->create(['extracted_date' => self::DATE]);
+
+        foreach ($speakers as $type => $name) {
+            ServiceSection::factory()->create([
+                'media_processing_log_id' => $run->id,
+                'section_type' => ServiceSectionType::ShortTalk,
+                'metadata' => [
+                    'talk_type' => ['reviewed' => ['value' => $type]],
+                    'talk_speaker' => ['reviewed' => ['preacher_id' => null, 'preacher_name' => $name, 'source' => 'manual', 'confidence' => null]],
+                ],
+            ]);
+        }
+
+        return $run->refresh();
+    }
+
     /** @param array<string, mixed> $attributes */
     private function sermon(array $attributes): Sermon
     {
         return Sermon::factory()->create(['date' => self::DATE, 'service' => 'morning', 'content_type' => TalkType::Sermon, ...$attributes])->fresh();
     }
 
-    /** @return list<array{label: string, planned: string|null, recorded: string|null, differs: bool}> */
+    /** @return list<array{label: string, planned: string|null, recorded: string|null, differs: bool, needs_cover: bool}> */
     private function rows(ChurchService $service): array
     {
         return app(PlannedServicePresenter::class)->rows($service, null);

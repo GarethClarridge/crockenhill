@@ -4,23 +4,27 @@ declare(strict_types=1);
 
 namespace App\Actions;
 
+use App\Data\RotaDateRange;
 use App\Models\RotaServicePlan;
 use App\Models\RotaSunday;
-use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Adds every Sunday of a year to the rota, each with an empty morning and evening service.
+ * Adds every Sunday in a range of dates to the rota, each with an empty morning and evening service.
  * Anything already there is left as it is, so it is safe to repeat.
  */
-class AddRotaYear
+class AddRotaSundays
 {
-    /** @return int How many Sundays were added */
-    public function execute(int $year): int
-    {
-        $dates = self::sundaysIn($year);
+    public function __construct(
+        private readonly FillRotaNotices $fillNotices,
+    ) {}
 
-        return DB::transaction(function () use ($dates): int {
+    /** @return int How many Sundays were added */
+    public function execute(RotaDateRange $range): int
+    {
+        $dates = $range->sundays();
+
+        $added = DB::transaction(function () use ($dates): int {
             $timestamps = ['created_at' => now(), 'updated_at' => now()];
             $added = RotaSunday::query()->insertOrIgnore(
                 array_map(static fn (string $date): array => ['date' => $date, ...$timestamps], $dates),
@@ -42,19 +46,11 @@ class AddRotaYear
 
             return $added;
         });
-    }
 
-    /** @return list<string> */
-    public static function sundaysIn(int $year): array
-    {
-        $dates = [];
-        $date = CarbonImmutable::parse("{$year}-01-01")->subDay()->next(CarbonImmutable::SUNDAY);
-
-        while ($date->year === $year) {
-            $dates[] = $date->toDateString();
-            $date = $date->addWeek();
+        if ($added > 0) {
+            $this->fillNotices->execute();
         }
 
-        return $dates;
+        return $added;
     }
 }

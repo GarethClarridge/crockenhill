@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\HasOneThrough;
 use Illuminate\Support\Carbon;
 
 /**
@@ -15,10 +16,12 @@ use Illuminate\Support\Carbon;
  * @property int $id
  * @property int $rota_sunday_id
  * @property int|null $rota_service_plan_id Null for the Sunday's own details
+ * @property bool $is_notice Whether it is about one of the Sunday's notices
  * @property int|null $user_id
  * @property string $user_name
  * @property list<array{field: string, from: string|null, to: string|null}> $changes
  * @property Carbon $created_at
+ * @property-read RotaOperation|null $operation The change to several services that this was part of
  */
 class RotaChange extends Model
 {
@@ -28,6 +31,7 @@ class RotaChange extends Model
     protected $fillable = [
         'rota_sunday_id',
         'rota_service_plan_id',
+        'is_notice',
         'user_id',
         'user_name',
         'changes',
@@ -39,10 +43,17 @@ class RotaChange extends Model
         return [
             'rota_sunday_id' => 'integer',
             'rota_service_plan_id' => 'integer',
+            'is_notice' => 'boolean',
             'user_id' => 'integer',
             'changes' => 'array',
             'created_at' => 'datetime',
         ];
+    }
+
+    /** @return HasOneThrough<RotaOperation, RotaOperationChange, $this> */
+    public function operation(): HasOneThrough
+    {
+        return $this->hasOneThrough(RotaOperation::class, RotaOperationChange::class, 'rota_change_id', 'id', 'id', 'rota_operation_id');
     }
 
     /** Who and when, in UK time. */
