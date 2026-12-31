@@ -298,7 +298,26 @@ zero validation calls, four validation attributes total. Procedure:
    the R5 instructions (explicit `use`, external siblings, moved files' own siblings, Blade
    inline FQCNs, then full suite).
 
-### 4b. `Model::shouldBeStrict()` survey (F6.2) — survey first, decide second
+### 4b. `Model::shouldBeStrict()` survey (F6.2) — survey first, decide second — **SURVEYED 31 December 2026 (#1428); not turned on**
+
+> **Result: outcome B.** The full suite (14,572 tests) ran once with all three checks on, logging each
+> violation instead of throwing, so that one failure could not hide the next. It found 35 places in `app/`
+> covering 15 relations or columns. This is a floor: only code that tests run is seen, and Laravel reports
+> lazy loading only on models loaded more than one at a time.
+>
+> | What | Where (number of places) |
+> |---|---|
+> | Lazy loading, 26 places | `ServiceSection.processingLog` (13), `ServiceSection.churchServiceItem` (5), `ChurchServiceItemAssertion.sourceRecord` (3), `MediaProcessingLog.churchService` (2), `MediaProcessingLog.sermon` (1), `Sermon.latestProcessingLog` (1), `Sermon.publishedServiceSection` (1) |
+> | Reading a column that was not loaded, 7 places | `Sermon` `thumbnail_generated_at` and `updated_at` (`SermonStorageService::thumbnailVersion()`), `transcript_file_path` and `video_file_path` (accessors on the model); `ChurchServiceItemAssertion` `id` and `song_id` (`ChurchServiceProjector`); `User.updated_at` (`ConvergeHistoricChurchService`) |
+> | A value silently thrown away, 2 places | `Page.sort_order` in `PageFormData`: the column is not fillable. The editor has no field for it, so nothing anyone types is lost today |
+>
+> One finding is worth a look whatever is decided. `ChurchServiceConvergenceBundleImporter` builds assertions
+> with `exists = true` and no `id`, and Eloquent's `is()` then treats any two of them as the same model.
+> `ChurchServiceProjector::fieldDecisions()` uses `is()` to say which source supplied each field, so in that
+> path every source may be credited with every winning field. The effect on stored data was not traced.
+>
+> **For the maintainer:** fix these a few at a time, turning the checks on in the testing environment first,
+> or drop the idea.
 
 1. Branch; add `Model::shouldBeStrict(! app()->isProduction());` to
    `AppServiceProvider::boot()`.
