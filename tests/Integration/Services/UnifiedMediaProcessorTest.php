@@ -524,7 +524,7 @@ class UnifiedMediaProcessorTest extends TestCase
 
         $this->assertTrue($result->success);
         $this->assertSame(ProcessingStatus::Pending, $log->refresh()->status);
-        Bus::assertChained([AudioStubJob::class]);
+        Bus::assertDispatched(AudioStubJob::class, 1);
     }
 
     #[Test]
