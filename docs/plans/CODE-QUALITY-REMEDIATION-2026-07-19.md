@@ -367,7 +367,12 @@ The 11 slowest tests (5–12 s each) are full-resolution GD renders in
    branches, record that in the PR and keep full-size renders (accepting the ~80 s serial cost)
    rather than weakening assertions.
 
-### 4e. js-yaml override (F5.2)
+### 4e. js-yaml override (F5.2) — **NOT NEEDED, checked 31 December 2026 (#1428)**
+
+> **Completion note.** No override was added and the lock file is unchanged. `@lhci/cli` and `@lhci/utils`
+> are now 0.17.0, which asks for `js-yaml` ^5.5.0; the only copy in `package-lock.json` is 5.6.0.
+> `npm audit` no longer lists js-yaml. It does list a high-severity advisory for `ws` 8.0.0 to 8.23.3, which is
+> a routine update for WP1, not part of this item.
 
 Dev-only moderate DoS via `@lhci/cli → @lhci/utils → js-yaml@3.14.2`. Check
 `npm view @lhci/cli versions` for a release bumping js-yaml; if none, add a `package.json`
