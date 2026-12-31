@@ -17,7 +17,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property int|null $rota_service_plan_id Set for a service
  * @property int|null $rota_series_item_id Set for a series item
  * @property int|null $rota_change_id The service's own history line
- * @property array<string, mixed> $before Only the columns that changed
+ * @property array<string, mixed> $before Only the columns that changed. Empty for a service whose item changed and whose words did not
  * @property array<string, mixed> $after
  * @property int|null $version_after The service's version once saved. Any other version means somebody has edited it since
  * @property-read RotaOperation $operation

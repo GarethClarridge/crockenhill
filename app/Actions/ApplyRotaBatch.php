@@ -8,6 +8,7 @@ use App\Data\RotaBatch;
 use App\Exceptions\RotaEntryChangedElsewhere;
 use App\Exceptions\RotaOperationAlreadySaved;
 use App\Models\RotaOperation;
+use App\Models\RotaOperationChange;
 use App\Models\RotaSeriesItem;
 use App\Models\RotaServicePlan;
 use App\Models\User;
@@ -70,6 +71,7 @@ class ApplyRotaBatch
             }
 
             $this->saveItems($operation, $batch->items);
+            $this->recordUnchangedServices($operation, $plans);
 
             return $operation;
         });
@@ -102,6 +104,22 @@ class ApplyRotaBatch
             $item->forceFill([...Arr::only($before->getAttributes(), self::ITEM_COLUMNS), ...$items[$item->id]])->save();
             $changed = array_filter(self::ITEM_COLUMNS, static fn (string $column): bool => $before->getAttributes()[$column] !== $item->getAttributes()[$column]);
             $operation->changes()->create(['rota_series_item_id' => $item->id, ...$this->values($before, $item, array_values($changed))]);
+        }
+    }
+
+    /**
+     * A service whose item changed but whose words did not still has its version kept, so that an edit
+     * made to it since is noticed before this is undone.
+     *
+     * @param  Collection<int, RotaServicePlan>  $plans
+     */
+    private function recordUnchangedServices(RotaOperation $operation, Collection $plans): void
+    {
+        $changes = $operation->changes()->get();
+        $itemsMoved = $changes->flatMap(static fn (RotaOperationChange $change): array => [$change->before['rota_service_plan_id'] ?? null, $change->after['rota_service_plan_id'] ?? null]);
+
+        foreach ($plans->only($itemsMoved->filter()->unique()->diff($changes->pluck('rota_service_plan_id'))->all()) as $plan) {
+            $operation->changes()->create(['rota_service_plan_id' => $plan->id, 'version_after' => $plan->version, 'before' => [], 'after' => []]);
         }
     }
 

@@ -79,7 +79,7 @@ final readonly class RotaUndo
                 $problems[] = "{$day} was changed since".($plan->latestChange === null ? '.' : ", by {$plan->latestChange->byline()}.");
             }
 
-            if ($change !== null) {
+            if ($change !== null && $change->before !== []) {
                 // As the model reads them, since they were kept as the database stores them.
                 $values = (new RotaServicePlan)->setRawAttributes($change->before)->only(array_keys($change->before));
                 $preachers ??= Preacher::query()->pluck('id')->all();
@@ -150,7 +150,8 @@ final readonly class RotaUndo
         foreach ($undos as $undo) {
             $original = $undo->operation->undoes?->changes->firstWhere('rota_service_plan_id', $undo->rota_service_plan_id);
 
-            if ($original !== null) {
+            // Neither changed the words of the service, so neither has a version to look behind.
+            if ($original !== null && $original->before !== []) {
                 $undone[(int) $undo->rota_service_plan_id][(int) $undo->version_after] = $original->version_after - 1;
             }
         }

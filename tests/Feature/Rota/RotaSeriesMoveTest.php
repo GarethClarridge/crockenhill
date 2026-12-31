@@ -563,6 +563,21 @@ class RotaSeriesMoveTest extends TestCase
     }
 
     #[Test]
+    public function an_edit_blocks_an_undo_where_only_the_item_moved_because_the_words_were_the_same(): void
+    {
+        $this->series('2026-12-20', titles: ['Joseph', 'Joseph', 'Joseph', 'Moses']);
+        $this->mover($this->edit('2026-12-20', self::SPECIAL)->call('saveService'))->call('save')->assertDispatched('rota-moved');
+        $operation = RotaOperation::query()->sole();
+        $this->assertSame([], RotaUndo::of($operation->id)->problems);
+        $this->assertNotContains('27 December 2026', array_map(static fn (array $service): string => $service['plan']->sunday->date->format('j F Y'), RotaUndo::of($operation->id)->services));
+
+        // The item moved here from another Sunday, but the service said “Joseph” already.
+        $this->save('2026-12-27', ['childrens_talk_subject' => 'Joseph in Egypt']);
+
+        $this->assertStringStartsWith('27 December 2026 was changed since', implode(' ', RotaUndo::of($operation->id)->problems));
+    }
+
+    #[Test]
     public function an_undo_looks_up_recorded_dates_once_however_many_sundays_it_covers(): void
     {
         $this->series('2026-12-20');
