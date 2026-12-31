@@ -137,13 +137,17 @@ class AdminLivewireComponentsUseTraitTest extends TestCase
         ShowSong::class => ['changes' => ['addPassages', 'acceptPassage', 'removePassage', 'featureVideo', 'unfeatureVideo', 'toggleQuietRecording', 'deleteVideo']],
         MediaUploadField::class => ['changes' => ['upload', 'remove'], 'display' => ['updatedFile']],
         MediaUpload::class => [
+<<<<<<< HEAD
             'changes' => ['uploadComplete', 'startProcessing', 'processAgain', 'cancelProcessing', 'retryUpload'],
+=======
+            'changes' => ['uploadComplete', 'uploadMedia', 'startProcessing', 'processAgain', 'joinParts', 'cancelProcessing', 'retryUpload'],
+>>>>>>> 5a461fe1c02fe95323c77647c3d09bbdfb0dfcc0
             'display' => [
-                'updatedMediaType', 'updatedMediaFile', 'cancelUpload',
+                'updatedMediaType', 'updatedMediaFile', 'updatedWholeService', 'updatedInParts', 'cancelUpload', 'movePart',
                 'checkProcessingStatus', 'handleUploadError',
                 // Read by the view.
                 'getImportIngressBlockedProperty', 'getImportIngressOperationProperty', 'getStatusMessageProperty',
-                'getReviewLabelProperty', 'getStatusUrlProperty',
+                'getReviewLabelProperty', 'getStatusUrlProperty', 'getOffersPartsProperty',
             ],
         ],
         CreateMeeting::class => ['changes' => ['save']],

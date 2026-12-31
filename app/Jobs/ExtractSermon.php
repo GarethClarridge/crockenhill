@@ -289,39 +289,35 @@ class ExtractSermon extends ProcessingJob implements ShouldQueue
             $supersededVideoDuration = $this->processingLog->storedSermonVideoDuration();
             $supersededVideoSpans = $this->processingLog->storedSermonVideoSpans();
 
-            $this->processingLog->update([
+            // Merged into the stored row, not this job's copy: the speech checks banked while the cut was made
+            // register through a model of their own, and an older copy written back would drop them.
+            $this->processingLog->writeProcessingMetadata(fn (array $metadata): array => [
+                ...$metadata,
+                'extracted_segment_path' => $sermonVideoPath,
+                'extracted_audio_path' => $sermonAudioPath,
+                'trim' => [
+                    'original_duration' => $this->processingLog->duration,
+                    'final_duration' => $plannedDuration,
+                    'observed_duration' => $observedDuration,
+                    'audio_duration' => $audioDuration,
+                    'trim_start' => (float) $extractionPlan['segments'][0]['start_time'],
+                    'trim_end' => (float) $extractionPlan['segments'][count($extractionPlan['segments']) - 1]['end_time'],
+                    'segments' => $extractionPlan['segments'],
+                    'audio_segments' => $audioSegments,
+                    'source' => $extractionPlan['source'],
+                    'strategy' => $extractionPlan['metadata']['strategy'] ?? null,
+                    'mode' => $extractionPlan['mode'],
+                ],
+                'public_audio' => [
+                    'size_mb' => round($audioExtractionResult['size'] / 1024 / 1024, 1),
+                    'sample_rate' => (int) config('media-processing.audio_treatment.public_mp3.sample_rate'),
+                    'bitrate_kbps' => (int) config('media-processing.audio_treatment.public_mp3.bitrate_kbps'),
+                ],
+                'audio_treatment' => $audioMedia->audio,
+            ], [
                 'video_file_path' => $sermonVideoPath,
                 'audio_file_path' => $sermonAudioPath,
                 'current_step' => 'extraction_complete',
-                // Merged into the stored row, not this job's copy: the speech checks banked while the cut was
-                // made register through a model of their own, and an older copy written back would drop them.
-                'processing_metadata' => array_merge(
-                    MediaProcessingLog::query()->whereKey($this->processingLog->getKey())->first()?->processing_metadata?->toArray()
-                        ?? $this->processingLog->processing_metadata?->toArray() ?? [],
-                    [
-                        'extracted_segment_path' => $sermonVideoPath,
-                        'extracted_audio_path' => $sermonAudioPath,
-                        'trim' => [
-                            'original_duration' => $this->processingLog->duration,
-                            'final_duration' => $plannedDuration,
-                            'observed_duration' => $observedDuration,
-                            'audio_duration' => $audioDuration,
-                            'trim_start' => (float) $extractionPlan['segments'][0]['start_time'],
-                            'trim_end' => (float) $extractionPlan['segments'][count($extractionPlan['segments']) - 1]['end_time'],
-                            'segments' => $extractionPlan['segments'],
-                            'audio_segments' => $audioSegments,
-                            'source' => $extractionPlan['source'],
-                            'strategy' => $extractionPlan['metadata']['strategy'] ?? null,
-                            'mode' => $extractionPlan['mode'],
-                        ],
-                        'public_audio' => [
-                            'size_mb' => round($audioExtractionResult['size'] / 1024 / 1024, 1),
-                            'sample_rate' => (int) config('media-processing.audio_treatment.public_mp3.sample_rate'),
-                            'bitrate_kbps' => (int) config('media-processing.audio_treatment.public_mp3.bitrate_kbps'),
-                        ],
-                        'audio_treatment' => $audioMedia->audio,
-                    ]
-                ),
             ]);
 
             $this->authoriseReplacementIfCutChanged(
@@ -855,8 +851,7 @@ class ExtractSermon extends ProcessingJob implements ShouldQueue
      */
     private function recordExtractionPlanAudit(array $extractionPlan): void
     {
-        $metadata = $this->processingLog->processing_metadata?->toArray() ?? [];
-        $metadata['sermon_extraction_plan'] = [
+        $plan = [
             'source' => $extractionPlan['source'],
             'mode' => $extractionPlan['mode'],
             'strategy' => $extractionPlan['metadata']['strategy'] ?? null,
@@ -873,10 +868,12 @@ class ExtractSermon extends ProcessingJob implements ShouldQueue
         $segments = $extractionPlan['segments'];
         $lastSegment = $segments[count($segments) - 1];
 
-        $this->processingLog->forceFill([
-            'sermon_start_time' => (float) $segments[0]['start_time'],
-            'sermon_end_time' => (float) $lastSegment['end_time'],
-            'processing_metadata' => $metadata,
-        ])->save();
+        $this->processingLog->writeProcessingMetadata(
+            static fn (array $metadata): array => [...$metadata, 'sermon_extraction_plan' => $plan],
+            [
+                'sermon_start_time' => (float) $segments[0]['start_time'],
+                'sermon_end_time' => (float) $lastSegment['end_time'],
+            ],
+        );
     }
 }

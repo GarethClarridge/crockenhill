@@ -20,6 +20,7 @@ enum ProcessingStep: string
     // -------------------------------------------------------------------------
     case AudioProcessingInitiated = 'audio_processing_initiated';
     case VideoProcessingInitiated = 'video_processing_initiated';
+    case LivestreamProcessingInitiated = 'livestream_processing_initiated';
     case InitiatedFromLivestream = 'initiated_from_livestream';
 
     // -------------------------------------------------------------------------
@@ -32,6 +33,7 @@ enum ProcessingStep: string
     // -------------------------------------------------------------------------
     // Livestream-specific pipeline steps
     // -------------------------------------------------------------------------
+    case JoiningRecordedParts = 'joining_recorded_parts';
     case RmsGeneration = 'rms_generation';
     case Segmentation = 'segmentation';
     case Segmenting = 'segmenting';
@@ -42,6 +44,7 @@ enum ProcessingStep: string
     case DetectServiceStructure = 'detect_service_structure';
     case ProjectLivestreamServiceStructure = 'project_livestream_service_structure';
     case MatchSongsFromTranscript = 'match_songs_from_transcript';
+    case ProposeSectionTalkTypes = 'propose_section_talk_types';
     case Extraction = 'extraction';
     case ExtractingSermon = 'extracting_sermon';
     case ExtractionComplete = 'extraction_complete';
@@ -51,6 +54,8 @@ enum ProcessingStep: string
     // -------------------------------------------------------------------------
     case ExtractingAudio = 'extracting_audio';
     case AudioExtractionComplete = 'audio_extraction_complete';
+    case AudioEnhancementComplete = 'audio_enhancement_complete';
+    case AudioEnhancementSkipped = 'audio_enhancement_skipped';
 
     // -------------------------------------------------------------------------
     // Sermon creation
@@ -66,6 +71,7 @@ enum ProcessingStep: string
     case TranscribingAudio = 'transcribing_audio';
     case TranscriptionCompleted = 'transcription_completed';
     case Transcription = 'transcription';
+    case CreatingSermonTranscript = 'creating_sermon_transcript';
 
     // -------------------------------------------------------------------------
     // AI analysis

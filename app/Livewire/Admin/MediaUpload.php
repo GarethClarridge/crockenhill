@@ -4,18 +4,22 @@ declare(strict_types=1);
 
 namespace App\Livewire\Admin;
 
+use App\Data\ProcessingResult;
+use App\Data\RecordedParts;
 use App\Data\VideoProcessingOptions;
 use App\Enums\MediaType;
 use App\Enums\ProcessingIntent;
 use App\Enums\ProcessingStep;
 use App\Enums\SermonService;
 use App\Enums\UploadState;
+use App\Exceptions\RecordingPartsException;
 use App\Livewire\Traits\WithAdminAuthorization;
 use App\Models\ChurchService;
 use App\Models\MediaProcessingLog;
 use App\Models\User;
 use App\Queries\ChurchServiceProcessingRunQuery;
 use App\Services\Import\ImportIngressGate;
+use App\Services\Media\RecordedPartInspector;
 use App\Services\Processing\MediaProcessingRunTransitionService;
 use App\Services\Processing\MediaValidationService;
 use App\Services\Processing\UnifiedMediaProcessor;
@@ -48,6 +52,20 @@ class MediaUpload extends Component
 
     /** An audio upload of a whole service, not just its sermon (audio-only plan §4.6). */
     public bool $wholeService = false;
+
+    /** The camera or recorder stopped and started, so the service is in more than one file. */
+    public bool $inParts = false;
+
+    /**
+     * The files held while their order is checked, as {@see RecordedParts::toArray()}.
+     *
+     * @var array<string, mixed>|null
+     */
+    #[Locked]
+    public ?array $heldParts = null;
+
+    /** The person has said that the parts are in the order shown, which nothing else settles. */
+    public bool $orderConfirmed = false;
 
     public string $serviceOverride = '';
 
@@ -149,9 +167,26 @@ class MediaUpload extends Component
             $this->wholeService = false;
         }
 
+        $this->clearPartsIfNotOffered();
+
         $this->serviceOverride = $this->contextChurchService()?->service->value
             ?? $this->defaultServiceForType($this->mediaType);
         $this->resetErrorBag('mediaFile');
+    }
+
+    public function updatedWholeService(): void
+    {
+        $this->authorizeAdmin();
+        $this->clearPartsIfNotOffered();
+    }
+
+    /** One file and several are held differently, so a choice made one way cannot be read the other. */
+    public function updatedInParts(): void
+    {
+        $this->authorizeAdmin();
+        $this->mediaFile = null;
+        $this->resetErrorBag();
+        $this->clearPartsIfNotOffered();
     }
 
     public function updatedMediaFile(): void
@@ -178,7 +213,7 @@ class MediaUpload extends Component
             return;
         }
 
-        if ($this->processingId !== null || $this->tempFilePath !== null || $this->status === UploadState::Processing) {
+        if ($this->processingId !== null || $this->tempFilePath !== null || $this->heldParts !== null || $this->status === UploadState::Processing) {
             return;
         }
 
@@ -191,6 +226,13 @@ class MediaUpload extends Component
         try {
             $this->applyChurchServiceContext();
             $this->validate($this->getDynamicRules(), $this->getDynamicMessages());
+
+            if ($this->inParts) {
+                $this->holdParts();
+
+                return;
+            }
+
             $this->originalFileName = $this->mediaFile->getClientOriginalName();
             $this->status = UploadState::Processing;
             $this->currentStep = 'Preparing for processing...';
@@ -202,6 +244,8 @@ class MediaUpload extends Component
         } catch (ValidationException $exception) {
             $this->handleUploadError('Validation failed: '.$exception->getMessage());
             $this->setErrorBag($exception->validator->getMessageBag());
+        } catch (RecordingPartsException $exception) {
+            $this->handleUploadError($exception->getMessage());
         } catch (\Throwable $exception) {
             Log::error('Media processing preparation failed', [
                 'error' => $exception->getMessage(),
@@ -217,7 +261,7 @@ class MediaUpload extends Component
     {
         $this->authorizeAdmin();
 
-        if ($this->processingId !== null || $this->tempFilePath !== null || $this->status === UploadState::Processing) {
+        if ($this->processingId !== null || $this->tempFilePath !== null || $this->heldParts !== null || $this->status === UploadState::Processing) {
             return;
         }
 
@@ -239,11 +283,11 @@ class MediaUpload extends Component
     {
         $this->authorizeAdmin();
 
-        if ($this->status !== UploadState::AlreadyProcessed || $this->tempFilePath === null) {
+        if ($this->status !== UploadState::AlreadyProcessed || ($this->tempFilePath === null && $this->heldParts === null)) {
             return;
         }
 
-        if (! Storage::disk('local')->exists($this->tempFilePath)) {
+        if ($this->tempFilePath !== null && ! Storage::disk('local')->exists($this->tempFilePath)) {
             $this->resetProcessingState();
             $this->handleUploadError('The file is no longer on the server. Please choose it again.');
 
@@ -257,7 +301,175 @@ class MediaUpload extends Component
         }
 
         $this->existingProcessingId = null;
-        $this->submitHeldFile(processAgain: true);
+        $this->heldParts === null ? $this->submitHeldFile(processAgain: true) : $this->submitHeldParts(processAgain: true);
+    }
+
+    public function movePart(int $index, int $by): void
+    {
+        $this->authorizeAdmin();
+
+        if ($this->status !== UploadState::CheckingParts || ! in_array($by, [-1, 1], true)) {
+            return;
+        }
+
+        $this->heldParts = $this->heldParts()?->withMoved($index, $by)->toArray();
+        $this->orderConfirmed = false;
+        $this->resetErrorBag('orderConfirmed');
+    }
+
+    /**
+     * The person has seen the parts in the order they will be joined in.
+     */
+    public function joinParts(): void
+    {
+        $this->authorizeAdmin();
+        $parts = $this->heldParts();
+
+        if ($this->status !== UploadState::CheckingParts || $parts === null) {
+            return;
+        }
+
+        if ($this->refuseWhileImportIngressBlocked()) {
+            $this->discardHeldFile();
+
+            return;
+        }
+
+        $this->resetErrorBag('orderConfirmed');
+
+        if ($parts->order === null) {
+            if (! $this->orderConfirmed) {
+                $this->addError('orderConfirmed', 'Put the parts in the order they were recorded, then tick this box.');
+
+                return;
+            }
+
+            $this->heldParts = $parts->confirmedByOperator()->toArray();
+        }
+
+        $this->submitHeldParts();
+    }
+
+    /**
+     * Keep the parts and read them, so that whatever is wrong with them is said before anything is started.
+     *
+     * @throws RecordingPartsException
+     */
+    private function holdParts(): void
+    {
+        $files = [];
+
+        try {
+            foreach ((array) $this->mediaFile as $upload) {
+                $path = (string) $upload->store('temp/livewire-upload', 'local');
+                $files[] = ['name' => $upload->getClientOriginalName(), 'path' => $path, 'full_path' => Storage::disk('local')->path($path)];
+                // Held once from here: together the parts can be as big as the largest single recording.
+                $upload->delete();
+            }
+
+            $parts = app(RecordedPartInspector::class)->inspect($files, MediaType::from($this->mediaType));
+        } catch (\Throwable $exception) {
+            Storage::disk('local')->delete(array_column($files, 'path'));
+
+            throw $exception;
+        }
+
+        $this->heldParts = $parts->toArray();
+        $this->orderConfirmed = false;
+        $this->mediaFile = null;
+        $this->status = UploadState::CheckingParts;
+        $this->statusMessageOverride = null;
+    }
+
+    private function submitHeldParts(bool $processAgain = false): void
+    {
+        $parts = $this->heldParts();
+
+        if ($parts === null) {
+            $this->handleUploadError('Missing processing data');
+
+            return;
+        }
+
+        if (! array_all($parts->paths(), static fn (string $path): bool => Storage::disk('local')->exists($path))) {
+            $this->resetProcessingState();
+            $this->handleUploadError('The files are no longer on the server. Please choose them again.');
+
+            return;
+        }
+
+        try {
+            $churchService = $this->contextChurchService();
+
+            $this->showResult($this->processor->processRecordedParts(
+                MediaType::from($this->mediaType),
+                $parts,
+                $this->fileModifiedDate,
+                [...$this->processingOptions(), ...($processAgain ? ['process_again' => true, 'replace_sermon' => true] : [])],
+                $churchService instanceof ChurchService
+                    ? $churchService->service
+                    : SermonService::tryFrom($this->serviceOverride),
+                $churchService?->date->toDateString(),
+            ));
+        } catch (\Throwable $exception) {
+            Log::error('Processing a service in parts failed', [
+                'error' => $exception->getMessage(),
+                'media_type' => $this->mediaType,
+                'user_id' => Auth::id(),
+            ]);
+
+            $this->status = UploadState::Failed;
+            $this->statusMessageOverride = 'Processing failed: '.$exception->getMessage();
+        } finally {
+            if ($this->status !== UploadState::AlreadyProcessed) {
+                Storage::disk('local')->delete($parts->paths());
+                $this->heldParts = null;
+            }
+        }
+    }
+
+    private function heldParts(): ?RecordedParts
+    {
+        return RecordedParts::fromArray($this->heldParts);
+    }
+
+    public function getOffersPartsProperty(): bool
+    {
+        return $this->mediaType === MediaType::Livestream->value
+            || ($this->mediaType === MediaType::Audio->value && $this->wholeService);
+    }
+
+    private function clearPartsIfNotOffered(): void
+    {
+        if ($this->inParts && ! $this->getOffersPartsProperty()) {
+            $this->inParts = false;
+            $this->mediaFile = null;
+        }
+    }
+
+    private function showResult(ProcessingResult $result): void
+    {
+        if ($result->existingRun) {
+            $this->existingProcessingId = $result->processingId;
+
+            if (! $this->isStillRunning($result->processingId)) {
+                $this->status = UploadState::AlreadyProcessed;
+
+                return;
+            }
+        }
+
+        $this->processingId = $result->processingId;
+
+        if ($result->success) {
+            $this->status = UploadState::Processing;
+            $this->currentStep = 'Processing started';
+            $this->progressPercentage = 10;
+            $this->statusMessageOverride = 'Upload complete. Processing has started.';
+        } else {
+            $this->status = UploadState::Failed;
+            $this->statusMessageOverride = $result->message;
+        }
     }
 
     private function submitHeldFile(bool $processAgain = false): void
@@ -285,7 +497,7 @@ class MediaUpload extends Component
 
             $churchService = $this->contextChurchService();
 
-            $result = $this->processor->process(
+            $this->showResult($this->processor->process(
                 $this->mediaType,
                 $originalFile,
                 $this->fileModifiedDate,
@@ -294,29 +506,7 @@ class MediaUpload extends Component
                     ? $churchService->service
                     : SermonService::tryFrom($this->serviceOverride),
                 $churchService?->date->toDateString(),
-            );
-
-            if ($result->existingRun) {
-                $this->existingProcessingId = $result->processingId;
-
-                if (! $this->isStillRunning($result->processingId)) {
-                    $this->status = UploadState::AlreadyProcessed;
-
-                    return;
-                }
-            }
-
-            $this->processingId = $result->processingId;
-
-            if ($result->success) {
-                $this->status = UploadState::Processing;
-                $this->currentStep = 'Processing started';
-                $this->progressPercentage = 10;
-                $this->statusMessageOverride = 'Upload complete. Processing has started.';
-            } else {
-                $this->status = UploadState::Failed;
-                $this->statusMessageOverride = $result->message;
-            }
+            ));
         } catch (\Throwable $exception) {
             Log::error('Media processing failed', [
                 'processing_id' => $this->processingId,
@@ -356,7 +546,7 @@ class MediaUpload extends Component
     {
         $this->authorizeAdmin();
 
-        if ($this->status === UploadState::AlreadyProcessed) {
+        if (in_array($this->status, [UploadState::AlreadyProcessed, UploadState::CheckingParts], true)) {
             $this->discardHeldFile();
         }
 
@@ -370,7 +560,10 @@ class MediaUpload extends Component
             Storage::disk('local')->delete($this->tempFilePath);
         }
 
+        Storage::disk('local')->delete($this->heldParts()?->paths() ?? []);
+
         $this->tempFilePath = null;
+        $this->heldParts = null;
         $this->existingProcessingId = null;
     }
 
@@ -487,6 +680,7 @@ class MediaUpload extends Component
         return match ($this->status) {
             UploadState::Idle => null,
             UploadState::Uploading => 'Uploading…',
+            UploadState::CheckingParts => 'Check the order of the parts.',
             UploadState::AlreadyProcessed => 'This file has already been processed.',
             UploadState::Processing => 'Processing is still running.',
             UploadState::Completed => 'Processing completed successfully!',
@@ -634,6 +828,8 @@ class MediaUpload extends Component
     {
         $this->processingId = null;
         $this->tempFilePath = null;
+        $this->heldParts = null;
+        $this->orderConfirmed = false;
         $this->existingProcessingId = null;
         $this->status = UploadState::Idle;
         $this->currentStep = '';
@@ -650,6 +846,11 @@ class MediaUpload extends Component
         $rules['mediaFile'] = $mediaType !== null
             ? $this->validation->rulesForType($mediaType)['file']
             : 'required|file';
+
+        if ($this->inParts) {
+            $rules['mediaFile.*'] = $rules['mediaFile'];
+            $rules['mediaFile'] = 'required|array|min:2|max:'.RecordedPartInspector::MOST_PARTS;
+        }
 
         return $rules;
     }
@@ -671,7 +872,13 @@ class MediaUpload extends Component
             'mediaFile.required' => 'Please select a file to upload.',
             'mediaFile.file' => 'The uploaded item must be a file.',
             'mediaFile.mimes' => "Invalid file type. Supported formats: {$extensions}.",
-            'mediaFile.max' => "File size cannot exceed {$maxSize}.",
+            'mediaFile.max' => $this->inParts
+                ? 'A service can have at most '.RecordedPartInspector::MOST_PARTS.' parts.'
+                : "File size cannot exceed {$maxSize}.",
+            'mediaFile.min' => 'Choose every part of the service together. Only one file was sent.',
+            'mediaFile.*.mimes' => "Invalid file type. Supported formats: {$extensions}.",
+            'mediaFile.*.mimetypes' => "Invalid file type. Supported formats: {$extensions}.",
+            'mediaFile.*.max' => "File size cannot exceed {$maxSize}.",
         ];
     }
 
@@ -729,6 +936,7 @@ class MediaUpload extends Component
             'acceptAttribute' => $mediaType ? $this->validation->acceptAttribute($mediaType) : '',
             'contextChurchService' => $this->contextChurchService(),
             'existingRun' => $this->existingRunDetails(),
+            'parts' => $this->status === UploadState::CheckingParts ? $this->heldParts() : null,
         ])->layout('layouts.admin', [
             'title' => 'Upload recording',
             'heading' => 'Upload recording',

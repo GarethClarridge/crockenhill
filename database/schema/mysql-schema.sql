@@ -834,6 +834,7 @@ CREATE TABLE `media_processing_logs` (
   `queue_name` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `job_id` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `attempt_count` smallint unsigned DEFAULT NULL,
+  `chain_attempt` int unsigned NOT NULL DEFAULT '0',
   `threshold_method` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `adaptive_threshold` double DEFAULT NULL,
   `rms_stats` json DEFAULT NULL,
@@ -2104,4 +2105,8 @@ INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_12_30_120000_creat
 INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_12_30_130000_add_2027_to_the_sunday_rota',126);
 INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_12_30_140000_add_people_series_and_titles_to_the_rota',127);
 INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_12_30_150000_plan_usual_communion_on_the_rota',127);
+<<<<<<< HEAD
 INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_12_31_100000_create_song_scripture_tables',128);
+=======
+INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_12_31_100000_add_chain_attempt_to_media_processing_logs_table',128);
+>>>>>>> 5a461fe1c02fe95323c77647c3d09bbdfb0dfcc0

@@ -18,6 +18,12 @@
             Uploaded {{ $processingLog->created_at?->format('j F Y, H:i') }}
         </p>
 
+        @if($processingLog->recordedParts())
+            <div class="mt-4">
+                @include('livewire.admin.church-services.partials.recorded-parts', ['run' => $processingLog])
+            </div>
+        @endif
+
         @if(! $waiting)
             <p class="mt-4 text-sm text-gray-700" role="status">
                 {{ \App\Services\Sermon\PublicSermonProtection::choseToReplace($processingLog)
