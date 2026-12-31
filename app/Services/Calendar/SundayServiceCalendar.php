@@ -37,9 +37,6 @@ class SundayServiceCalendar
 
     private const string CHURCH = 'crockenhill baptist church';
 
-    /** What Google adds to a series ID for one occurrence, and for a series split part-way. */
-    private const string OCCURRENCE = '/(?:_R\d{8}(?:T\d{6}Z?)?)?_\d{8}(?:T\d{6}Z?)?$/';
-
     /** A title that is plainly a service shared with other churches, not something arranged around one. */
     private const string SHARED_SERVICE = '/^(?:the )?(?:'
         .'(?:5|five)[ -]churches'
@@ -180,7 +177,7 @@ class SundayServiceCalendar
     {
         $counts = [];
         foreach ($matched as $event) {
-            $id = $this->seriesId($event);
+            $id = $event->seriesId();
             if ($id !== null) {
                 $counts[$id] ??= ['morning' => 0, 'evening' => 0];
                 $counts[$id][$event->meeting_slug === self::MEETING_SLUGS['morning'] ? 'morning' : 'evening']++;
@@ -206,7 +203,7 @@ class SundayServiceCalendar
             return $matched;
         }
 
-        return $series[$this->seriesId($event) ?? ''] ?? $matched;
+        return $series[$event->seriesId() ?? ''] ?? $matched;
     }
 
     private function place(CalendarEvent $event): CalendarServiceStatus
@@ -227,8 +224,8 @@ class SundayServiceCalendar
      */
     private function contradict(Collection $cancelled, Collection $running): bool
     {
-        return $running->contains(fn (CalendarEvent $event): bool => $this->seriesId($event) !== null)
-            && $cancelled->contains(fn (CalendarEvent $event): bool => $event->status === CalendarEventStatus::Confirmed && $this->seriesId($event) === null);
+        return $running->contains(fn (CalendarEvent $event): bool => $event->seriesId() !== null)
+            && $cancelled->contains(fn (CalendarEvent $event): bool => $event->status === CalendarEventStatus::Confirmed && $event->seriesId() === null);
     }
 
     /** Only another church is told apart by name: the church itself is written in several ways. */
@@ -257,12 +254,5 @@ class SundayServiceCalendar
         $title = preg_replace("/\\b{$this->otherService($service)}(?: service)?(?: is)? cancell?ed\\b/i", '', $event->title);
 
         return preg_match("/\\bcancell?ed\\b|\\bno (?:sunday )?(?:{$service} )?services?\\b/i", (string) $title) === 1;
-    }
-
-    private function seriesId(CalendarEvent $event): ?string
-    {
-        $series = preg_replace(self::OCCURRENCE, '', $event->google_event_id);
-
-        return $series === $event->google_event_id ? null : $series;
     }
 }
