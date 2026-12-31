@@ -177,7 +177,8 @@ class WeeklyMeetingCalendar
         $isEstablished = $next !== null && $this->events->contains(fn (CalendarEvent $event): bool => $event->start_datetime->toDateString() < $day
             && $this->isInSeriesOf($event, $slug, $usual->group)
             && $this->isRunning($event));
-        $backOn = $next === null ? null : $this->ukDay($next);
+        // A date the sync left out an event on may have an old copy of it, so it is not given as the return.
+        $backOn = $next === null || $sync->skipped($next->start_datetime->toDateString()) ? null : $this->ukDay($next);
         for ($between = $date->addWeek(); $backOn !== null && $between->lt($backOn); $between = $between->addWeek()) {
             if ($sync->skipped($between->toDateString()) || $this->mayBeOn($between, $slug, $usual)) {
                 $backOn = null;
