@@ -383,7 +383,7 @@ If it breaks, revert and record "accepted risk: dev-only tooling" here.
 ### 4f. `Sermon::validationRules()` relocation (F2.2a) — lowest priority — **KEEP, 31 December 2026 (#1428)**
 
 > **Completion note.** It stays on the model. It has one caller outside tests, `SermonFormData`, and a static
-> `validationRules()` on the model is how 18 models in this app already do it. Moving only this one would add a
+> `validationRules()` on the model is how this app's models already do it. Moving only this one would add a
 > class and make `Sermon` the odd one out, without removing any complexity.
 
 Optional finish of the model slim-down: move the 56-line static into a dedicated
