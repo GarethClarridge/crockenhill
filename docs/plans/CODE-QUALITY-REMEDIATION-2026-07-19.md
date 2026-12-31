@@ -346,7 +346,14 @@ zero validation calls, four validation attributes total. Procedure:
   it in the same survey: replace it only if a natural injected/config seam exists; otherwise record
   why it remains. Leave the three documented `AppServiceProvider` hooks alone.
 
-### 4d. Thumbnail test-render speed (F4.3)
+### 4d. Thumbnail test-render speed (F4.3) — **DONE 31 December 2026 (#1428): test moved, sizes kept**
+
+> **Completion note.** Step 1 is done: `ThumbnailCanvasComposerTest` is now in `tests/Integration/Services`.
+> Step 2 is **leave it**. The four thumbnail test files took 93 seconds in serial on a shared machine, which the
+> parallel run spreads across workers. A small test canvas would need the live site's 1280x720 constants to
+> become settings, and the composer tests check exact pixels (the foreground's top edge at 50 and right edge at
+> 1229, the title near 43), from layout sizes that are rounded to whole pixels. Smaller canvases would mean
+> looser checks.
 
 The 11 slowest tests (5–12 s each) are full-resolution GD renders in
 `ThumbnailGenerationServiceTest`, `ThumbnailGenerationServiceCandidateTest`, and
