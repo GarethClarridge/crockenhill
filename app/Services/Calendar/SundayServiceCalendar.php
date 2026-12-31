@@ -15,13 +15,17 @@ use Illuminate\Support\Collection;
 /**
  * Works out what the synced church calendar says about a Sunday's morning or evening service.
  *
- * The one place for the rule in #1553, whose public notices are to use it as well:
+ * The one place for the rule in #1553, whose public notices are to use it as well. A wrong answer is
+ * worse than none, so anything unclear is `Unknown`:
  *
- * 1. An event that day matched to the service's meeting, or belonging to its weekly series. A
- *    repeating event's `google_event_id` starts with the series ID, even after it is renamed.
- * 2. Otherwise an event at that time of day matched to no meeting, such as a joint service.
- * 3. Otherwise there is no service, but only if the sync can be trusted for that day: the day's
- *    other service and a later service of this kind are both there. An empty or partial sync
+ * 1. An event that day belonging to the service: in its weekly series, or matched to its meeting. A
+ *    repeating event's `google_event_id` starts with the series ID, even after it is renamed or
+ *    moved. No event belongs to both services.
+ * 2. Otherwise the only separate event at that time of day whose title says it is a shared service,
+ *    such as "Joint service" or "5 Churches". No other separate event counts as the service.
+ * 3. Otherwise there is no service if the calendar says it is cancelled.
+ * 4. Otherwise there is no service only if nothing unexplained is on at that time, the day's other
+ *    service is confirmed and so is a later service of this kind. An empty or partial sync
  *    therefore says nothing.
  *
  * Event times are stored as UK wall-clock times.
@@ -35,6 +39,18 @@ class SundayServiceCalendar
     /** What Google adds to a series ID for one occurrence, and for a series split part-way. */
     private const string OCCURRENCE = '/(?:_R\d{8}(?:T\d{6}Z?)?)?_\d{8}(?:T\d{6}Z?)?$/';
 
+    /** A title that is plainly a service shared with other churches, not something arranged around one. */
+    private const string SHARED_SERVICE = '/^(?:the )?(?:'
+        .'(?:5|five)[ -]churches'
+        .'|(?:(?:5|five)[ -]churches|joint|united|combined)(?: (?:joint|united|combined|church|churches|sunday|morning|evening|carol|communion|worship|praise))* service'
+        .'(?=\s*[^\w\s]|\s+(?:at|with|in|for)\b|$)(?!.*\b(?:no|not|rehears\w*|practice|prep\w*|plan\w*|meeting|committee|set[ -]?up)\b).*'
+        .')$/i';
+
+    private const string UNDECIDED = '/\b(?:tbc|tba|to be (?:confirmed|arranged|decided)|provisional(?:ly)?|possibl[ey]|postponed)\b/i';
+
+    /** A title suggesting the service may be elsewhere, so that an empty place cannot mean the church. */
+    private const string PERHAPS_ELSEWHERE = '/\b(?:joint|united|combined|(?:5|five)[ -]churches)\b|\bat (?!\d|crockenhill\b)/i';
+
     /**
      * @param  list<string>  $dates  Sundays, as Y-m-d
      * @return array<string, array<string, CalendarServiceReading>> By date, then `morning` or `evening`
@@ -45,11 +61,17 @@ class SundayServiceCalendar
             return [];
         }
 
-        $series = $latest = [];
-        foreach (self::MEETING_SLUGS as $service => $slug) {
-            $matched = CalendarEvent::query()->where('meeting_slug', $slug)->get(['google_event_id', 'start_datetime']);
-            $series[$service] = array_values($matched->map(fn (CalendarEvent $event): ?string => $this->seriesId($event))->filter()->unique()->all());
-            $latest[$service] = $matched->max('start_datetime')?->toDateString() ?? '';
+        $matched = CalendarEvent::query()
+            ->whereIn('meeting_slug', self::MEETING_SLUGS)
+            ->get(['id', 'google_event_id', 'meeting_slug', 'title', 'start_datetime', 'status', 'is_categorized_automatically']);
+        $series = $this->seriesServices($matched);
+        $latest = [];
+        foreach (array_keys(self::MEETING_SLUGS) as $service) {
+            $latest[$service] = $matched
+                ->filter(fn (CalendarEvent $event): bool => $event->status === CalendarEventStatus::Confirmed
+                    && $this->serviceOf($event, $series) === $service
+                    && ! $this->isCancelled($event, $service))
+                ->max('start_datetime')?->toDateString() ?? '';
         }
 
         $eventsByDate = CalendarEvent::query()
@@ -65,14 +87,15 @@ class SundayServiceCalendar
             $events = $eventsByDate->get($date, new Collection);
             $found = [];
             foreach (array_keys(self::MEETING_SLUGS) as $service) {
-                $found[$service] = $this->candidates($events, $service, $series[$service]);
+                $found[$service] = $this->reading($events, $service, $series);
             }
 
             foreach (array_keys(self::MEETING_SLUGS) as $service) {
-                $other = $service === SermonService::Morning->value ? SermonService::Evening->value : SermonService::Morning->value;
-                $syncCoversDay = $latest[$service] > $date
-                    && $found[$other]->contains(fn (CalendarEvent $event): bool => ! $this->isCancelled($event, $other));
-                $readings[$date][$service] = $this->reading($found[$service], $service, $syncCoversDay);
+                $readings[$date][$service] = $found[$service] ?? new CalendarServiceReading(
+                    $latest[$service] > $date && $this->showsDayIsSynced($found[$this->otherService($service)], $service)
+                        ? CalendarServiceStatus::NotHeld
+                        : CalendarServiceStatus::Unknown,
+                );
             }
         }
 
@@ -80,41 +103,138 @@ class SundayServiceCalendar
     }
 
     /**
-     * The day's events that could be this service, the likeliest first.
+     * What the day's events say about the service, or null when none of them bears on it.
      *
      * @param  Collection<int, CalendarEvent>  $events
-     * @param  list<string>  $series
-     * @return Collection<int, CalendarEvent>
+     * @param  array<string, string>  $series
      */
-    private function candidates(Collection $events, string $service, array $series): Collection
+    private function reading(Collection $events, string $service, array $series): ?CalendarServiceReading
     {
-        $own = $events->filter(fn (CalendarEvent $event): bool => $event->meeting_slug === self::MEETING_SLUGS[$service]
-            || in_array($this->seriesId($event), $series, true));
+        $own = $events->filter(fn (CalendarEvent $event): bool => $this->serviceOf($event, $series) === $service);
+        $undecided = $own->first(fn (CalendarEvent $event): bool => ! in_array($event->status, [CalendarEventStatus::Confirmed, CalendarEventStatus::Cancelled], true));
 
-        $unmatched = $events->filter(fn (CalendarEvent $event): bool => $event->meeting_slug === null
-            && ($service === SermonService::Morning->value ? $event->start_datetime->hour < 12 : $event->start_datetime->hour >= 17));
+        if ($undecided !== null) {
+            return new CalendarServiceReading(CalendarServiceStatus::Unknown, $undecided);
+        }
 
-        return $own->concat($unmatched)->unique('id')->values();
-    }
+        [$cancelled, $running] = $own->partition(fn (CalendarEvent $event): bool => $this->isCancelled($event, $service));
 
-    /** @param Collection<int, CalendarEvent> $candidates */
-    private function reading(Collection $candidates, string $service, bool $syncCoversDay): CalendarServiceReading
-    {
-        // A cancelled service may be replaced by a separate event, such as a joint service.
-        $event = $candidates->first(fn (CalendarEvent $event): bool => ! $this->isCancelled($event, $service));
+        if ($running->isNotEmpty()) {
+            $places = $running->map(fn (CalendarEvent $event): CalendarServiceStatus => $this->place($event))->unique(null, true);
 
-        if ($event === null) {
             return new CalendarServiceReading(
-                $candidates->isNotEmpty() || $syncCoversDay ? CalendarServiceStatus::NotHeld : CalendarServiceStatus::Unknown,
-                $candidates->first(),
+                $places->count() === 1 && ! $this->contradict($cancelled, $running) ? $places->firstOrFail() : CalendarServiceStatus::Unknown,
+                $running->first(),
             );
         }
 
-        return new CalendarServiceReading(match (true) {
-            $event->status !== CalendarEventStatus::Confirmed => CalendarServiceStatus::Unknown,
-            blank($event->location) || str_contains(mb_strtolower($event->location), self::CHURCH) => CalendarServiceStatus::AtChurch,
+        $separate = $events->filter(fn (CalendarEvent $event): bool => $event->status !== CalendarEventStatus::Cancelled
+            && $event->meeting_slug === null
+            && $this->serviceOf($event, $series) === null
+            && ! $this->startsInWindow($event, $this->otherService($service)));
+        $replacements = $separate->filter(fn (CalendarEvent $event): bool => preg_match(self::SHARED_SERVICE, $event->title) === 1
+            && ! $this->isCancelled($event, $service));
+
+        if ($replacements->isNotEmpty()) {
+            $replacement = $replacements->firstOrFail();
+            $isClear = $replacements->count() === 1
+                && $replacement->status === CalendarEventStatus::Confirmed
+                && $this->startsInWindow($replacement, $service)
+                && preg_match(self::UNDECIDED, $replacement->title) !== 1;
+
+            return new CalendarServiceReading($isClear ? $this->place($replacement) : CalendarServiceStatus::Unknown, $replacement);
+        }
+
+        if ($cancelled->isNotEmpty()) {
+            return new CalendarServiceReading(CalendarServiceStatus::NotHeld, $cancelled->first());
+        }
+
+        $unexplained = $separate->first(fn (CalendarEvent $event): bool => $this->startsInWindow($event, $service));
+
+        return $unexplained === null ? null : new CalendarServiceReading(CalendarServiceStatus::Unknown, $unexplained);
+    }
+
+    /**
+     * Whether the day's other service shows that the sync covers the day. It does not when it is on
+     * at this service's time, as it may then be standing in for both.
+     */
+    private function showsDayIsSynced(?CalendarServiceReading $other, string $service): bool
+    {
+        return $other?->event !== null
+            && in_array($other->status, [CalendarServiceStatus::AtChurch, CalendarServiceStatus::Elsewhere], true)
+            && ! $this->startsInWindow($other->event, $service);
+    }
+
+    /**
+     * Which service each weekly series is, going by most of its occurrences: one renamed "Evening
+     * service (morning service cancelled)" is matched to the wrong meeting.
+     *
+     * @param  Collection<int, CalendarEvent>  $matched
+     * @return array<string, string> `morning` or `evening`, by series ID
+     */
+    private function seriesServices(Collection $matched): array
+    {
+        $counts = [];
+        foreach ($matched as $event) {
+            $id = $this->seriesId($event);
+            if ($id !== null) {
+                $counts[$id] ??= ['morning' => 0, 'evening' => 0];
+                $counts[$id][$event->meeting_slug === self::MEETING_SLUGS['morning'] ? 'morning' : 'evening']++;
+            }
+        }
+
+        return array_map(
+            fn (array $count): string => $count['morning'] > $count['evening'] ? 'morning' : 'evening',
+            array_filter($counts, fn (array $count): bool => $count['morning'] !== $count['evening']),
+        );
+    }
+
+    /**
+     * The one service an event belongs to, if any. A meeting an admin chose outranks the series.
+     *
+     * @param  array<string, string>  $series
+     */
+    private function serviceOf(CalendarEvent $event, array $series): ?string
+    {
+        $matched = array_search($event->meeting_slug, self::MEETING_SLUGS, true) ?: null;
+
+        if ($event->meeting_slug !== null && ! $event->is_categorized_automatically) {
+            return $matched;
+        }
+
+        return $series[$this->seriesId($event) ?? ''] ?? $matched;
+    }
+
+    private function place(CalendarEvent $event): CalendarServiceStatus
+    {
+        return match (true) {
+            blank($event->location) => preg_match(self::PERHAPS_ELSEWHERE, $event->title) === 1 ? CalendarServiceStatus::Unknown : CalendarServiceStatus::AtChurch,
+            str_contains(mb_strtolower($event->location), self::CHURCH) => CalendarServiceStatus::AtChurch,
             default => CalendarServiceStatus::Elsewhere,
-        }, $event);
+        };
+    }
+
+    /**
+     * Whether a separate "No evening service" sits beside the usual weekly event. A separate event
+     * replacing a cancelled weekly one is no contradiction.
+     *
+     * @param  Collection<int, CalendarEvent>  $cancelled
+     * @param  Collection<int, CalendarEvent>  $running
+     */
+    private function contradict(Collection $cancelled, Collection $running): bool
+    {
+        return $running->contains(fn (CalendarEvent $event): bool => $this->seriesId($event) !== null)
+            && $cancelled->contains(fn (CalendarEvent $event): bool => $event->status === CalendarEventStatus::Confirmed && $this->seriesId($event) === null);
+    }
+
+    private function startsInWindow(CalendarEvent $event, string $service): bool
+    {
+        return $service === SermonService::Morning->value ? $event->start_datetime->hour < 12 : $event->start_datetime->hour >= 17;
+    }
+
+    private function otherService(string $service): string
+    {
+        return $service === SermonService::Morning->value ? SermonService::Evening->value : SermonService::Morning->value;
     }
 
     /** Whether this service is off. A title may instead cancel the day's other service. */
@@ -124,10 +244,9 @@ class SundayServiceCalendar
             return true;
         }
 
-        $other = $service === SermonService::Morning->value ? SermonService::Evening->value : SermonService::Morning->value;
-        $title = preg_replace("/\\b{$other}(?: service)?(?: is)? cancell?ed\\b/i", '', $event->title);
+        $title = preg_replace("/\\b{$this->otherService($service)}(?: service)?(?: is)? cancell?ed\\b/i", '', $event->title);
 
-        return preg_match("/\\bcancell?ed\\b|\\bno (?:sunday )?(?:{$service} )?service\\b/i", (string) $title) === 1;
+        return preg_match("/\\bcancell?ed\\b|\\bno (?:sunday )?(?:{$service} )?services?\\b/i", (string) $title) === 1;
     }
 
     private function seriesId(CalendarEvent $event): ?string
