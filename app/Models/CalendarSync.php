@@ -22,6 +22,9 @@ class CalendarSync extends Model
     /** @use HasFactory<CalendarSyncFactory> */
     use HasFactory;
 
+    /** The sync runs every four hours. After this long without one, the calendar may have changed. */
+    public const int TRUSTED_HOURS = 24;
+
     public $timestamps = false;
 
     protected $fillable = ['synced_at', 'skipped_dates'];

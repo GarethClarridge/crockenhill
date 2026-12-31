@@ -10,6 +10,7 @@ use App\Enums\CalendarEventStatus;
 use App\Models\CalendarEvent;
 use App\Models\CalendarSync;
 use App\Models\Meeting;
+use App\Support\CalendarPlace;
 use App\Support\CalendarTitle;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
@@ -29,7 +30,7 @@ use Illuminate\Support\Collection;
 class WeeklyMeetingCalendar
 {
     /** Meetings made up of groups, whose titles say which group they are for. */
-    private const array GROUPED = ['bible-study'];
+    public const array GROUPED = ['bible-study'];
 
     /** A break longer than this is not a break in a weekly meeting. */
     private const int MONTHS_AHEAD = 4;
@@ -46,14 +47,7 @@ class WeeklyMeetingCalendar
     /** A title that may stand for other groups as well. */
     private const string SEVERAL_GROUPS = '/\b(?:groups|joint|joined|joining|combined|united|together|all|everyone|whole)\b/i';
 
-    /** Ways of writing the church itself, or a room in it. */
-    private const string AT_CHURCH = '/crockenhill baptist church|\bbr8 ?8js\b'
-        .'|^(?:the |our )?(?:crockenhill )?(?:church|main|small|large|back|front|side|upper|lower|upstairs|downstairs)? ?(?:church|hall|room|lounge|building|foyer|kitchen)$/i';
-
     private const string ONLINE = '/:\/\/|\b(?:zoom|online|video call|google meet|teams)\b/i';
-
-    /** Bible study is in homes, whose addresses do not belong in a notice. These places do. */
-    private const string PUBLIC_BUILDING = '/\b(?:(?:baptist|parish|free|methodist|evangelical|community) church|(?:church|village|community) (?:hall|centre))\b/i';
 
     /** A title that names a place, so that an empty location cannot mean the usual one. */
     private const string NAMES_A_PLACE = '/\bat (?!\d|the church\b|church\b|crockenhill baptist\b)/i';
@@ -375,16 +369,17 @@ class WeeklyMeetingCalendar
         }
 
         if ($usual->group !== null) {
-            return match (1) {
-                preg_match(self::AT_CHURCH, $location) => 'the church',
-                preg_match(self::PUBLIC_BUILDING, $location) => $location,
+            // Bible study is in homes, whose addresses do not belong in a notice.
+            return match (true) {
+                CalendarPlace::isAtChurch($location) => 'the church',
+                CalendarPlace::isPublicBuilding($location) => $location,
                 default => null,
             };
         }
 
         $usualPlace = Meeting::query()->where('slug', $slug)->value('location');
 
-        return preg_match(self::AT_CHURCH, $location) === 1 || strcasecmp($location, (string) $usualPlace) === 0 ? null : $location;
+        return CalendarPlace::isAtChurch($location) || strcasecmp($location, (string) $usualPlace) === 0 ? null : $location;
     }
 
     /** Event times are stored as UK wall-clock times. */

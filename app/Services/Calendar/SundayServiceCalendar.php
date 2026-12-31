@@ -157,7 +157,7 @@ class SundayServiceCalendar
                 && $this->startsInWindow($replacement, $service)
                 && ! CalendarTitle::isUnclear($replacement->title);
 
-            return new CalendarServiceReading($isClear ? $this->place($replacement) : CalendarServiceStatus::Unknown, $replacement);
+            return new CalendarServiceReading($isClear ? $this->place($replacement) : CalendarServiceStatus::Unknown, $replacement, isServiceEvent: false);
         }
 
         if ($cancelled->isNotEmpty()) {
@@ -166,7 +166,7 @@ class SundayServiceCalendar
 
         $unexplained = $separate->first(fn (CalendarEvent $event): bool => $this->startsInWindow($event, $service));
 
-        return $unexplained === null ? null : new CalendarServiceReading(CalendarServiceStatus::Unknown, $unexplained);
+        return $unexplained === null ? null : new CalendarServiceReading(CalendarServiceStatus::Unknown, $unexplained, isServiceEvent: false);
     }
 
     /**

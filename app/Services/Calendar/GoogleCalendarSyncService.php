@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Calendar;
 
+use App\Actions\FillRotaNotices;
 use App\Exceptions\CalendarSyncAlreadyRunning;
 use App\Models\CalendarEvent;
 use App\Models\CalendarSync;
@@ -37,6 +38,7 @@ class GoogleCalendarSyncService
 
     public function __construct(
         private readonly PublicMeetingReadModelCache $publicMeetingReadModelCache,
+        private readonly FillRotaNotices $fillRotaNotices,
     ) {}
 
     /**
@@ -197,6 +199,13 @@ class GoogleCalendarSyncService
 
         foreach ($affectedMeetingSlugs as $meetingSlug) {
             $this->publicMeetingReadModelCache->forgetBySlug($meetingSlug);
+        }
+
+        try {
+            $this->fillRotaNotices->execute();
+        } catch (\Throwable $e) {
+            // The calendar itself is copied, and the rota keeps the notices it had.
+            report($e);
         }
 
         $uncategorizedCount = CalendarEvent::query()->whereBetween('start_datetime', [$startDate, $endDate])

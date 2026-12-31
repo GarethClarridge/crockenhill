@@ -127,6 +127,19 @@ class CalendarEvent extends Model
     }
 
     /**
+     * What stays the same about one event, or one date of a repeating event, when it is moved or
+     * renamed, or when "this and following events" are changed and Google gives the rest new IDs.
+     */
+    public static function lastingKey(string $googleEventId): string
+    {
+        if (preg_match('/^(.+)_(\d{8})(?:T\d{6}Z?)?$/', $googleEventId, $parts) !== 1) {
+            return $googleEventId;
+        }
+
+        return preg_replace(self::SPLIT, '', $parts[1])."@{$parts[2]}";
+    }
+
+    /**
      * @return array<string, list<string|mixed>>
      */
     public static function validationRules(): array

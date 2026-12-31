@@ -42,7 +42,11 @@
             </p>
         @endif
 
-        {{-- Anything more about the whole Sunday goes here, such as its weekly notices (#1586) or service plans (#1587). --}}
+        @if($sunday)
+            <livewire:admin.rota.edit-rota-notices :sunday-id="$sunday->id" :key="'notices-'.$sunday->id" />
+        @endif
+
+        {{-- Anything more about the whole Sunday goes here, such as its service plans (#1587). --}}
     </div>
 
     @if($editingService || $editingSunday)
