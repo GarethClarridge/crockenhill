@@ -159,7 +159,10 @@ class MeetingChangeNotices
         $name = self::WEEKLY_MEETINGS[$slug];
         $off = array_values(array_filter($weeks, fn (MeetingWeek $week): bool => $week->isOff));
 
-        if (count($off) > 1 && $this->weeklyCalendar->areAllGroups($slug, $off)) {
+        // One group's next meeting can be a week after another's, which may be on in that week.
+        $isOneWeek = count(array_unique(array_map(fn (MeetingWeek $week): string => $week->date->format('o-W'), $off))) === 1;
+
+        if (count($off) > 1 && $isOneWeek && $this->weeklyCalendar->areAllGroups($slug, $off)) {
             return $this->everyGroupOff($name, $off, $now);
         }
 
