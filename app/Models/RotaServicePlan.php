@@ -6,13 +6,16 @@ namespace App\Models;
 
 use App\Contracts\RotaEntry;
 use App\Data\RotaDuty;
+use App\Enums\RotaMaterial;
 use App\Enums\RotaRole;
 use App\Enums\SermonService;
 use Carbon\CarbonInterface;
 use Database\Factories\RotaServicePlanFactory;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
@@ -58,6 +61,7 @@ use Illuminate\Support\Carbon;
  * @property-read Preacher|null $leaderProfile
  * @property-read Preacher|null $childrensTalkProfile
  * @property-read RotaChange|null $latestChange
+ * @property-read Collection<int, RotaSeriesItem> $seriesItems The children's talk or sermon as part of a series, at most one of each
  */
 class RotaServicePlan extends Model implements RotaEntry
 {
@@ -177,6 +181,36 @@ class RotaServicePlan extends Model implements RotaEntry
     public function latestChange(): HasOne
     {
         return $this->hasOne(RotaChange::class)->latestOfMany('id');
+    }
+
+    /** @return HasMany<RotaSeriesItem, $this> */
+    public function seriesItems(): HasMany
+    {
+        return $this->hasMany(RotaSeriesItem::class);
+    }
+
+    public function seriesItem(RotaMaterial $material): ?RotaSeriesItem
+    {
+        return $this->seriesItems->firstWhere('material', $material);
+    }
+
+    /** @return array{series: string|null, title: string|null, passage: string|null} What the children's talk or sermon is about, without who gives it */
+    public function material(RotaMaterial $material): array
+    {
+        return match ($material) {
+            RotaMaterial::ChildrensTalk => ['series' => $this->childrens_talk_series, 'title' => $this->childrens_talk_subject, 'passage' => null],
+            RotaMaterial::Sermon => ['series' => $this->sermon_series, 'title' => $this->sermon_title, 'passage' => $this->passage],
+        };
+    }
+
+    /** Why this service has no children's talk or sermon at Crockenhill, or null when it has. */
+    public function whyWithout(RotaMaterial $material): ?string
+    {
+        return match (true) {
+            $this->not_held_here => $this->notHeldLabel(),
+            ! $this->hasRole($material->role()) => 'No '.lcfirst($material->role()->label()).' this '.$this->service->value,
+            default => null,
+        };
     }
 
     public function plannedPreacher(): ?string

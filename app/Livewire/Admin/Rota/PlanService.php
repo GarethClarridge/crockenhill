@@ -188,7 +188,7 @@ class PlanService extends Component
             'hasUnsavedChanges' => $this->form->differsFrom($order),
             'email' => $emails->email($order),
             'history' => RotaChange::query()->where($plan->changeKeys())->latest('id')->limit(50)->get(),
-            'rotaLink' => route('admin.rota.index', ['dates' => "{$date}_{$date}"]),
+            'rotaLink' => route('admin.rota.show', ['date' => $date, 'service' => $plan->service->value]),
         ])->layout('layouts.admin', ['title' => $title, 'heading' => $title]);
     }
 

@@ -9,7 +9,7 @@
     x-on:visibilitychange.document="document.hidden || $wire.$refresh()"
 >
     <x-slot:actions>
-        <x-button :link="$rotaLink" variant="outline" inline>Back to the rota</x-button>
+        <x-button :link="$rotaLink" variant="outline" inline>Back to this Sunday</x-button>
     </x-slot:actions>
 
     @if($changedElsewhere)

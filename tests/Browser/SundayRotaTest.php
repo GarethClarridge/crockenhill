@@ -173,6 +173,55 @@ class SundayRotaTest extends DuskTestCase
         $this->assertSame(['Dan Done', 'Jo Done'], [$inDecember?->refresh()->preacher_name, $inJanuary?->refresh()->preacher_name]);
     }
 
+    public function test_an_admin_chooses_a_school_term_and_edits_a_holiday_sunday_in_the_next_one(): void
+    {
+        app(AddRotaSundays::class)->execute(RotaDateRange::term('summer-2027'));
+        $plan = RotaServicePlan::forService('2027-05-30', SermonService::Morning);
+        $plan?->sunday->update(['notes' => 'Church lunch']);
+        $label = 'Half term, bank holiday weekend';
+        $row = fn (string $layout): string => "[data-rota-{$layout}] [wire\\:key$='-{$plan?->rota_sunday_id}']";
+
+        $this->browse(function (Browser $browser) use ($plan, $label, $row): void {
+            $browser->loginAs(User::factory()->crockenhillAdmin()->create())
+                ->visit('/admin/rota')
+                ->waitForText('Choose dates')
+                ->press('Choose dates')
+                ->waitFor('#chosenTerm')
+                ->select('#chosenTerm', 'spring-2027')
+                ->waitUntil("location.search === '?dates=spring-2027'")
+                ->waitForText('Spring 2027: 3 January to 4 April 2027')
+                ->click("button[wire\\:click='nextDates']")
+                ->waitUntil("location.search === '?dates=summer-2027'")
+                ->waitForText('Summer 2027: 11 April to 22 August 2027')
+                ->assertSelected('#chosenTerm', 'summer-2027')
+                ->assertScript("return document.querySelectorAll('[data-rota-table] tbody tr').length", 20)
+                ->assertSeeIn($row('table'), $label)
+                ->assertSeeIn($row('table'), 'Church lunch')
+                ->click("[data-rota-table] button[wire\\:click='editService({$plan?->id})']")
+                ->waitFor('[data-rota-editor]')
+                ->type('#serviceForm-visitingPreacher', 'Vic Visitor')
+                ->press('Save')
+                ->waitUntilMissing('[data-rota-editor]')
+                ->waitForTextIn($row('table'), 'Vic Visitor')
+                ->assertSeeIn($row('table'), $label)
+                ->assertScript('return location.search', '?dates=summer-2027')
+                ->tap(fn (Browser $browser) => $this->emulateMedia($browser, 'print'))
+                ->assertSeeIn($row('table'), $label)
+                ->assertMissing('#chosenTerm')
+                ->tap(fn (Browser $browser) => $this->emulateMedia($browser, ''))
+                ->resize(390, 844)
+                ->waitFor($row('cards'))
+                ->scrollIntoView($row('cards'))
+                ->assertSeeIn($row('cards'), $label)
+                ->assertScript('return document.documentElement.scrollWidth <= window.innerWidth')
+                ->refresh()
+                ->waitForText('Summer 2027: 11 April to 22 August 2027')
+                ->resize(1920, 1080);
+        });
+
+        $this->assertSame('Vic Visitor', $plan?->refresh()->preacher_name);
+    }
+
     public function test_a_phone_shows_a_sunday_the_gaps_filter_hides_from_its_calendar_warning(): void
     {
         $coming = CarbonImmutable::now('Europe/London')->next(CarbonImmutable::SUNDAY);
@@ -316,6 +365,122 @@ class SundayRotaTest extends DuskTestCase
         });
 
         $this->assertSame([true, [], 3], [$plan->refresh()->has_childrens_talk, $plan->needs_cover, $plan->version]);
+    }
+
+    public function test_an_admin_previews_cancels_and_saves_a_short_series_and_opens_it_again(): void
+    {
+        $sundays = RotaDateRange::upcoming()->fromToday()?->sundays() ?? [];
+        app(AddRotaSundays::class)->execute(RotaDateRange::between($sundays[0], $sundays[4]));
+        [$first, $second, $third, $fourth] = array_map(fn (string $date): ?RotaServicePlan => RotaServicePlan::forService($date, SermonService::Morning), array_slice($sundays, 0, 4));
+        $first?->update(['childrens_talk_speaker' => 'Tam Talker']);
+        $second?->update(['has_childrens_talk' => false]);
+        $day = fn (int $sunday): string => CarbonImmutable::parse($sundays[$sunday])->format('j F Y');
+
+        $this->browse(function (Browser $browser) use ($first, $sundays, $day): void {
+            $edit = "[data-rota-cards] button[wire\\:click='editService({$first?->id})']";
+            $plan = "[data-rota-slot-series=childrens_talk] button[wire\\:click=\"planSeries('childrens_talk')\"]";
+            $form = '[data-rota-plan-series=form]';
+            $preview = '[data-rota-plan-series=preview]';
+            $third = "{$preview} button[wire\\:click=\"toggleSunday('{$sundays[2]}')\"]";
+            $open = fn (Browser $browser): Browser => $browser->waitFor($edit)->click($edit)->waitFor($plan)->click($plan)
+                ->waitFor($form)->waitUntilMissing('[data-rota-editor]')
+                ->assertSelected('#form-firstSunday', $sundays[0])
+                ->type('#form-name', 'Kings')
+                ->type('#form-titles', "Saul\nDavid")
+                ->press('Preview')
+                ->waitFor($preview)
+                ->assertSeeIn($preview, "{$day(1)}\nPassed over: No children’s talk this morning")
+                ->assertScript('return document.querySelector("[data-rota-plan-series] form").scrollWidth <= window.innerWidth');
+
+            $browser->loginAs(User::factory()->crockenhillAdmin()->create())->resize(390, 844)->visit('/admin/rota');
+            $open($browser)
+                ->assertSeeIn($preview, 'Saul, Tam Talker')
+                ->press('Cancel')
+                ->waitUntilMissing($preview)
+                ->assertMissing('[data-rota-waiting]')
+                ->assertDontSee('Saul');
+            $this->assertDatabaseCount('rota_series', 0);
+
+            $open($browser)
+                // By keyboard: leave the third Sunday out, use it again, then leave it out.
+                ->waitUntil("document.activeElement?.closest('[data-rota-plan-series=preview]') !== null");
+            foreach (['Left out by you', 'David', 'Left out by you'] as $shown) {
+                $browser->keys($third, WebDriverKeys::ENTER)
+                    ->waitForTextIn("{$preview} li:nth-child(3)", $shown)
+                    ->waitUntil("document.activeElement?.getAttribute('wire:click') === \"toggleSunday('{$sundays[2]}')\"");
+            }
+            $browser->assertSeeIn("{$preview} li:nth-child(4)", 'David')
+                ->press('Save this series')
+                ->waitUntilMissing($preview)
+                ->waitForTextIn('[data-rota-cards]', 'Tam Talker · Kings · Saul')
+                ->assertMissing('[data-rota-waiting]')
+                ->assertSeeIn('[data-rota-cards]', 'Kings · David')
+                ->click($edit)
+                ->waitForText('This is part of the series “Kings”, 1 of 2.')
+                ->press('Show the series')
+                ->waitFor('[data-rota-series]')
+                ->assertSeeIn('[data-rota-series] li:nth-child(1)', $day(0))
+                ->assertSeeIn('[data-rota-series] li:nth-child(2)', $day(3))
+                ->assertSeeIn('[data-rota-series]', "Left out on purpose: {$day(2)}")
+                ->keys('', WebDriverKeys::ESCAPE)
+                ->waitUntilMissing('[data-rota-series]')
+                ->resize(1920, 1080);
+        });
+
+        $this->assertSame(['Saul', null, null, 'David'], array_map(fn (?RotaServicePlan $plan): ?string => $plan?->refresh()->childrens_talk_subject, [$first, $second, $third, $fourth]));
+        $this->assertSame('Tam Talker', $first?->childrens_talk_speaker);
+    }
+
+    public function test_an_admin_plans_sermons_with_passages_on_a_wide_screen_and_replaces_one(): void
+    {
+        $sundays = RotaDateRange::upcoming()->fromToday()?->sundays() ?? [];
+        app(AddRotaSundays::class)->execute(RotaDateRange::between($sundays[0], $sundays[1]));
+        $evening = RotaServicePlan::forService($sundays[0], SermonService::Evening);
+
+        $this->browse(function (Browser $browser) use ($evening): void {
+            $edit = "[data-rota-table] button[wire\\:click='editService({$evening?->id})']";
+            $browser->loginAs(User::factory()->crockenhillAdmin()->create())
+                ->resize(1366, 900)
+                ->visit('/admin/rota')
+                ->waitFor($edit)
+                ->click($edit)
+                ->waitFor('[data-rota-slot-series=sermon] button')
+                ->click('[data-rota-slot-series=sermon] button')
+                ->waitFor('#form-passages')
+                ->keys('', WebDriverKeys::ESCAPE)
+                ->waitUntilMissing('#form-passages')
+                ->click($edit)
+                ->waitFor('[data-rota-slot-series=sermon] button')
+                ->click('[data-rota-slot-series=sermon] button')
+                ->waitFor('#form-passages')
+                ->assertSelected('#form-service', 'evening')
+                ->type('#form-name', 'Mark')
+                ->type('#form-titles', "The beginning\nFishermen\nA busy day")
+                ->type('#form-passages', "Mark 1:1-13\nnowhere")
+                ->press('Preview')
+                ->waitForText('“nowhere” for “Fishermen” is not a Bible reference.')
+                ->type('#form-passages', "Mark 1:1-13\nMark 1:14-20")
+                ->press('Preview')
+                ->waitForText('1 with no date yet')
+                ->assertSee('Fishermen · Mark 1:14-20')
+                ->press('Save this series')
+                ->waitForTextIn('[data-rota-waiting]', '“Mark” (Sermons, evening): A busy day')
+                ->assertSeeIn('[data-rota-table]', 'Mark · The beginning')
+                ->click($edit)
+                ->waitFor('#serviceForm-sermonTitle')
+                ->type('#serviceForm-sermonTitle', 'Carol service')
+                ->keys('#serviceForm-sermonSeries', [WebDriverKeys::CONTROL, 'a'], WebDriverKeys::BACKSPACE)
+                ->keys('#serviceForm-passage', [WebDriverKeys::CONTROL, 'a'], WebDriverKeys::BACKSPACE)
+                ->press('Save')
+                ->waitForTextIn('[data-rota-waiting]', 'The beginning · Mark 1:1-13, A busy day')
+                ->assertSeeIn('[data-rota-table]', 'Carol service')
+                ->assertSeeIn('[data-rota-table]', 'Mark · Fishermen')
+                ->tap(fn (Browser $browser) => $this->emulateMedia($browser, 'print'))
+                ->assertMissing('[data-rota-waiting]')
+                ->assertSee('Mark · Fishermen')
+                ->tap(fn (Browser $browser) => $this->emulateMedia($browser, ''))
+                ->resize(1920, 1080);
+        });
     }
 
     public function test_following_the_link_opens_the_rota_at_its_heading(): void

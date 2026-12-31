@@ -1,3 +1,4 @@
+@use('App\Enums\RotaMaterial')
 @use('App\Enums\RotaRole')
 {{-- A change that decides who does something else refreshes the form, once the field is left. --}}
 @php($draft = $serviceForm->draft())
@@ -38,6 +39,7 @@
                 <x-input label="Series" wire:model="serviceForm.childrensTalkSeries" list="rota-talk-series" autocomplete="off" />
                 <x-input label="Title" wire:model="serviceForm.childrensTalkTitle" autocomplete="off" />
             </div>
+            @include('livewire.admin.rota.partials.slot-series', ['material' => RotaMaterial::ChildrensTalk])
             @include('livewire.admin.rota.partials.needs-cover', ['role' => RotaRole::ChildrensTalk])
         </div>
     </div>
@@ -75,6 +77,7 @@
             <x-input label="Title" wire:model="serviceForm.sermonTitle" autocomplete="off" />
         </div>
         <x-input label="Passage" wire:model="serviceForm.passage" placeholder="e.g. John 3:16-21" autocomplete="off" />
+        @include('livewire.admin.rota.partials.slot-series', ['material' => RotaMaterial::Sermon])
     </div>
 </fieldset>
 

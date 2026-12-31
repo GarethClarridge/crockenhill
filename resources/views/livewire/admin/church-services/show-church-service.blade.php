@@ -143,6 +143,8 @@
 
     @if($plannedRows !== [])
         @include('livewire.admin.church-services.partials.rota-plan')
+    @elseif($rotaUrl)
+        <x-button :link="$rotaUrl" variant="outline" size="sm" inline>Open this Sunday on the rota</x-button>
     @endif
 
     @if(count($recordings) > 1)

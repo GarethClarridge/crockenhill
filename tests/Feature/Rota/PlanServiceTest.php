@@ -46,7 +46,9 @@ class PlanServiceTest extends TestCase
         $rota = $this->get(route('admin.rota.index'))->assertOk()->assertSee($address, false);
         // Once in the table and once in the cards, and never for a service that isn't held here.
         $this->assertSame(2, substr_count((string) $rota->getContent(), '/plan"'));
-        $this->get($address)->assertOk()->assertSeeLivewire(PlanService::class)->assertSee('Morning service, 3 January 2027');
+        $this->get($address)->assertOk()->assertSeeLivewire(PlanService::class)->assertSee('Morning service, 3 January 2027')
+            ->assertSee(route('admin.rota.show', ['date' => '2027-01-03', 'service' => 'morning']), false);
+        $this->get(route('admin.rota.show', '2027-01-03'))->assertOk()->assertSee($address, false);
 
         $this->actingAs(User::factory()->create());
         $this->get($address)->assertForbidden();
