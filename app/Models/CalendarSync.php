@@ -51,4 +51,10 @@ class CalendarSync extends Model
     {
         return in_array($date, $this->skipped_dates, true);
     }
+
+    /** Whether the sync left out an event on any of these days, the last included. */
+    public function skippedBetween(string $first, string $last): bool
+    {
+        return array_any($this->skipped_dates, static fn (string $date): bool => $date >= $first && $date <= $last);
+    }
 }
