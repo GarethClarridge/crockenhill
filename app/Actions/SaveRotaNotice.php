@@ -124,7 +124,7 @@ class SaveRotaNotice
                 $change->save();
             }
 
-            $this->record($sunday, $user, $before, $after);
+            $this->record($sunday, $user, $before, $after === $before ? "{$after} (kept after the calendar changed)" : $after);
 
             return true;
         });

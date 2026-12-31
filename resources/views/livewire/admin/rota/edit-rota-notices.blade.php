@@ -53,10 +53,12 @@
             <ul class="mt-3 divide-y divide-gray-200 print:divide-y-0" data-notices-list>
                 @foreach($shown as $notice)
                     <li wire:key="notice-{{ $notice->token }}" class="break-inside-avoid py-3 print:py-1.5">
+                        @include('livewire.admin.rota.partials.notice-changed')
                         @if($editing === $notice->token)
                             @include('livewire.admin.rota.partials.notice-form', ['label' => 'Notice'])
+                            {{-- The form is not printed, so the saved words are. --}}
+                            <p class="hidden print:block print:text-[15pt] print:leading-snug">{{ $notice->text }}</p>
                         @else
-                            @include('livewire.admin.rota.partials.notice-changed')
                             <div class="flex flex-col gap-x-4 gap-y-1 sm:flex-row sm:items-start sm:justify-between">
                                 <div class="min-w-0">
                                     <p class="wrap-break-word text-lg text-gray-900 print:text-[15pt] print:leading-snug">{{ $notice->text }}</p>
@@ -70,7 +72,7 @@
                                     @endif
                                 </div>
                                 @if($isComing && $editing === '')
-                                    <div class="flex shrink-0 flex-wrap gap-1" data-print-hide>
+                                    <div class="-ml-3 flex shrink-0 flex-wrap gap-1 sm:ml-0" data-print-hide>
                                         <x-form-button type="button" variant="ghost" size="sm" class="min-h-11 underline lg:min-h-0" wire:click="editNotice('{{ $notice->token }}')">
                                             Edit<span class="sr-only">: {{ $notice->text }}</span>
                                         </x-form-button>
@@ -100,7 +102,7 @@
                             @include('livewire.admin.rota.partials.notice-changed')
                             <p class="wrap-break-word text-gray-700">{{ $notice->text }}</p>
                             @if($isComing && $editing === '')
-                                <div class="flex flex-wrap gap-1">
+                                <div class="-ml-3 flex flex-wrap gap-1">
                                     <x-form-button type="button" variant="ghost" size="sm" class="min-h-11 underline lg:min-h-0" wire:click="putBackNotice('{{ $notice->token }}')">
                                         Put back<span class="sr-only">: {{ $notice->text }}</span>
                                     </x-form-button>

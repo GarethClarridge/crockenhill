@@ -292,7 +292,7 @@ class RotaNoticesTest extends TestCase
 
         $this->assertSame([], $this->texts());
         $page = $this->page()->assertSee('Check before reading out')->assertSee('Still leave out');
-        $page->call('removeNotice', $this->token('Prayer'))->assertDontSee('Check before reading out');
+        $page->call('removeNotice', $this->token('Prayer'))->assertDontSee('Check before reading out')->assertSee('Removed → Removed (kept after the calendar changed)');
         $this->assertSame([], $this->texts());
     }
 

@@ -86,6 +86,7 @@ class CalendarNoticeEvents
 
         $states = [];
         foreach ($events as $event) {
+            /** @var list<string> $names */
             $names = [
                 ...array_values(config("calendar.meeting_patterns.{$event->meeting_slug}.patterns", [])),
                 ...$byDay[$this->day($event)]->pluck('title')->all(),
@@ -145,7 +146,7 @@ class CalendarNoticeEvents
      */
     private function withServices(Collection $events, array $states): array
     {
-        $sundays = $events->filter(fn (CalendarEvent $event): bool => $event->start_datetime->isSunday())->map($this->day(...))->unique()->values()->all();
+        $sundays = array_values(array_unique($events->filter(fn (CalendarEvent $event): bool => $event->start_datetime->isSunday())->map($this->day(...))->all()));
 
         foreach ($this->sundayCalendar->read($sundays) as $services) {
             foreach ($services as $reading) {

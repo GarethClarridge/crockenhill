@@ -1699,7 +1699,7 @@ CREATE TABLE `speaker_embeddings` (
   `service_section_id` bigint unsigned DEFAULT NULL,
   `provider` varchar(50) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
   `model_version` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
-  `audio_sha256` char(64) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `audio_sha256` char(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
   `status` varchar(30) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
   `embedding` json DEFAULT NULL,
   `window_count` tinyint unsigned DEFAULT NULL,
