@@ -4,7 +4,8 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Rota;
 
-use App\Actions\AddRotaYear;
+use App\Actions\AddRotaSundays;
+use App\Data\RotaDateRange;
 use App\Enums\RotaRole;
 use App\Enums\SermonService;
 use App\Enums\ServiceSectionType;
@@ -82,7 +83,7 @@ class RotaMorningSlotsTest extends TestCase
     #[Test]
     public function mornings_start_with_both_slots_and_evenings_have_neither(): void
     {
-        app(AddRotaYear::class)->execute(2027);
+        app(AddRotaSundays::class)->execute(RotaDateRange::year(2027));
         $morning = RotaServicePlan::forService('2027-01-03', SermonService::Morning);
         $evening = RotaServicePlan::forService('2027-01-03', SermonService::Evening);
 

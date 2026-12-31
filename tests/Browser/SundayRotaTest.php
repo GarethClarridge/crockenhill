@@ -284,7 +284,7 @@ class SundayRotaTest extends DuskTestCase
             $edit = "[data-rota-cards] button[wire\\:click='editService({$plan->id})']";
             $browser->loginAs(User::factory()->crockenhillAdmin()->create())
                 ->resize(390, 844)
-                ->visit('/admin/rota?year='.$plan->sunday->date->year)
+                ->visit('/admin/rota?dates='.$plan->sunday->date->year)
                 ->waitForText('Tam Talker')
                 ->click($edit)
                 ->waitFor('#serviceForm-childrensTalkSpeaker')
