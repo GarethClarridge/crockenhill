@@ -4,9 +4,10 @@ declare(strict_types=1);
 
 namespace App\Livewire\Admin\Rota;
 
-use App\Actions\AddRotaYear;
+use App\Actions\AddRotaSundays;
 use App\Actions\SaveRotaEntry;
 use App\Data\RotaCoverage;
+use App\Data\RotaDateRange;
 use App\Enums\TalkType;
 use App\Exceptions\RotaEntryChangedElsewhere;
 use App\Livewire\Forms\RotaServiceFormData;
@@ -20,25 +21,37 @@ use App\Models\RotaSunday;
 use App\Models\Sermon;
 use App\Models\User;
 use App\Queries\RotaCalendarDisagreements;
-use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Support\Str;
 use Illuminate\View\View;
+use InvalidArgumentException;
 use Livewire\Attributes\Locked;
 use Livewire\Attributes\Url;
 use Livewire\Component;
 
 /**
- * The Sunday rota (#1583): a year of leaders, preachers and readers that any admin can update.
+ * The Sunday rota (#1583): who leads, preaches and reads over a range of dates, for any admin to update.
  */
 class ManageRota extends Component
 {
     use WithAdminAuthorization, WithNotifications;
 
-    #[Url(except: '')]
-    public string $year = '';
+    /**
+     * The dates shown, as a {@see RotaDateRange} key. It is one value because the browser's history
+     * keeps each address value as a step of its own.
+     */
+    #[Url(except: '', history: true)]
+    public string $dates = '';
+
+    /** What is in the “Choose dates” form. The two dates change nothing until they are sent. */
+    public string $chosenYear = '';
+
+    public string $chosenFrom = '';
+
+    public string $chosenTo = '';
 
     /** Show only coming services that still need somebody. */
-    #[Url(except: false)]
+    #[Url(except: false, history: true)]
     public bool $gaps = false;
 
     /**
@@ -48,9 +61,6 @@ class ManageRota extends Component
      */
     #[Locked]
     public array $revealedSundays = [];
-
-    /** Show the Sundays before last Sunday too. */
-    public bool $showEarlier = false;
 
     public RotaServiceFormData $serviceForm;
 
@@ -70,14 +80,55 @@ class ManageRota extends Component
     #[Locked]
     public bool $changedElsewhere = false;
 
-    public function updatedGaps(): void
+    public function mount(): void
     {
-        $this->revealedSundays = [];
+        // Older links and bookmarks ask for a year this way.
+        $year = request()->query('year');
+
+        if (is_string($year)) {
+            $this->redirectRoute('admin.rota.index', array_filter(['dates' => $year, 'gaps' => $this->gaps ? 'true' : null]));
+        }
+
+        $this->show($this->range());
     }
 
-    public function updatedYear(): void
+    public function updated(string $property): void
     {
-        $this->revealedSundays = [];
+        match ($property) {
+            'gaps' => $this->revealedSundays = [],
+            'dates' => $this->show($this->range()),
+            'chosenYear' => $this->show($this->range($this->chosenYear)),
+            default => null,
+        };
+    }
+
+    public function thisSunday(): void
+    {
+        $this->show(RotaDateRange::upcoming());
+        $coming = $this->gaps ? RotaSunday::query()->where('date', RotaDateRange::comingSunday()->toDateString())->value('id') : null;
+
+        if ($coming !== null) {
+            $this->revealSunday($coming);
+        }
+    }
+
+    public function previousDates(): void
+    {
+        $this->show($this->range()->previous() ?? $this->range());
+    }
+
+    public function nextDates(): void
+    {
+        $this->show($this->range()->next() ?? $this->range());
+    }
+
+    public function showChosenDates(): void
+    {
+        try {
+            $this->show(RotaDateRange::between($this->chosenFrom, $this->chosenTo));
+        } catch (InvalidArgumentException $exception) {
+            $this->addError('chosenTo', $exception->getMessage());
+        }
     }
 
     public function revealSunday(int $id): void
@@ -157,49 +208,58 @@ class ManageRota extends Component
         $this->success($changed ? 'Rota updated' : 'Nothing had changed');
     }
 
-    public function addYear(AddRotaYear $add): void
+    /** Adds what is missing from today on. Sundays that have passed are never filled in. */
+    public function addSundays(AddRotaSundays $add): void
     {
         $this->authorizeAdmin();
 
-        $year = $this->selectedYear();
-        $added = $add->execute($year);
+        $range = $this->range()->fromToday();
 
-        $this->success($added === 0 ? "Every service in {$year} is on the rota" : "Added {$added} Sundays in {$year}");
+        if ($range === null) {
+            return;
+        }
+
+        $added = $add->execute($range);
+
+        $this->success($added === 0
+            ? "Every service is on the rota, {$range->inWords()}"
+            : "Added {$added} ".Str::plural('Sunday', $added).", {$range->inWords()}");
     }
 
     public function render(): View
     {
-        $today = CarbonImmutable::now('Europe/London')->toDateString();
-        $year = $this->selectedYear();
-        $this->year = (string) $year;
+        $range = $this->range();
+        $today = RotaDateRange::today()->toDateString();
+        $expected = $range->sundays();
 
         $all = RotaSunday::query()
             ->with(['latestChange', 'servicePlans.preacher', 'servicePlans.leaderProfile', 'servicePlans.childrensTalkProfile', 'servicePlans.latestChange'])
-            ->whereYear('date', $year)
+            ->whereBetween('date', [$range->from->toDateString(), $range->to->toDateString()])
             ->orderBy('date')
             ->get();
-        $recent = $this->sinceLastSunday($all);
         $coming = $all->filter(fn (RotaSunday $sunday): bool => $sunday->date->toDateString() >= $today);
-        $dates = AddRotaYear::sundaysIn($year);
-        $sundays = match (true) {
-            $this->gaps => $coming->filter(fn (RotaSunday $sunday): bool => $sunday->hasGap() || in_array($sunday->id, $this->revealedSundays, true)),
-            $this->showEarlier => $all,
-            default => $recent,
-        };
+        $sundays = $this->gaps
+            ? $coming->filter(fn (RotaSunday $sunday): bool => $sunday->hasGap() || in_array($sunday->id, $this->revealedSundays, true))
+            : $all;
+        $coverage = RotaCoverage::of($all, $expected, $today);
+        $comingSunday = RotaDateRange::comingSunday()->toDateString();
 
         $service = $this->editingServiceId === null ? null : RotaServicePlan::query()->with('sunday')->find($this->editingServiceId);
         $sunday = $this->editingSundayId === null ? null : RotaSunday::query()->find($this->editingSundayId);
 
         return view('livewire.admin.rota.manage-rota', [
             'sundays' => $sundays,
+            'datesInWords' => $range->inWords(),
+            'hasPrevious' => $range->previous() !== null,
+            'hasNext' => $range->next() !== null,
+            'hasDates' => $expected !== [],
             'hasSundays' => $all->isNotEmpty(),
-            'coverage' => RotaCoverage::of($all, $dates, $today),
+            'coverage' => $coverage,
             'today' => $today,
-            'earlierCount' => $this->gaps ? 0 : $all->count() - $recent->count(),
-            'comingId' => $coming->first()?->id,
-            'yearOptions' => array_map(static fn (int $year): array => ['id' => $year, 'name' => (string) $year], $this->years()),
-            'missingSundays' => $all->count() < count($dates),
-            'missingServices' => RotaCoverage::of($all, $dates, '')->missing > 0,
+            'comingId' => $all->first(fn (RotaSunday $sunday): bool => $sunday->date->toDateString() === $comingSunday)?->id,
+            'yearOptions' => array_map(static fn (int $year): array => ['id' => $year, 'name' => (string) $year], $this->years($range)),
+            'missingDates' => $coverage->missing > 0 ? $range->fromToday()?->inWords() : null,
+            'missingSundays' => $coming->count() < count($range->fromToday()?->sundays() ?? []),
             // Every coming Sunday, as the gaps filter must not hide a disagreement.
             'comingSundays' => $coming,
             'calendarWarnings' => app(RotaCalendarDisagreements::class)->for($coming),
@@ -214,44 +274,36 @@ class ManageRota extends Component
         ])->layout('layouts.admin', ['title' => 'Sunday rota', 'heading' => 'Sunday rota']);
     }
 
-    /**
-     * Last Sunday and everything after it, or the whole of a year that is over.
-     *
-     * @param  Collection<int, RotaSunday>  $sundays
-     * @return Collection<int, RotaSunday>
-     */
-    private function sinceLastSunday(Collection $sundays): Collection
+    /** The dates asked for, or the usual view when they can't be shown. */
+    private function range(?string $key = null): RotaDateRange
     {
-        $lastSunday = self::comingSunday()->subWeek()->toDateString();
-        $recent = $sundays->filter(fn (RotaSunday $sunday): bool => $sunday->date->toDateString() >= $lastSunday);
-
-        return $recent->isEmpty() ? $sundays : $recent;
+        try {
+            return RotaDateRange::fromKey($key ?? $this->dates);
+        } catch (InvalidArgumentException) {
+            return RotaDateRange::upcoming();
+        }
     }
 
-    /** The year asked for, or the coming Sunday's: on 30 December that is already next year. */
-    private function selectedYear(): int
+    /** The form starts again from the dates shown. */
+    private function show(RotaDateRange $range): void
     {
-        $year = (int) $this->year;
-
-        return in_array($year, $this->years(), true) ? $year : self::comingSunday()->year;
+        $this->dates = $range->key();
+        $this->chosenYear = (string) $range->wholeYear();
+        $this->chosenFrom = $range->from->toDateString();
+        $this->chosenTo = $range->to->toDateString();
+        $this->revealedSundays = [];
+        $this->resetErrorBag('chosenTo');
     }
 
-    /** @return list<int> The years on the rota, with this year and next. */
-    private function years(): array
+    /** @return list<int> The years on the rota, with this year, next year and the one shown */
+    private function years(RotaDateRange $range): array
     {
         $years = RotaSunday::query()->selectRaw('distinct year(date) as year')->pluck('year')->map(fn (mixed $year): int => (int) $year)->all();
-        $thisYear = CarbonImmutable::now('Europe/London')->year;
-        $years = array_unique([...$years, $thisYear, $thisYear + 1]);
+        $thisYear = RotaDateRange::today()->year;
+        $years = array_unique(array_filter([...$years, $thisYear, $thisYear + 1, $range->wholeYear()]));
         sort($years);
 
         return $years;
-    }
-
-    private static function comingSunday(): CarbonImmutable
-    {
-        $today = CarbonImmutable::now('Europe/London')->startOfDay();
-
-        return $today->isSunday() ? $today : $today->next(CarbonImmutable::SUNDAY);
     }
 
     /** @return Collection<int, RotaChange> */
