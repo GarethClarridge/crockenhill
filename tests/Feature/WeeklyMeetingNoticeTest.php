@@ -322,10 +322,14 @@ class WeeklyMeetingNoticeTest extends TestCase
     public function a_meeting_missing_in_a_week_with_an_event_that_failed_to_copy_is_not_called_off(): void
     {
         $this->everyMeeting(['baby-talk' => null]);
-        CalendarSync::query()->sole()->update(['skipped_dates' => ['2027-01-14']]);
+        CalendarSync::query()->sole()->update(['skipped_dates' => ['2027-01-14'], 'failed_dates' => ['2027-01-14']]);
         $this->assertNull($this->message('baby-talk'));
 
-        CalendarSync::query()->sole()->update(['skipped_dates' => ['2027-01-18']]);
+        // A private event is left out on purpose.
+        CalendarSync::query()->sole()->update(['skipped_dates' => ['2027-01-14'], 'failed_dates' => []]);
+        $this->assertNotNull($this->message('baby-talk'));
+
+        CalendarSync::query()->sole()->update(['skipped_dates' => ['2027-01-18'], 'failed_dates' => ['2027-01-18']]);
         $this->assertNotNull($this->message('baby-talk'));
     }
 
