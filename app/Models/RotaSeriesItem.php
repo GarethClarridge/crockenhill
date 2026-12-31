@@ -26,7 +26,7 @@ use Illuminate\Support\Carbon;
  * @property int $id
  * @property int $rota_series_id
  * @property RotaMaterial $material The same as the series'
- * @property int $position Its place in the series. The gaps between numbers mean nothing
+ * @property int $position Its place in the series, from 1
  * @property int|null $rota_service_plan_id
  * @property string|null $title Only while it has no service. Use {@see words()}
  * @property string|null $passage Only while it has no service. Use {@see words()}

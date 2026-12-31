@@ -169,7 +169,11 @@ class RotaSeriesTest extends TestCase
     #[Test]
     public function a_talk_is_only_ever_in_the_morning(): void
     {
-        $this->plan('2027-01-03', ['form.service' => 'evening', 'form.name' => 'Kings', 'form.titles' => 'Saul'])->call('preview')->call('save')->assertHasNoErrors();
+        $this->plan('2027-01-03', ['form.material' => 'sermon', 'form.service' => 'evening', 'form.source' => 'linked', 'form.chosen' => [$this->evening('2027-01-03')->id]])
+            // A choice made for another service is dropped, not left to be refused out of sight.
+            ->set('form.material', 'childrens_talk')->assertSet('form.service', 'morning')->assertSet('form.chosen', [])
+            ->set('form.source', 'new')->set('form.name', 'Kings')->set('form.titles', 'Saul')
+            ->call('preview')->call('save')->assertHasNoErrors();
 
         $this->assertSame('Saul', $this->morning('2027-01-03')->childrens_talk_subject);
         $this->assertNull($this->evening('2027-01-03')->childrens_talk_subject);

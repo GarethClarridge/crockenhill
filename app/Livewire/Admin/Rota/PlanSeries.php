@@ -73,9 +73,14 @@ class PlanSeries extends Component
         $this->form->firstSunday = $plan->sunday->date->toDateString();
     }
 
-    public function updatedForm(): void
+    public function updatedForm(mixed $value, string $field = ''): void
     {
         $this->backToForm();
+
+        if (in_array($field, ['material', 'service', 'source'], true)) {
+            $this->form->service = $this->form->service()->value;
+            $this->form->chosen = [];
+        }
     }
 
     /** Fills in the titles with the books of the Bible, from the chosen one on. They can then be edited. */

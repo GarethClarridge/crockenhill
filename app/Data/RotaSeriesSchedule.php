@@ -121,24 +121,28 @@ final readonly class RotaSeriesSchedule
     public function batch(RotaSeries $series): RotaBatch
     {
         $plans = [];
-        $placed = [];
+        $planIdByPosition = [];
 
         foreach ($this->dates as $date) {
-            $item = $date->item === null ? null : $series->items->firstWhere('position', $date->item->position);
-
-            if ($item === null || $date->item === null || $date->plan === null) {
-                continue;
+            if ($date->item !== null && $date->plan !== null) {
+                $planIdByPosition[$date->item->position] = $date->plan->id;
+                $plans[$date->plan->id] = $this->material->planAttributes(
+                    $date->plan->material($this->material)['series'] ?? $series->name,
+                    $date->item->title,
+                    $date->item->passage,
+                );
             }
-
-            $plans[$date->plan->id] = $this->material->planAttributes(
-                $date->plan->material($this->material)['series'] ?? $series->name,
-                $date->item->title,
-                $date->item->passage,
-            );
-            $placed[$item->id] = ['rota_service_plan_id' => $date->plan->id, 'title' => null, 'passage' => null];
         }
 
-        return new RotaBatch($this->signature, $plans, $placed);
+        $items = [];
+
+        foreach ($series->items as $item) {
+            if (isset($planIdByPosition[$item->position])) {
+                $items[$item->id] = ['rota_service_plan_id' => $planIdByPosition[$item->position], 'title' => null, 'passage' => null];
+            }
+        }
+
+        return new RotaBatch($this->signature, $plans, $items);
     }
 
     private static function alreadyPlanned(RotaServicePlan $plan, RotaMaterial $material): ?string
