@@ -35,6 +35,7 @@ class OneChainPerRunTest extends TestCase
     {
         parent::setUp();
         config(['queue.default' => 'database']);
+        ProcessingRunStepPipeline::$start = 'old';
         ProcessingRunStepJob::$ran = [];
         ProcessingRunStepJob::$does = [];
         $this->app->bind(ProcessingPipelineBuilder::class, ProcessingRunStepPipeline::class);
@@ -145,6 +146,25 @@ class OneChainPerRunTest extends TestCase
         $this->assertSame('still-mine.json', $this->run->transcript_file_path);
     }
 
+    /** A job that prepares the recording, such as one joining its parts, ends by starting the run again. */
+    #[Test]
+    public function a_job_may_hand_its_run_over_to_the_chain_it_starts(): void
+    {
+        ProcessingRunStepJob::$does['old 1'] = function (MediaProcessingLog $run, ProcessingRunStepJob $job): void {
+            $job->chained = [];
+            ProcessingRunStepPipeline::$start = 'handed over';
+            ProcessingRunStepJob::$does = [];
+            $this->start();
+            $run->update(['transcript_file_path' => 'still-mine.json']);
+        };
+        $this->start();
+        $this->work();
+
+        $this->assertSame(['old 1', 'handed over 1', 'handed over 2', 'handed over 3'], ProcessingRunStepJob::$ran);
+        $this->assertSame(1, $this->run->refresh()->chain_attempt);
+        $this->assertSame('still-mine.json', $this->run->transcript_file_path);
+    }
+
     #[Test]
     public function a_service_keeps_one_attempt_from_its_first_jobs_to_the_chain_after_them(): void
     {
@@ -216,6 +236,8 @@ class OneChainPerRunTest extends TestCase
             'connection' => 'database',
             '--queue' => $queues,
             '--sleep' => 0,
+            // The whole suite's memory counts against the worker's limit, which would stop it after one job.
+            '--memory' => 0,
             $once ? '--once' : '--stop-when-empty' => true,
         ]);
     }
