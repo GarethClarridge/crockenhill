@@ -30,6 +30,8 @@ class ProcessingMetadataWritersTest extends TestCase
         // A list of columns and a status report, not writes.
         'Actions/GetMediaProcessingStatus.php' => 1,
         'Services/HistoricMedia/HistoricNormalOutputContract.php' => 1,
+        // A row already read from the database, cut down for a report.
+        'Services/Import/ProductionCensusExporter.php' => 1,
         // An inbound email's column of the same name, not a run's.
         'Actions/InboundEmail/RejectInboundEmail.php' => 1,
         'Actions/InboundEmail/ReparseInboundEmail.php' => 1,
