@@ -189,18 +189,24 @@
 
                             <x-alert type="error" title="Your recording is too big." class="mb-4" x-show="uploadProblem === 'oversized'" x-cloak>
                                 <p class="mt-1">
-                                    <span class="break-all font-medium" data-oversized-file x-text="currentFileName"></span> is over the limit of {{ $maxFileSize ?? 'N/A' }}, so none of it was uploaded.
+                                    @if($inParts)
+                                        Together, the parts are over the limit of {{ $maxFileSize ?? 'N/A' }}, so none of them was uploaded.
+                                    @else
+                                        <span class="break-all font-medium" data-oversized-file x-text="currentFileName"></span> is over the limit of {{ $maxFileSize ?? 'N/A' }}, so none of it was uploaded.
+                                    @endif
                                 </p>
                                 <p class="mt-1">
-                                    Choose a smaller file, or check that you have picked the right media type.
+                                    {{ $inParts ? 'Choose smaller files' : 'Choose a smaller file' }}, or check that you have picked the right media type.
                                 </p>
                             </x-alert>
 
-                            <x-alert type="error" title="Only one file was chosen." class="mb-4" x-show="uploadProblem === 'one-part'" x-cloak>
-                                <p class="mt-1">
-                                    Choose every part of the service at the same time. If it is all in one file, turn off “Recorded in parts”.
-                                </p>
-                            </x-alert>
+                            @if($inParts)
+                                <x-alert type="error" title="Only one file was chosen." class="mb-4" x-show="uploadProblem === 'one-part'" x-cloak>
+                                    <p class="mt-1">
+                                        Choose every part of the service at the same time. If it is all in one file, turn off “Recorded in parts”.
+                                    </p>
+                                </x-alert>
+                            @endif
 
                             {{-- Drag and Drop Area --}}
                             <div

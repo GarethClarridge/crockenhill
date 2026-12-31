@@ -147,12 +147,12 @@ class RecordedPartInspector
         usort($parts, static fn (RecordedPart $a, RecordedPart $b): int => $a->startedAt <=> $b->startedAt);
 
         foreach (new RecordedParts($parts, null)->gaps() as $index => $gap) {
-            if ($gap !== null) {
-                continue;
-            }
-
             $before = $parts[$index];
             $after = $parts[$index + 1];
+
+            if ($gap !== null && $after->startedAt > $before->startedAt) {
+                continue;
+            }
 
             return [null, $after->startedAt < $before->endedAt()
                 ? "The times of “{$before->name}” and “{$after->name}” overlap, so they may be two copies of the same thing."
