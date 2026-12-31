@@ -84,11 +84,36 @@ class RotaDateRangeTest extends TestCase
     {
         return [
             'the usual view' => ['2026-12-27', '2027-07-03', '2027-07-04', '2028-01-08'],
-            'a year' => ['2027-01-01', '2027-12-31', '2028-01-01', '2028-12-31'],
-            'three months' => ['2026-12-01', '2027-02-28', '2027-03-01', '2027-05-31'],
-            'February in a leap year' => ['2028-02-01', '2028-02-29', '2028-03-01', '2028-03-31'],
+            'as many days as a year' => ['2027-01-01', '2027-12-31', '2028-01-01', '2028-12-30'],
+            'whole months' => ['2026-12-01', '2027-02-28', '2027-03-01', '2027-05-29'],
+            'February in a leap year' => ['2028-02-01', '2028-02-29', '2028-03-01', '2028-03-29'],
             'from one Sunday to another' => ['2027-01-03', '2027-01-31', '2027-02-01', '2027-03-01'],
             'days with no Sunday' => ['2027-01-04', '2027-01-06', '2027-01-07', '2027-01-09'],
+        ];
+    }
+
+    #[Test]
+    #[DataProvider('rangesBesideWholeMonths')]
+    public function going_on_and_back_returns_to_the_same_dates(string $key): void
+    {
+        $this->travelTo('2027-02-10 12:00:00');
+
+        foreach (['next' => 'previous', 'previous' => 'next'] as $there => $back) {
+            // The page keeps only the key between one press and the next.
+            $moved = RotaDateRange::fromKey((string) RotaDateRange::fromKey($key)->{$there}()?->key());
+            $this->assertSame($key, $moved->{$back}()?->key(), "{$there}, then {$back}");
+        }
+    }
+
+    /** @return array<string, array{string}> */
+    public static function rangesBesideWholeMonths(): array
+    {
+        return [
+            'the next dates are the whole of February' => ['2027-01-04_2027-01-31'],
+            'the next dates are a whole year' => ['2026-01-01_2026-12-31'],
+            'the previous dates are a whole year' => ['2028-01-01_2028-12-30'],
+            'a year' => ['2027'],
+            'the usual view' => [''],
         ];
     }
 
@@ -135,7 +160,7 @@ class RotaDateRangeTest extends TestCase
         $this->assertSame('1 January to 31 December 2027', RotaDateRange::year(2027)->inWords());
         $this->assertSame('3 January 2027', RotaDateRange::between('2027-01-03', '2027-01-03')->inWords());
         $this->assertSame(2027, RotaDateRange::year(2027)->wholeYear());
-        $this->assertNull(RotaDateRange::between('2026-07-01', '2027-06-30')->wholeYear());
+        $this->assertNull(RotaDateRange::between('2027-01-01', '2027-12-31')->wholeYear());
     }
 
     #[Test]
