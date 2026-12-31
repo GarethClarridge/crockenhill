@@ -100,9 +100,23 @@ final readonly class RotaMoveRequest
                 $item->mayBeReplaced($saved, $edited) => RotaMoveCause::Reworded,
                 default => null,
             };
-            $series = $cause === null ? null : $this->series()->find($item->rota_series_id);
+            $was = $saved->material($material)['passage'];
+            $is = $edited->material($material)['passage'];
 
-            return $cause === null || $series === null ? null : $this->work($series, $cause, $services, $series->items->find($item->id));
+            // Most edits touch neither, so the series is not read for them.
+            if ($cause === null && ($was === $is || $edited->whyWithout($material) !== null)) {
+                return null;
+            }
+
+            $series = $this->series()->findOrFail($item->rota_series_id);
+
+            if ($cause !== null) {
+                return $this->work($series, $cause, $services, $series->items->find($item->id));
+            }
+
+            $check = RotaPassageCheck::of($series, $item, $was, $is, $services);
+
+            return $check === null ? null : $this->work($series, $check->cause(), $services, check: $check);
         }
 
         $wasFree = $saved->whyWithout($material) === null && array_filter($saved->material($material)) === [];
@@ -133,11 +147,11 @@ final readonly class RotaMoveRequest
         return null;
     }
 
-    private function work(RotaSeries $series, RotaMoveCause $cause, RotaMoveServices $services, ?RotaSeriesItem $item = null): RotaSeriesMove
+    private function work(RotaSeries $series, RotaMoveCause $cause, RotaMoveServices $services, ?RotaSeriesItem $item = null, ?RotaPassageCheck $check = null): RotaSeriesMove
     {
         $material = $series->material->value;
 
-        return RotaSeriesMove::work($series, $cause, $cause->choice($this->choices[$material] ?? null), $this->withSpeakers[$material] ?? false, $services, $item);
+        return RotaSeriesMove::work($series, $cause, $cause->choice($this->choices[$material] ?? null), $this->withSpeakers[$material] ?? false, $services, $item, $check);
     }
 
     /** @return Builder<RotaSeries> */

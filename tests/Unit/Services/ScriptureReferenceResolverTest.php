@@ -398,4 +398,45 @@ class ScriptureReferenceResolverTest extends TestCase
             }
         }
     }
+
+    #[DataProvider('continuousRanges')]
+    public function test_it_reads_one_unbroken_run_of_verses_and_nothing_less_certain(string $reference, ?string $expected): void
+    {
+        $range = $this->resolver->continuousRange($reference);
+
+        $this->assertSame($expected, $range === null ? null : (string) $range);
+    }
+
+    /** @return array<string, array{string, string|null}> */
+    public static function continuousRanges(): array
+    {
+        return [
+            'an en dash' => ['Mark 1:1–8', 'Mark 1:1-8'],
+            'a hyphen and an abbreviation' => ['Mk 1:1-8', 'Mark 1:1-8'],
+            'words' => ['Mark 1 verses 1 to 8', 'Mark 1:1-8'],
+            'v for verse' => ['Mark 1v1-8', 'Mark 1:1-8'],
+            'a book number with no space' => ['1Jn 3:1-3', '1 John 3:1-3'],
+            'over a chapter' => ['Mark 1:40-2:12', 'Mark 1:40-2:12'],
+            'a chapter' => ['Mark 2', 'Mark 2'],
+            'chapters' => ['Genesis 2-3', 'Genesis 2-3'],
+            'one verse' => ['Mark 1:15', 'Mark 1:15'],
+            'a single-chapter book' => ['Jude 5-7', 'Jude 1:5-7'],
+            'the first verse of one, in full' => ['Jude 1:1', 'Jude 1:1'],
+            'a verse or a chapter' => ['Jude 1', null],
+            'a book by name' => ['Mark', null],
+            'a numbered book by name' => ['1 John', null],
+            'two books' => ['Mark 16:1 - Luke 1:4', null],
+            'several parts' => ['Mark 1:1-8, 14-20', null],
+            'parts that meet' => ['Mark 1:1-8, 9-13', null],
+            'part of a verse' => ['Mark 1:1-8a', null],
+            'following verses' => ['Mark 1:1ff', null],
+            'verse nought' => ['Psalm 23:0', null],
+            'backwards' => ['Mark 1:9-5', null],
+            'past the end of the chapter' => ['Mark 1:40-46', null],
+            'a chapter there is not' => ['Mark 17', null],
+            'alternatives' => ['Mark 1:1-8/13', null],
+            'no reference' => ['To be decided', null],
+            'blank' => ['', null],
+        ];
+    }
 }

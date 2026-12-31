@@ -133,7 +133,7 @@ class RotaSeriesItem extends Model
         $was = $before->material($this->material);
         $is = $after->material($this->material);
 
-        if (! $this->stillOn($before, $after) || $was['title'] === $is['title'] || ($was['passage'] !== null && $was['passage'] === $is['passage'])) {
+        if (! $this->stillOn($before, $after) || ($was['title'] !== null && $was['title'] === $is['title']) || ($was['passage'] !== null && $was['passage'] === $is['passage'])) {
             return false;
         }
 

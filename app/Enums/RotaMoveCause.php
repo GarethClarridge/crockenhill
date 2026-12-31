@@ -19,6 +19,15 @@ enum RotaMoveCause
     /** Somebody asked for dates for the items that have none. */
     case Waiting;
 
+    /** Its new passage holds all of one or more that come after it (#1605). */
+    case PassageCovers;
+
+    /** Its new passage leaves verses out before the next one, or shares some with it. */
+    case PassageMeets;
+
+    /** The same with nothing to offer, such as when it is the one before that it no longer follows. */
+    case PassageNoted;
+
     /** @return non-empty-list<RotaMoveChoice> */
     public function choices(): array
     {
@@ -27,6 +36,9 @@ enum RotaMoveCause
             self::Reworded => [RotaMoveChoice::MoveOn, RotaMoveChoice::Hold, RotaMoveChoice::Remove, RotaMoveChoice::Leave],
             self::Freed => [RotaMoveChoice::BringForward, RotaMoveChoice::Leave],
             self::Waiting => [RotaMoveChoice::GiveDates],
+            self::PassageCovers => [RotaMoveChoice::MarkCovered, RotaMoveChoice::Leave],
+            self::PassageMeets => [RotaMoveChoice::StartNext, RotaMoveChoice::Leave],
+            self::PassageNoted => [RotaMoveChoice::Leave],
         };
     }
 

@@ -174,6 +174,10 @@ class WeeklyMeetingNoticeTest extends TestCase
         CalendarSync::query()->sole()->update(['skipped_dates' => ['2027-01-13', '2027-01-17']]);
         $this->assertNotices(['baby-talk' => null, 'sunday-mornings' => null]);
 
+        // Its own event failed to copy, so what is left may be out of date.
+        CalendarSync::query()->sole()->update(['skipped_dates' => ['2027-01-20']]);
+        $this->assertSame('There is no Baby Talk this Wednesday, 13 January.', $this->message('baby-talk'));
+
         // Something left out on a day another week off covers: the return date is not known.
         CalendarEvent::query()->where('title', 'Baby Talk')->whereDate('start_datetime', '2027-01-20')->delete();
         CalendarSync::query()->sole()->update(['skipped_dates' => ['2027-01-20']]);

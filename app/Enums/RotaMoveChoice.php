@@ -26,6 +26,12 @@ enum RotaMoveChoice: string
     /** Items with no date go where they belong in the order, and those after make way. */
     case GiveDates = 'give_dates';
 
+    /** Those another sermon now covers leave the series, and the ones after them come forward (#1605). */
+    case MarkCovered = 'mark_covered';
+
+    /** The next sermon starts where this one ends, and still ends where it did. */
+    case StartNext = 'start_next';
+
     /** Only the service itself changes. */
     case Leave = 'leave';
 }

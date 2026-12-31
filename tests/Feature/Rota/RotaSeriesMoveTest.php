@@ -29,6 +29,7 @@ use App\Models\RotaSeriesItem;
 use App\Models\RotaServicePlan;
 use App\Models\Sermon;
 use App\Models\User;
+use App\Queries\RecordedRotaDates;
 use Closure;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -545,6 +546,59 @@ class RotaSeriesMoveTest extends TestCase
             ->call('save')->assertNotDispatched('rota-moved');
         $this->assertSame($rows, $this->rows());
         $this->assertDatabaseCount('rota_operations', 1);
+    }
+
+    #[Test]
+    public function an_undo_is_refused_when_another_series_has_taken_the_place_since(): void
+    {
+        $this->series('2026-12-20');
+        $this->mover($this->edit('2027-01-03', ['childrensTalkSeries' => 'Mission', 'childrensTalkTitle' => 'Mission special'])->call('saveService'))->call('save')->assertDispatched('rota-moved');
+        $other = RotaSeries::factory()->create(['material' => RotaMaterial::ChildrensTalk, 'service' => SermonService::Morning, 'name' => 'Mission']);
+        RotaSeriesItem::factory()->on($this->morning('2027-01-03'))->create(['rota_series_id' => $other->id]);
+        $undo = RotaUndo::of(RotaOperation::query()->sole()->id);
+
+        $this->assertSame(['3 January 2027 now has “Mission special” from another series.'], $undo->problems);
+        $this->assertRefused(RotaEntryChangedElsewhere::class, fn () => app(UndoRotaMove::class)->execute($undo->operation, $this->token(1), $undo->signature, $this->admin));
+        $this->assertSame('Mission special', $this->morning('2027-01-03')->childrens_talk_subject);
+    }
+
+    #[Test]
+    public function an_edit_blocks_an_undo_where_only_the_item_moved_because_the_words_were_the_same(): void
+    {
+        $this->series('2026-12-20', titles: ['Joseph', 'Joseph', 'Joseph', 'Moses']);
+        $this->mover($this->edit('2026-12-20', self::SPECIAL)->call('saveService'))->call('save')->assertDispatched('rota-moved');
+        $operation = RotaOperation::query()->sole();
+        $this->assertSame([], RotaUndo::of($operation->id)->problems);
+        $this->assertNotContains('27 December 2026', array_map(static fn (array $service): string => $service['plan']->sunday->date->format('j F Y'), RotaUndo::of($operation->id)->services));
+
+        // The item moved here from another Sunday, but the service said “Joseph” already.
+        $this->save('2026-12-27', ['childrens_talk_subject' => 'Joseph in Egypt']);
+
+        $this->assertStringStartsWith('27 December 2026 was changed since', implode(' ', RotaUndo::of($operation->id)->problems));
+    }
+
+    #[Test]
+    public function an_undo_looks_up_recorded_dates_once_however_many_sundays_it_covers(): void
+    {
+        $this->series('2026-12-20');
+        $this->mover($this->edit('2026-12-20', self::SPECIAL)->call('saveService'))->call('save');
+        $operation = RotaOperation::query()->sole();
+        $this->assertGreaterThan(4, count(RotaUndo::planIds($operation)));
+
+        $this->mock(RecordedRotaDates::class)->shouldReceive('for')->once()->andReturn([]);
+
+        $this->assertSame([], RotaUndo::of($operation->id)->problems);
+    }
+
+    #[Test]
+    public function a_sermon_with_only_a_passage_is_asked_about_when_the_passage_becomes_another(): void
+    {
+        $this->series('2026-12-20', RotaMaterial::Sermon, titles: [[null, 'Mark 1:1–8'], [null, 'Mark 1:9–15']], name: 'Mark');
+        $before = $this->morning('2026-12-27');
+        $item = $before->seriesItems()->sole();
+
+        $this->assertTrue($item->mayBeReplaced($before, (clone $before)->fill(['passage' => 'Psalm 121'])));
+        $this->assertFalse($item->mayBeReplaced($before, (clone $before)->fill(['passage' => 'Mark 1:9–20'])));
     }
 
     #[Test]
