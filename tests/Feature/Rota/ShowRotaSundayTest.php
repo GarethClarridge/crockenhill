@@ -11,6 +11,7 @@ use App\Enums\ProcessingStatus;
 use App\Enums\RotaRole;
 use App\Livewire\Admin\ChurchServices\ShowChurchService;
 use App\Livewire\Admin\Rota\ManageRota;
+use App\Livewire\Admin\Rota\PlanSeries;
 use App\Livewire\Admin\Rota\ShowRotaSunday;
 use App\Models\CalendarEvent;
 use App\Models\ChurchService;
@@ -21,6 +22,7 @@ use App\Models\InboundEmail;
 use App\Models\MediaProcessingLog;
 use App\Models\Meeting;
 use App\Models\Preacher;
+use App\Models\RotaSeriesItem;
 use App\Models\RotaServicePlan;
 use App\Models\RotaSunday;
 use App\Models\Sermon;
@@ -274,6 +276,20 @@ class ShowRotaSundayTest extends TestCase
             'start_datetime' => self::COMING.' 10:30:00', 'end_datetime' => self::COMING.' 11:45:00',
         ]);
         $this->page()->assertSee('The calendar has this service at Another Church.')->assertDontSee('does not clearly show');
+    }
+
+    #[Test]
+    public function a_series_can_be_planned_and_opened_from_a_service_here(): void
+    {
+        $plan = RotaServicePlan::factory()->on(self::COMING)->create();
+        $page = $this->page()->call('editService', $plan->id)->assertSee('Plan a series')
+            ->call('planSeries', 'sermon')->assertHasNoErrors()->assertSet('editingServiceId', null)->assertSet('planningPlanId', $plan->id)
+            ->assertSeeLivewire(PlanSeries::class);
+
+        $item = RotaSeriesItem::factory()->create(['rota_service_plan_id' => $plan->id, 'title' => null, 'passage' => null]);
+        $page->call('editService', $plan->id)->assertSee('This is part of the series')
+            ->call('showSeries', $item->rota_series_id)->assertSeeHtml('data-rota-series')
+            ->call('closeSeries')->assertSet('openSeriesId', null);
     }
 
     #[Test]

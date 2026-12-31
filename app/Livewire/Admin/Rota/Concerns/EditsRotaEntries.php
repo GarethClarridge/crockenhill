@@ -121,7 +121,7 @@ trait EditsRotaEntries
      */
     protected function editorData(): array
     {
-        $service = $this->editingServiceId === null ? null : RotaServicePlan::query()->with('sunday')->find($this->editingServiceId);
+        $service = $this->editingServiceId === null ? null : RotaServicePlan::query()->with(['sunday', 'seriesItems.series' => fn ($query) => $query->withCount('items')])->find($this->editingServiceId);
         $sunday = $this->editingSundayId === null ? null : RotaSunday::query()->find($this->editingSundayId);
 
         return [
@@ -141,7 +141,7 @@ trait EditsRotaEntries
     {
         return $entry === null
             ? new Collection
-            : RotaChange::query()->where($entry->changeKeys())->latest('id')->limit(50)->get();
+            : RotaChange::query()->with('operation')->where($entry->changeKeys())->latest('id')->limit(50)->get();
     }
 
     /** @return list<array{id: int, name: string}> */
