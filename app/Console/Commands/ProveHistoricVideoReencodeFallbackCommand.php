@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Console\Commands;
 
-use App\Services\Media\Video\HistoricVideoReencodeConcatenator;
+use App\Services\Media\Video\RecordingConcatenator;
 use App\Support\CanonicalJson;
 use App\Support\PrivateEvidenceFile;
 use Illuminate\Console\Command;
@@ -24,7 +24,7 @@ class ProveHistoricVideoReencodeFallbackCommand extends Command
 
     protected $description = 'Prove the isolated historic-video codec-mismatch re-encode fallback';
 
-    public function handle(HistoricVideoReencodeConcatenator $concatenator): int
+    public function handle(RecordingConcatenator $concatenator): int
     {
         $outputPath = null;
 
@@ -38,7 +38,7 @@ class ProveHistoricVideoReencodeFallbackCommand extends Command
 
             $outputPath = storage_path('app/private/historic-temp/reencode-proof-'.bin2hex(random_bytes(8)).'.mp4');
             $this->ensureOutputDirectory($outputPath);
-            $concatenator->concatenate($inputs, $outputPath);
+            $concatenator->reencode($inputs, $outputPath);
             $outputFingerprint = $this->codecFingerprint($outputPath);
             $reportPath = PrivateEvidenceFile::resolve($this->option('report'), 'The re-encode fallback proof report');
             $report = [

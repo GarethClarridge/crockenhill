@@ -32,6 +32,7 @@ enum ProcessingStep: string
     // -------------------------------------------------------------------------
     // Livestream-specific pipeline steps
     // -------------------------------------------------------------------------
+    case JoiningRecordedParts = 'joining_recorded_parts';
     case RmsGeneration = 'rms_generation';
     case Segmentation = 'segmentation';
     case Segmenting = 'segmenting';

@@ -14,6 +14,7 @@ use App\Data\HistoricStagingContext;
 use App\Data\ProcessingManualReviewMetadata;
 use App\Data\ProcessingMetadata;
 use App\Data\ProcessingMetadataCast;
+use App\Data\RecordedParts;
 use App\Data\SermonAnalysis;
 use App\Data\SermonAnalysisCast;
 use App\Data\ServiceSermonAbsence;
@@ -113,6 +114,9 @@ class MediaProcessingLog extends Model
 {
     /** @use HasFactory<MediaProcessingLogFactory> */
     use HasFactory;
+
+    /** `processing_metadata` key: the files the recording was uploaded in, when there was more than one. */
+    public const RECORDED_PARTS_KEY = 'recorded_parts';
 
     public const VIDEO_PROCESSING_MODE_FULL_VIDEO = 'full_video';
 
@@ -2316,6 +2320,19 @@ class MediaProcessingLog extends Model
         });
     }
 
+    /**
+     * The files this run's recording was uploaded in, when there was more than one, in playing order.
+     */
+    public function recordedParts(): ?RecordedParts
+    {
+        return RecordedParts::fromArray(data_get($this->processing_metadata?->toArray(), self::RECORDED_PARTS_KEY));
+    }
+
+    public function awaitsJoiningOfParts(): bool
+    {
+        return $this->recordedParts()?->joined === false;
+    }
+
     public function canUseManualSermonReview(): bool
     {
         return $this->usesSegmentationPipeline();
@@ -2463,6 +2480,8 @@ class MediaProcessingLog extends Model
         if (filled($this->source_file_path)) {
             $tempFiles[] = (string) $this->source_file_path;
         }
+
+        array_push($tempFiles, ...($this->recordedParts()?->paths() ?? []));
 
         if (filled($this->enhanced_audio_file_path)) {
             $tempFiles[] = (string) $this->enhanced_audio_file_path;

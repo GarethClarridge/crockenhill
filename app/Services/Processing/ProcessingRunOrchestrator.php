@@ -15,6 +15,7 @@ use App\Enums\ProcessingStep;
 use App\Enums\StructureRedetectionGrounds;
 use App\Jobs\CleanupTemporaryFiles;
 use App\Jobs\ExtractSermon;
+use App\Jobs\JoinRecordedParts;
 use App\Jobs\PromoteHistoricAssets;
 use App\Jobs\StoreSermonVideo;
 use App\Models\HistoricImportOperation;
@@ -90,6 +91,18 @@ class ProcessingRunOrchestrator
         }
 
         try {
+            if ($processingLog->awaitsJoiningOfParts()) {
+                // Joining starts the run again, and what follows then has one recording to read.
+                $this->dispatchChain(
+                    [new JoinRecordedParts($processingLog)],
+                    $this->livestreamQueue(),
+                    $processingLog,
+                    ProcessingRunFailureHandler::PROFILE_LIVESTREAM,
+                );
+
+                return;
+            }
+
             match ($processingLog->processingPipelineProfile()) {
                 'audio' => $this->dispatchChain(
                     $this->pipelineBuilder->buildAudioPipeline($processingLog),

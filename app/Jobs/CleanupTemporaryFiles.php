@@ -87,9 +87,10 @@ class CleanupTemporaryFiles implements ShouldQueue
             $sourcePath = $this->processingLog->source_file_path;
 
             if ($retentionReasons !== [] && is_string($sourcePath) && $sourcePath !== '') {
-                $tempFiles = array_values(array_filter(
+                // The files a recording was uploaded in are its originals, so they stay as long as it does.
+                $tempFiles = array_values(array_diff(
                     $tempFiles,
-                    static fn (string $path): bool => $path !== $sourcePath,
+                    [$sourcePath, ...($this->processingLog->recordedParts()?->paths() ?? [])],
                 ));
 
                 Log::info('Retaining historic review source until its review obligations resolve', [

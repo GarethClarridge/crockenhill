@@ -74,7 +74,7 @@ class HistoricVideoImporter
         private readonly UnifiedMediaProcessor $processor,
         private readonly HistoricStagingContextRegistry $stagingContextRegistry,
         private readonly HistoricProcessingFingerprint $fingerprints,
-        private readonly HistoricVideoReencodeConcatenator $reencodeConcatenator,
+        private readonly RecordingConcatenator $concatenator,
         private readonly VideoStorageService $videoStorageService,
         private readonly ?HistoricProcessingThroughput $throughput = null,
     ) {}
@@ -1224,29 +1224,17 @@ class HistoricVideoImporter
         ?array $processingFingerprint,
         ?array $executionProfile,
     ): array {
-        $concatPath = $this->buildConcatFile($this->stagedFullPaths($stagedFiles));
-
-        if ($concatPath === null) {
-            return ['tag' => 'error', 'processing_id' => '', 'detail' => 'failed to build FFmpeg concat list'];
-        }
+        $this->ensureTempDir();
 
         $outputRelativePath = self::TEMP_DIR.'/'.Str::uuid().'.mkv';
         $outputPath = Storage::disk($this->historicTempDisk())->path($outputRelativePath);
-        $ffmpegPath = config('media-processing.ffmpeg.ffmpeg_path', '/usr/bin/ffmpeg');
 
-        $cmd = escapeshellarg($ffmpegPath)
-            .' -f concat -safe 0 -i '.escapeshellarg($concatPath['absolute_path'])
-            .' -c copy '.escapeshellarg($outputPath)
-            .' 2>&1';
-
-        exec($cmd, $cmdOutput, $returnCode);
-
-        Storage::disk($this->historicTempDisk())->delete($concatPath['relative_path']);
-
-        if ($returnCode !== 0) {
+        try {
+            $this->concatenator->copy($this->stagedFullPaths($stagedFiles), $outputPath);
+        } catch (\RuntimeException $exception) {
             Storage::disk($this->historicTempDisk())->delete($outputRelativePath);
 
-            return ['tag' => 'error', 'processing_id' => '', 'detail' => 'FFmpeg concat failed: '.implode(' ', array_slice($cmdOutput, -3))];
+            return ['tag' => 'error', 'processing_id' => '', 'detail' => $exception->getMessage()];
         }
 
         try {
@@ -1295,7 +1283,7 @@ class HistoricVideoImporter
         $outputRelativePath = self::TEMP_DIR.'/'.Str::uuid().'.mp4';
         $outputPath = Storage::disk($this->historicTempDisk())->path($outputRelativePath);
         try {
-            $this->reencodeConcatenator->concatenate(
+            $this->concatenator->reencode(
                 $this->stagedFullPaths($stagedFiles),
                 $outputPath,
             );
@@ -1390,24 +1378,6 @@ class HistoricVideoImporter
             serviceOverride: $item['service'],
             serviceDateOverride: $item['date']->toDateString(),
         );
-    }
-
-    /**
-     * @param  list<string>  $files
-     * @return array{absolute_path:string,relative_path:string}|null
-     */
-    private function buildConcatFile(array $files): ?array
-    {
-        $this->ensureTempDir();
-        $relativePath = self::TEMP_DIR.'/concat-'.Str::uuid().'.txt';
-        $listPath = Storage::disk($this->historicTempDisk())->path($relativePath);
-
-        $lines = array_map(fn (string $f) => "file '".addslashes($f)."'", $files);
-        $written = file_put_contents($listPath, implode("\n", $lines)."\n");
-
-        return $written !== false
-            ? ['absolute_path' => $listPath, 'relative_path' => $relativePath]
-            : null;
     }
 
     private function ensureTempDir(): void

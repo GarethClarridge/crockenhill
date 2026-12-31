@@ -128,6 +128,7 @@
                             <x-toggle
                                 label="Whole service"
                                 hint="Turn this on when the recording is the whole service, not just the sermon: for example a week the camera failed, or an old cassette. Songs, readings and other talks are found and cut, and the sermon is cut on the preacher's own words."
+                                x-bind:disabled="$wire.inParts && isPickerClosed()"
                                 wire:model.live="wholeService" />
 
                             <div class="mt-3 text-sm text-gray-600">
@@ -140,11 +141,23 @@
                         </div>
                     @endif
 
+                    @if($this->offersParts)
+                        <div class="rounded-lg border border-gray-200 bg-gray-50 p-4">
+                            <x-toggle
+                                label="Recorded in parts"
+                                hint="Turn this on when the camera or recorder stopped and started again, so the service is in more than one file. Choose all the files together. They are joined and processed as one service."
+                                x-bind:disabled="isPickerClosed()"
+                                wire:model.live="inParts" />
+                        </div>
+                    @endif
+
                     {{-- File Upload Area --}}
                     @if($mediaType)
                         <div>
                             <label class="block text-sm font-medium text-gray-700 mb-2" for="media-file">
-                                @if($mediaType === 'audio')
+                                @if($inParts)
+                                    Upload every part of the service <span class="text-red-500">*</span>
+                                @elseif($mediaType === 'audio')
                                     Upload sermon audio file <span class="text-red-500">*</span>
                                 @elseif($mediaType === 'video')
                                     Upload sermon video file <span class="text-red-500">*</span>
@@ -183,9 +196,15 @@
                                 </p>
                             </x-alert>
 
+                            <x-alert type="error" title="Only one file was chosen." class="mb-4" x-show="uploadProblem === 'one-part'" x-cloak>
+                                <p class="mt-1">
+                                    Choose every part of the service at the same time. If it is all in one file, turn off “Recorded in parts”.
+                                </p>
+                            </x-alert>
+
                             {{-- Drag and Drop Area --}}
                             <div
-                                x-on:change.capture="refuseOversizedFile($event)"
+                                x-on:change.capture="refuseUnusableChoice($event)"
                                 x-on:dragover.prevent="isDragOver = true"
                                 x-on:dragleave.prevent="isDragOver = false"
                                 x-on:drop.prevent="isDragOver = false; handleDrop($event)"
@@ -202,11 +221,11 @@
                                     </svg>
 
                                     @if($mediaFile)
-                                        <p id="media-file-selected" class="text-sm text-gray-600 mb-2">File selected: <strong>{{ $mediaFile->getClientOriginalName() }}</strong></p>
+                                        <p id="media-file-selected" class="text-sm text-gray-600 mb-2">File selected: <strong>{{ collect(\Illuminate\Support\Arr::wrap($mediaFile))->map->getClientOriginalName()->join(', ') }}</strong></p>
                                         <p id="media-file-ready" class="text-sm text-gray-500">Ready to upload</p>
                                     @else
-                                        <p class="text-lg text-gray-600 mb-2">Drop your file here or click to browse</p>
-                                        <p id="media-file-size" class="text-sm text-gray-500">Maximum file size: {{ $maxFileSize ?? 'N/A' }}</p>
+                                        <p class="text-lg text-gray-600 mb-2">{{ $inParts ? 'Drop all the files here or click to browse' : 'Drop your file here or click to browse' }}</p>
+                                        <p id="media-file-size" class="text-sm text-gray-500">{{ $inParts ? 'Maximum size of all the files together' : 'Maximum file size' }}: {{ $maxFileSize ?? 'N/A' }}</p>
                                         <p id="media-file-formats" class="text-sm text-gray-500">Accepted formats: {{ $allowedExtensions ?? 'N/A' }}</p>
                                     @endif
                                 </div>
@@ -222,8 +241,10 @@
                                 </div>
 
                                 <input
+                                    wire:key="media-file-{{ $inParts ? 'parts' : 'whole' }}"
                                     wire:model="mediaFile"
                                     type="file"
+                                    @if($inParts) multiple @endif
                                     id="media-file"
                                     class="sr-only"
                                     accept="{{ $acceptAttribute }}"
@@ -235,7 +256,7 @@
                                 <input type="hidden" x-model="fileModifiedDate" />
                                 <label for="media-file" class="cursor-pointer inline-block align-middle" x-bind:class="{ 'pointer-events-none opacity-50': isPickerClosed() }">
                                     <span class="mt-4 inline-flex items-center rounded-md bg-cbc-teal px-4 py-2 text-white transition-colors duration-200 hover:bg-cbc-teal-dark focus-within:ring-2 focus-within:ring-cbc-teal focus-within:ring-offset-2">
-                                        Choose file
+                                        {{ $inParts ? 'Choose files' : 'Choose file' }}
                                     </span>
                                 </label>
                             </div>
@@ -243,16 +264,27 @@
                             @error('mediaFile')
                                 <p id="media-file-error" class="mt-1 text-sm text-red-600" role="alert">{{ $message }}</p>
                             @enderror
+                            @error('mediaFile.*')
+                                <p class="mt-1 text-sm text-red-600" role="alert">{{ $message }}</p>
+                            @enderror
                         </div>
 
                         @include('livewire.media-upload.progress')
 
                         <p class="text-sm text-gray-500">
-                            Processing starts automatically after the upload finishes.
+                            @if($inParts)
+                                You check the order of the parts after the upload finishes. Nothing is processed before then.
+                            @else
+                                Processing starts automatically after the upload finishes.
+                            @endif
                         </p>
                     @endif
                 </div>
             </x-card>
+        @endif
+
+        @if($parts !== null && ! $this->importIngressBlocked)
+            @include('livewire.media-upload.order')
         @endif
 
         @if($status === \App\Enums\UploadState::AlreadyProcessed && ! $this->importIngressBlocked)
@@ -260,7 +292,7 @@
         @endif
 
         {{-- Processing Status --}}
-        @if(! in_array($status, [\App\Enums\UploadState::Idle, \App\Enums\UploadState::Uploading, \App\Enums\UploadState::AlreadyProcessed], true))
+        @if(! in_array($status, [\App\Enums\UploadState::Idle, \App\Enums\UploadState::Uploading, \App\Enums\UploadState::CheckingParts, \App\Enums\UploadState::AlreadyProcessed], true))
             @include('livewire.media-upload.status')
         @endif
 

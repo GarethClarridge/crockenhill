@@ -5,12 +5,17 @@ declare(strict_types=1);
 namespace App\Services\Sermon;
 
 use App\Data\ProcessingResult;
+use App\Data\RecordedPart;
+use App\Data\RecordedParts;
 use App\Data\ServiceSourceMap;
 use App\Data\ServiceSourcePart;
 use App\Enums\MediaType;
 use App\Enums\ProcessingIntent;
 use App\Enums\SermonService;
+use App\Exceptions\RecordingPartsException;
+use App\Jobs\JoinRecordedParts;
 use App\Models\HistoricImportOperation;
+use App\Models\MediaProcessingLog;
 use App\Services\Media\MediaCodecFingerprint;
 use App\Services\Media\ServiceSourceAssembler;
 use App\Services\Media\SourceMediaCapabilityProbe;
@@ -196,6 +201,76 @@ class LivestreamSegmentationService
             }
         }
 
+    }
+
+    /**
+     * Entry point for a service uploaded in parts from the upload page, already inspected and in order.
+     *
+     * The run is created with its parts and no recording of its own yet: joining them is a queued step
+     * ({@see JoinRecordedParts}), and only then can anything else read it. The parts stay with the run.
+     *
+     * @param  RecordedParts  $parts  in playing order, on the local disk
+     * @param  string  $membershipHash  identity of the ordered membership
+     * @param  array<string, mixed>  $processingMetadata
+     */
+    public function startRecordedParts(RecordedParts $parts, string $membershipHash, MediaType $medium, ?string $clientFileDate = null, ?string $dedupKey = null, ?SermonService $serviceOverride = null, ?string $serviceDateOverride = null, array $processingMetadata = []): ProcessingResult
+    {
+        if ($parts->order === null) {
+            throw new RecordingPartsException('Say which order the parts were recorded in first.');
+        }
+
+        if (! $this->storageService->validateStorageSpace($parts->totalBytes())) {
+            throw new RecordingPartsException('The website does not have enough free space to join these parts. Try again later.');
+        }
+
+        $storedPaths = [];
+        $processingLog = null;
+
+        try {
+            $files = array_map(static fn (RecordedPart $part): UploadedFile => new UploadedFile(
+                Storage::disk('local')->path($part->path), $part->name, null, null, true,
+            ), $parts->parts);
+
+            foreach ($files as $file) {
+                $storedPaths[] = $this->storageService->storeUploadedVideo($file)['temp_path'];
+            }
+
+            $logData = [
+                'file_size' => $parts->totalBytes(),
+                'file_hash' => $membershipHash,
+                'dedup_key' => $dedupKey,
+                'processing_metadata' => [
+                    ...$processingMetadata,
+                    'upload_time' => now()->toISOString(),
+                    MediaProcessingLog::RECORDED_PARTS_KEY => $parts->at($storedPaths)->toArray(),
+                ],
+            ];
+
+            if ($medium === MediaType::Audio) {
+                $logData['processing_intent'] = ProcessingIntent::WholeService;
+            }
+
+            $processingLog = $this->processingInitiator->initiateProcessing(
+                $files[0],
+                $medium,
+                $clientFileDate,
+                $logData,
+                serviceOverride: $serviceOverride,
+                serviceDateOverride: $serviceDateOverride,
+            );
+        } finally {
+            // Once a run names the copies they are its to keep, for a retry.
+            if ($processingLog === null) {
+                $this->storageService->cleanupTemporaryFiles($storedPaths);
+            }
+        }
+
+        $this->orchestrator->start($processingLog);
+
+        return ProcessingResult::success(
+            processingId: $processingLog->processing_id,
+            message: 'The parts will be joined, then processed as one service.'
+        );
     }
 
     /**

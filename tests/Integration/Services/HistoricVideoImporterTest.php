@@ -19,7 +19,7 @@ use App\Services\Media\MediaCodecFingerprint;
 use App\Services\Media\TempDiskSpace;
 use App\Services\Media\Video\HistoricVideoCurationManifest;
 use App\Services\Media\Video\HistoricVideoImporter;
-use App\Services\Media\Video\HistoricVideoReencodeConcatenator;
+use App\Services\Media\Video\RecordingConcatenator;
 use App\Services\Media\Video\VideoStorageService;
 use App\Services\Processing\MediaProcessingRunTransitionService;
 use App\Services\Processing\UnifiedMediaProcessor;
@@ -347,7 +347,7 @@ SH;
             $processor,
             app(HistoricStagingContextRegistry::class),
             app(HistoricProcessingFingerprint::class),
-            app(HistoricVideoReencodeConcatenator::class),
+            app(RecordingConcatenator::class),
             app(VideoStorageService::class),
         ))->import(
             directory: $this->temporaryDirectory,
@@ -477,8 +477,8 @@ SH;
                 'livestream/temp/staged-2.mkv',
             ]));
 
-        $reencode = Mockery::mock(HistoricVideoReencodeConcatenator::class);
-        $reencode->shouldReceive('concatenate')
+        $reencode = Mockery::mock(RecordingConcatenator::class);
+        $reencode->shouldReceive('reencode')
             ->once()
             ->withArgs(function (array $files, string $outputPath) use (&$storedPaths, $firstPath, $secondPath): bool {
                 $this->assertSame($storedPaths, $files);
@@ -1560,7 +1560,7 @@ SH;
             $processor,
             app(HistoricStagingContextRegistry::class),
             app(HistoricProcessingFingerprint::class),
-            app(HistoricVideoReencodeConcatenator::class),
+            app(RecordingConcatenator::class),
             app(VideoStorageService::class),
         );
 
