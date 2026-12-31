@@ -360,16 +360,17 @@ class ProcessingRunOrchestrator
                         $lockedLog->current_step,
                     );
                     $lockedLog->refresh();
-                    $metadata = $lockedLog->processing_metadata?->toArray() ?? [];
                 }
 
-                $metadata['historic_tail_recovery'] = [
+                $tailClaim = [
                     'operation_id' => $operation->operation_id,
                     'processing_id' => $lockedLog->processing_id,
                     'job_key' => $lockedLog->historicImportJobKey(),
                     'claimed_at' => now()->toISOString(),
                 ];
-                $lockedLog->forceFill(['processing_metadata' => $metadata])->save();
+                $lockedLog->writeProcessingMetadata(
+                    static fn (array $metadata): array => [...$metadata, 'historic_tail_recovery' => $tailClaim],
+                );
 
                 $pipeline = $lockedLog->processingPipelineProfile();
                 $this->dispatchChain(
@@ -1289,30 +1290,31 @@ class ProcessingRunOrchestrator
             return;
         }
 
-        $metadata = $processingLog->processing_metadata?->toArray() ?? [];
-        $historicImport = $metadata['historic_import'] ?? null;
+        $historicImport = $processingLog->processing_metadata?->toArray()['historic_import'] ?? null;
 
         if (! is_array($historicImport) || ! is_string($historicImport['job_key'] ?? null)) {
             return;
         }
 
-        $queue = $historicImport['queue'] ?? [];
-        $queue = is_array($queue) ? $queue : [];
+        $dispatched = [];
 
         if ($mainChainId !== null) {
-            $queue['main_chain_id'] = $mainChainId;
+            $dispatched['main_chain_id'] = $mainChainId;
         }
 
         if ($fanOutBatchId !== null) {
-            $queue['fan_out_batch_id'] = $fanOutBatchId;
+            $dispatched['fan_out_batch_id'] = $fanOutBatchId;
         }
 
         if ($mainChainDispatched) {
-            $queue['main_chain_dispatched_at'] = now()->toISOString();
+            $dispatched['main_chain_dispatched_at'] = now()->toISOString();
         }
 
-        $historicImport['queue'] = $queue;
-        $metadata['historic_import'] = $historicImport;
-        $processingLog->forceFill(['processing_metadata' => $metadata])->save();
+        $processingLog->writeProcessingMetadata(static function (array $metadata) use ($dispatched): array {
+            $queue = $metadata['historic_import']['queue'] ?? [];
+            $metadata['historic_import']['queue'] = [...(is_array($queue) ? $queue : []), ...$dispatched];
+
+            return $metadata;
+        });
     }
 }

@@ -243,17 +243,14 @@ class IdentifySpeaker extends ProcessingJob implements ShouldQueue
      */
     private function storeDecision(string $outcome, ?string $reason = null, array $details = []): void
     {
-        $current = $this->processingLog->processing_metadata?->toArray() ?? [];
-
-        $current['speaker_identification'] = array_merge(
-            [
+        $this->processingLog->writeProcessingMetadata(static fn (array $metadata): array => [
+            ...$metadata,
+            'speaker_identification' => [
                 'outcome' => $outcome,
                 'reason' => $reason,
                 'decided_at' => now()->toISOString(),
+                ...$details,
             ],
-            $details
-        );
-
-        $this->processingLog->update(['processing_metadata' => $current]);
+        ]);
     }
 }

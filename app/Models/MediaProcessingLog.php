@@ -51,6 +51,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
@@ -1698,26 +1699,31 @@ class MediaProcessingLog extends Model
      *
      * The mutation receives the fresh array and returns the array to store, so a
      * writer that removes a key expresses that as plainly as one that sets it.
-     * The re-read narrows the window rather than closing it; these writes are
-     * infrequent and sequential within a step, and a genuinely concurrent writer
-     * still needs a column-level merge.
-     *
-     * Public because the writers that still need converting are not all on this
-     * model: roughly thirty job- and service-level sites still read
-     * `processing_metadata`, mutate the array and save a held instance, and each
-     * is the same lost update waiting to happen. They convert to this.
+     * The row stays locked from the read to the save, so two writers at once
+     * each keep the other's part. Every write to a stored run's metadata goes
+     * through here; `ProcessingMetadataWritersTest` refuses a new one that does
+     * not (#1506).
      *
      * @param  callable(array<string, mixed>): array<string, mixed>  $mutate
+     * @param  array<string, mixed>  $attributes  Other columns to save with it
      */
-    public function writeProcessingMetadata(callable $mutate): void
+    public function writeProcessingMetadata(callable $mutate, array $attributes = []): void
     {
-        $stored = $this->exists
-            ? static::query()->whereKey($this->getKey())->first()?->processing_metadata?->toArray()
-            : null;
+        DB::transaction(function () use ($mutate, $attributes): void {
+            $stored = $this->exists
+                ? static::query()->whereKey($this->getKey())->lockForUpdate()->first()
+                : null;
 
-        $metadata = $mutate($stored ?? $this->processing_metadata?->toArray() ?? []);
+            if ($stored !== null) {
+                // Compared with the row rather than with this copy, or a change that puts back what
+                // this copy last read would look like no change and never be saved.
+                $this->original['processing_metadata'] = $stored->getRawOriginal('processing_metadata');
+            }
 
-        $this->forceFill(['processing_metadata' => $metadata])->save();
+            $metadata = $mutate(($stored ?? $this)->processing_metadata?->toArray() ?? []);
+
+            $this->forceFill([...$attributes, 'processing_metadata' => $metadata])->save();
+        });
     }
 
     /**

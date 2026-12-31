@@ -916,7 +916,8 @@ class RetiredRunPurge
                 'left' => $plan['left'],
             ];
 
-            $run->forceFill(['processing_metadata' => $metadata] + array_fill_keys(self::SCRUBBED_COLUMNS, null))->save();
+            // The whole record on purpose: `$metadata` was built above from this row, locked, without what is scrubbed.
+            $run->writeProcessingMetadata(static fn (): array => $metadata, array_fill_keys(self::SCRUBBED_COLUMNS, null));
         });
     }
 
