@@ -180,7 +180,7 @@ class WeeklyMeetingCalendar
         // A date the sync left out an event on may have an old copy of it, so it is not given as the return.
         $backOn = $next === null || $sync->skipped($next->start_datetime->toDateString()) ? null : $this->ukDay($next);
         for ($between = $date->addWeek(); $backOn !== null && $between->lt($backOn); $between = $between->addWeek()) {
-            if ($sync->skipped($between->toDateString()) || $this->mayBeOn($between, $slug, $usual)) {
+            if ($sync->skipped($between->toDateString()) || $sync->failedBetween($between->startOfWeek(CarbonInterface::MONDAY)->toDateString(), $between->endOfWeek(CarbonInterface::SUNDAY)->toDateString()) || $this->mayBeOn($between, $slug, $usual)) {
                 $backOn = null;
             }
         }
@@ -197,6 +197,8 @@ class WeeklyMeetingCalendar
 
         if ($others->isEmpty()) {
             $isOff = $isEstablished
+                // A private event is no sign that the meeting moved to its day, but one that failed to copy may be the meeting.
+                && ! $sync->failedBetween($date->startOfWeek(CarbonInterface::MONDAY)->toDateString(), $date->endOfWeek(CarbonInterface::SUNDAY)->toDateString())
                 && ! $this->mayBeElsewhereInWeek($date, $slug, $usual)
                 && ($cancelled->isNotEmpty() || ! $this->isSlotTaken($date, $usual));
 

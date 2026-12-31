@@ -303,6 +303,36 @@ class WeeklyMeetingNoticeTest extends TestCase
         $this->assertSame('Bible study Group 2 is not meeting today, Tuesday 12 January. Back on Tuesday 19 January. Bible study Group 3 is not meeting on Wednesday 13 January. Back on Wednesday 27 January.', $this->message('bible-study'));
     }
 
+    /** Group 1 meets in the afternoon, so by Tuesday evening its next meeting is a week after the others'. */
+    #[Test]
+    public function groups_off_in_different_weeks_each_have_their_own_notice(): void
+    {
+        $this->everyMeeting(['Group 2' => null, 'Group 3' => null]);
+        CalendarEvent::query()->where('title', 'Bible study: Group 1')->whereDate('start_datetime', '2027-01-19')->delete();
+        $this->at('2027-01-12 17:00');
+
+        $this->assertSame(
+            'Bible study Group 1 is not meeting on Tuesday 19 January. Back on Tuesday 26 January. Bible study Group 2 is not meeting today, Tuesday 12 January. Back on Tuesday 19 January. Bible study Group 3 is not meeting on Wednesday 13 January. Back on Wednesday 20 January.',
+            $this->message('bible-study'),
+        );
+    }
+
+    /** Baby Talk is gone from Wednesday, and Thursday has an event that could not be copied: perhaps Baby Talk. */
+    #[Test]
+    public function a_meeting_missing_in_a_week_with_an_event_that_failed_to_copy_is_not_called_off(): void
+    {
+        $this->everyMeeting(['baby-talk' => null]);
+        CalendarSync::query()->sole()->update(['skipped_dates' => ['2027-01-14'], 'failed_dates' => ['2027-01-14']]);
+        $this->assertNull($this->message('baby-talk'));
+
+        // A private event is left out on purpose.
+        CalendarSync::query()->sole()->update(['skipped_dates' => ['2027-01-14'], 'failed_dates' => []]);
+        $this->assertNotNull($this->message('baby-talk'));
+
+        CalendarSync::query()->sole()->update(['skipped_dates' => ['2027-01-18'], 'failed_dates' => ['2027-01-18']]);
+        $this->assertNotNull($this->message('baby-talk'));
+    }
+
     #[Test]
     #[DataProvider('sharedGroupWeeks')]
     public function a_group_that_may_be_meeting_with_another_is_not_called_off(string $title): void

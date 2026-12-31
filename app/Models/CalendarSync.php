@@ -42,6 +42,7 @@ class CalendarSync extends Model
         ];
     }
 
+    /** Whether an event it should have copied was left out on any of these days, the last included. */
     public function failedBetween(string $first, string $last): bool
     {
         return array_any($this->failed_dates ?? [], fn (string $date): bool => $date >= $first && $date <= $last);
