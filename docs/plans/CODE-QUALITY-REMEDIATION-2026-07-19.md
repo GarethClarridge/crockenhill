@@ -309,7 +309,14 @@ zero validation calls, four validation attributes total. Procedure:
    this plan and ask the maintainer whether to fix incrementally (flag on in `testing` env only
    first) or drop the idea. Do not merge a red suite.
 
-### 4c. Invert the two `environment('testing')` branches (F2.5)
+### 4c. Invert the two `environment('testing')` branches (F2.5) — **DONE 31 December 2026 (#1428)**
+
+> **Completion note.** All three branches are gone, so tests run the same code as the live site.
+> `StorageAdapterHelper::createFFMpeg()` always returns FFmpeg (a test that needs none fakes the helper, as
+> several already did), and the `RequiresFfmpeg` trait went with the null it guarded. `SitemapService` uses the
+> test token whenever one is set. `VideoSegmentationService` takes an optional `FFProbe`, like
+> `ExtractedMediaDurationProbe`, so its made-up test metadata is deleted and its two tests now check real
+> behaviour with a fake probe. The three `AppServiceProvider` hooks stay.
 
 - `app/Services/Processing/StorageAdapterHelper.php:234` and
   `app/Services/Public/SitemapService.php:229`: replace the env check with an injected/config
