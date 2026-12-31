@@ -173,6 +173,55 @@ class SundayRotaTest extends DuskTestCase
         $this->assertSame(['Dan Done', 'Jo Done'], [$inDecember?->refresh()->preacher_name, $inJanuary?->refresh()->preacher_name]);
     }
 
+    public function test_an_admin_chooses_a_school_term_and_edits_a_holiday_sunday_in_the_next_one(): void
+    {
+        app(AddRotaSundays::class)->execute(RotaDateRange::term('summer-2027'));
+        $plan = RotaServicePlan::forService('2027-05-30', SermonService::Morning);
+        $plan?->sunday->update(['notes' => 'Church lunch']);
+        $label = 'Half term, bank holiday weekend';
+        $row = fn (string $layout): string => "[data-rota-{$layout}] [wire\\:key$='-{$plan?->rota_sunday_id}']";
+
+        $this->browse(function (Browser $browser) use ($plan, $label, $row): void {
+            $browser->loginAs(User::factory()->crockenhillAdmin()->create())
+                ->visit('/admin/rota')
+                ->waitForText('Choose dates')
+                ->press('Choose dates')
+                ->waitFor('#chosenTerm')
+                ->select('#chosenTerm', 'spring-2027')
+                ->waitUntil("location.search === '?dates=spring-2027'")
+                ->waitForText('Spring 2027: 3 January to 4 April 2027')
+                ->click("button[wire\\:click='nextDates']")
+                ->waitUntil("location.search === '?dates=summer-2027'")
+                ->waitForText('Summer 2027: 11 April to 22 August 2027')
+                ->assertSelected('#chosenTerm', 'summer-2027')
+                ->assertScript("return document.querySelectorAll('[data-rota-table] tbody tr').length", 20)
+                ->assertSeeIn($row('table'), $label)
+                ->assertSeeIn($row('table'), 'Church lunch')
+                ->click("[data-rota-table] button[wire\\:click='editService({$plan?->id})']")
+                ->waitFor('[data-rota-editor]')
+                ->type('#serviceForm-visitingPreacher', 'Vic Visitor')
+                ->press('Save')
+                ->waitUntilMissing('[data-rota-editor]')
+                ->waitForTextIn($row('table'), 'Vic Visitor')
+                ->assertSeeIn($row('table'), $label)
+                ->assertScript('return location.search', '?dates=summer-2027')
+                ->tap(fn (Browser $browser) => $this->emulateMedia($browser, 'print'))
+                ->assertSeeIn($row('table'), $label)
+                ->assertMissing('#chosenTerm')
+                ->tap(fn (Browser $browser) => $this->emulateMedia($browser, ''))
+                ->resize(390, 844)
+                ->waitFor($row('cards'))
+                ->scrollIntoView($row('cards'))
+                ->assertSeeIn($row('cards'), $label)
+                ->assertScript('return document.documentElement.scrollWidth <= window.innerWidth')
+                ->refresh()
+                ->waitForText('Summer 2027: 11 April to 22 August 2027')
+                ->resize(1920, 1080);
+        });
+
+        $this->assertSame('Vic Visitor', $plan?->refresh()->preacher_name);
+    }
+
     public function test_a_phone_shows_a_sunday_the_gaps_filter_hides_from_its_calendar_warning(): void
     {
         $coming = CarbonImmutable::now('Europe/London')->next(CarbonImmutable::SUNDAY);

@@ -21,6 +21,7 @@
             <section class="flex flex-wrap items-center gap-x-4 gap-y-1" aria-labelledby="sunday-notes-heading">
                 <h2 id="sunday-notes-heading" class="font-semibold text-gray-900">Notes</h2>
                 <p @class(['text-gray-600' => ! $sunday->notes])>{{ $sunday->notes ?? 'None' }}</p>
+                @include('livewire.admin.rota.partials.date-label')
                 @include('livewire.admin.rota.partials.note-button')
                 @if($sunday->latestChange)
                     <p class="text-xs text-gray-600" data-print-hide>Changed by {{ $sunday->latestChange->byline() }}</p>

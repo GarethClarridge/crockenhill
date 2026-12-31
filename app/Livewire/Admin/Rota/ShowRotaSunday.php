@@ -17,6 +17,7 @@ use App\Models\RotaSunday;
 use App\Presenters\RotaServiceRecordPresenter;
 use App\Queries\RotaCalendarDisagreements;
 use App\Services\Calendar\SundayServiceCalendar;
+use App\Services\Rota\RotaDateLabels;
 use Carbon\CarbonImmutable;
 use Illuminate\View\View;
 use InvalidArgumentException;
@@ -99,6 +100,7 @@ class ShowRotaSunday extends Component
             'calendarWarnings' => $isComing ? $disagreements->for($found) : [],
             'otherService' => ChurchService::query()->whereDate('date', $this->date)->where('service', SermonService::Other)->first(),
             'rotaUrl' => $this->rotaUrl($day),
+            'dateLabels' => app(RotaDateLabels::class),
             ...$this->editorData(),
         ])->layout('layouts.admin', [
             'title' => $day->format('l j F Y').' — Sunday rota',

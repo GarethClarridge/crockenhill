@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Data;
 
+use App\Services\Rota\KentSchoolTerms;
 use Carbon\CarbonImmutable;
 use InvalidArgumentException;
 
@@ -21,8 +22,16 @@ final readonly class RotaDateRange
 
     private const int MOST_DAYS = 366;
 
-    /** @param  int|null  $wholeYear  Only when a year was asked for, never when two dates happen to span one */
-    private function __construct(public CarbonImmutable $from, public CarbonImmutable $to, private ?int $wholeYear = null) {}
+    /**
+     * @param  int|null  $wholeYear  Only when a year was asked for, never when two dates happen to span one
+     * @param  SchoolTerm|null  $term  Likewise, only when a term was asked for
+     */
+    private function __construct(
+        public CarbonImmutable $from,
+        public CarbonImmutable $to,
+        private ?int $wholeYear = null,
+        public ?SchoolTerm $term = null,
+    ) {}
 
     /** The usual view: the Sunday before the coming one, until six months after the coming one. */
     public static function upcoming(): self
@@ -39,7 +48,7 @@ final readonly class RotaDateRange
     }
 
     /**
-     * The range for the rota page's address: a year, two dates, or nothing for the usual view, which
+     * The range for the rota page's address: a year, a school term, two dates, or nothing for the usual view, which
      * goes on following the coming Sunday. {@see self::key()} writes it.
      *
      * @throws InvalidArgumentException With the reason, when these dates can't be shown
@@ -49,8 +58,20 @@ final readonly class RotaDateRange
         return match (true) {
             $key === '' => self::upcoming(),
             ctype_digit($key) => self::year((int) $key),
+            preg_match('/\A[a-z]+-\d{4}\z/', $key) === 1 => self::term($key),
             default => self::between(...array_pad(explode('_', $key, 2), 2, '')),
         };
+    }
+
+    /**
+     * @param  string  $key  Such as “spring-2027”
+     *
+     * @throws InvalidArgumentException With the reason, when these dates can't be shown
+     */
+    public static function term(string $key): self
+    {
+        return self::ofTerm(app(KentSchoolTerms::class)->find($key))
+            ?? throw new InvalidArgumentException('That term can’t be shown until more of Kent’s school dates are added.');
     }
 
     /** @throws InvalidArgumentException With the reason, when these dates can't be shown */
@@ -126,13 +147,13 @@ final readonly class RotaDateRange
         return $this->to->lt($today) ? null : new self($this->from->max($today), $this->to);
     }
 
-    /** The range that starts the day after this one ends, or null when it is too far ahead. */
+    /** The range that starts the day after this one ends, or the next term. Null when it is too far ahead. */
     public function next(): ?self
     {
         return $this->adjacent(1);
     }
 
-    /** The range that ends the day before this one starts, or null when it is too long ago. */
+    /** The range that ends the day before this one starts, or the term before. Null when it is too long ago. */
     public function previous(): ?self
     {
         return $this->adjacent(-1);
@@ -153,12 +174,22 @@ final readonly class RotaDateRange
         return $this->from->equalTo($other->from) && $this->to->equalTo($other->to);
     }
 
-    /** The shortest form of the range for an address, such as “2027” or “2026-12-01_2027-01-31”. */
+    /** The shortest form of the range for an address, such as “2027”, “spring-2027” or “2026-12-01_2027-01-31”. */
     public function key(): string
     {
+        if ($this->term !== null) {
+            return $this->term->key;
+        }
+
         return $this->equals(self::upcoming())
             ? ''
             : (string) ($this->wholeYear() ?? "{$this->from->toDateString()}_{$this->to->toDateString()}");
+    }
+
+    /** The dates in words, after the name of the term if they are one. */
+    public function title(): string
+    {
+        return ($this->term === null ? '' : "{$this->term->name}: ").$this->inWords();
     }
 
     /** Both dates in words, such as “27 December 2026 to 3 July 2027”. */
@@ -173,9 +204,13 @@ final readonly class RotaDateRange
         };
     }
 
-    /** The year beside a year, and otherwise as many days as this one, so that going back undoes going on. */
+    /** The term beside a term, the year beside a year, and otherwise as many days as this one, so that going back undoes going on. */
     private function adjacent(int $direction): ?self
     {
+        if ($this->term !== null) {
+            return self::ofTerm(app(KentSchoolTerms::class)->beside($this->term, $direction));
+        }
+
         $days = $direction * ((int) $this->from->diffInDays($this->to) + 1);
 
         try {
@@ -185,6 +220,11 @@ final readonly class RotaDateRange
         } catch (InvalidArgumentException) {
             return null;
         }
+    }
+
+    private static function ofTerm(?SchoolTerm $term): ?self
+    {
+        return $term?->to === null ? null : new self($term->from, $term->to, term: $term);
     }
 
     private static function endOfYear(int $yearsAhead): CarbonImmutable
