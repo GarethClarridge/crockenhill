@@ -6,6 +6,7 @@ namespace Tests\Feature;
 
 use App\Contracts\TranscriptionServiceInterface;
 use App\Enums\ProcessingStatus;
+use App\Jobs\CleanupTemporaryFiles;
 use App\Jobs\CreateSermonRecord;
 use App\Jobs\ProcessTranscriptWithAI;
 use App\Jobs\TranscribeAudio;
@@ -388,6 +389,10 @@ class SermonProcessingErrorHandlingTest extends TestCase
             'status' => ProcessingStatus::Processing,
             'current_step' => 'transcribing_audio',
         ]);
+
+        // Work still queued means the run has not stopped.
+        Queue::fake();
+        dispatch(new CleanupTemporaryFiles(MediaProcessingLog::factory()->create()))->onQueue('livestream-processing');
 
         // Test retry
         $result = $service->retry('active-test-id');

@@ -26,6 +26,7 @@ use App\Jobs\ProposeSectionTalkTypes;
 use App\Jobs\TranscribeAudio;
 use App\Jobs\TranscribeFullService;
 use App\Jobs\TranscribeOutputEdges;
+use App\Models\MediaProcessingLog;
 use RuntimeException;
 
 /**
@@ -196,6 +197,19 @@ final class HistoricProcessingThroughput
         }
 
         return $this->queueForClass($jobClass);
+    }
+
+    /**
+     * The queue for a job of this run that another job dispatches: the calibrated stage for a run of
+     * the import, otherwise the livestream queue. Every run asks here, so no job decides it.
+     *
+     * @param  class-string  $jobClass
+     */
+    public function queueForRun(MediaProcessingLog $run, string $jobClass): string
+    {
+        return $run->historic_import_operation_id === null
+            ? $this->historicQueueFor($jobClass) ?? (string) config('media-processing.queues.livestream', 'livestream-processing')
+            : $this->queueForClass($jobClass);
     }
 
     /**
