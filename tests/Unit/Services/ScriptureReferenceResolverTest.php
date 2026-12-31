@@ -390,13 +390,12 @@ class ScriptureReferenceResolverTest extends TestCase
     }
 
     /** A link's own wording is its search address, so it must read back as the same verses. */
-    #[DataProvider('typedPassages')]
-    public function test_a_passages_wording_reads_back_as_the_same_verses(string $text): void
+    public function test_a_passages_wording_reads_back_as_the_same_verses(): void
     {
-        foreach ($this->resolver->spans($text) as $span) {
-            $this->assertEquals([$span], $this->resolver->spans($span->reference));
+        foreach (self::typedPassages() as [$text]) {
+            foreach ($this->resolver->spans($text) as $span) {
+                $this->assertEquals([$span], $this->resolver->spans($span->reference));
+            }
         }
-
-        $this->addToAssertionCount(1);
     }
 }
