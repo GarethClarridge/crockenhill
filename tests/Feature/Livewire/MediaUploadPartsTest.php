@@ -67,12 +67,12 @@ class MediaUploadPartsTest extends TestCase
     public function parts_are_offered_only_for_a_whole_service(): void
     {
         Livewire::test(MediaUpload::class)
-            ->set('mediaType', 'video')->assertDontSee('Recorded in parts')
-            ->set('mediaType', 'audio')->assertDontSee('Recorded in parts')
-            ->set('wholeService', true)->assertSee('Recorded in parts')
+            ->set('mediaType', 'video')->assertDontSeeHtml('id="inParts"')
+            ->set('mediaType', 'audio')->assertDontSeeHtml('id="inParts"')
+            ->set('wholeService', true)->assertSeeHtml('id="inParts"')
             ->set('inParts', true)->assertSeeHtml('multiple')
             ->set('wholeService', false)->assertSet('inParts', false)->assertDontSeeHtml('multiple')
-            ->set('mediaType', 'livestream')->assertSee('Recorded in parts')
+            ->set('mediaType', 'livestream')->assertSeeHtml('id="inParts"')
             ->set('inParts', true)
             ->set('mediaType', 'video')->assertSet('inParts', false);
     }

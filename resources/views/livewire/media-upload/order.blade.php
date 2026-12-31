@@ -23,14 +23,18 @@
                         <p class="break-all font-medium text-gray-900">{{ $index + 1 }}. {{ $part->name }}</p>
                         <p class="text-sm text-gray-600">
                             @if($part->startedAt)
-                                Started {{ $part->startedAt->setTimezone('Europe/London')->format('j F Y, H:i:s') }} ·
+                                {{ $part->startSource === \App\Data\RecordedPart::TIME_FROM_NAME ? 'Started' : 'File dated' }} {{ $part->startedAt->setTimezone('Europe/London')->format('j F Y, H:i:s') }} ·
                             @endif
                             {{ \App\Support\ServiceTimestamp::format($part->durationSeconds) }} long
                         </p>
                     </div>
                     <div class="flex gap-2">
-                        <x-form-button type="button" variant="outline" size="sm" wire:click="movePart({{ $index }}, -1)" :disabled="$loop->first" aria-label="Move {{ $part->name }} earlier">Earlier</x-form-button>
-                        <x-form-button type="button" variant="outline" size="sm" wire:click="movePart({{ $index }}, 1)" :disabled="$loop->last" aria-label="Move {{ $part->name }} later">Later</x-form-button>
+                        @unless($loop->first)
+                            <x-form-button type="button" variant="outline" size="sm" wire:click="movePart({{ $index }}, -1)" aria-label="Move {{ $part->name }} earlier">Earlier</x-form-button>
+                        @endunless
+                        @unless($loop->last)
+                            <x-form-button type="button" variant="outline" size="sm" wire:click="movePart({{ $index }}, 1)" aria-label="Move {{ $part->name }} later">Later</x-form-button>
+                        @endunless
                     </div>
                 </div>
             </li>

@@ -120,6 +120,18 @@ class RecordedPartInspectorTest extends TestCase
     }
 
     #[Test]
+    public function a_time_in_the_file_gives_no_gap_when_the_camera_may_have_stamped_the_end(): void
+    {
+        $parts = $this->inspect([
+            $this->video('a.mp4', 2, creationTime: '2026-06-07T09:30:00Z'),
+            $this->video('b.mp4', 70, creationTime: '2026-06-07T09:40:00Z'),
+        ]);
+
+        $this->assertSame(RecordedParts::ORDER_FROM_TIMES, $parts->order);
+        $this->assertSame([null], $parts->gaps());
+    }
+
+    #[Test]
     public function a_time_in_a_name_is_the_churchs_own_time(): void
     {
         $parts = $this->inspect([$this->audio('2026-06-07 10-30-00.wav'), $this->audio('2026-06-07 10-31-00.wav')], MediaType::Audio);

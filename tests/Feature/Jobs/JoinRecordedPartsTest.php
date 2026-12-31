@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Jobs;
 
+use App\Actions\DeleteLivestreamUpload;
 use App\Data\ProcessingResult;
 use App\Data\RecordedParts;
 use App\Enums\MediaType;
@@ -289,6 +290,19 @@ class JoinRecordedPartsTest extends TestCase
         $run->fresh()->update(['status' => ProcessingStatus::Completed, 'current_step' => 'completed']);
         (new CleanupTemporaryFiles($run->fresh()))->handle(app(VideoStorageService::class));
         Storage::disk('local')->assertMissing($kept);
+    }
+
+    #[Test]
+    public function deleting_the_upload_deletes_its_parts(): void
+    {
+        $run = $this->startVideoRun();
+        $this->join($run);
+
+        $run->fresh()->update(['status' => ProcessingStatus::Cancelled]);
+        app(DeleteLivestreamUpload::class)->execute($run->fresh());
+
+        $this->assertDatabaseCount('media_processing_logs', 0);
+        $this->assertSame([], Storage::disk('local')->files('livestream/temp'));
     }
 
     /** @param  list<string>  $secondPart  extra output arguments that change its format */

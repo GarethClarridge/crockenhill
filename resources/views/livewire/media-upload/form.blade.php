@@ -308,6 +308,7 @@
                     <p><strong>Audio only</strong> for a clean sermon recording, <strong>Sermon video</strong> for a pre-edited clip, <strong>Full livestream</strong> for the whole service.</p>
                     <p>Livestream filenames like <code class="rounded bg-gray-100 px-1">2026-02-22 AM.mp4</code> let the pipeline match the recording to its service automatically.</p>
                     <p>If a file has been processed before, you are asked before it is processed again. Most older recordings can't be recognised this way.</p>
+                    <p>If the camera or recorder stopped during the service, turn on <strong>Recorded in parts</strong> and choose all the files together. It is offered for a full livestream and for whole-service audio.</p>
                     <p>You can leave this page once the upload finishes — processing continues in the background and progress is shown on the service page.</p>
                 </div>
             </x-card>

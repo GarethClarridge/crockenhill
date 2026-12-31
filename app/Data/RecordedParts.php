@@ -21,6 +21,9 @@ final readonly class RecordedParts
     /** Parts further apart than this are not taken to be one service on their times alone. */
     public const float LONGEST_GAP_SECONDS = 7200.0;
 
+    /** How wrong a gap read from a finishing time may be and still be told as "about". */
+    private const float STAMP_TOLERANCE_SECONDS = 60.0;
+
     /**
      * @param  non-empty-list<RecordedPart>  $parts  in playing order
      * @param  string|null  $order  how the order is known; null when nothing settles it and a person must
@@ -37,22 +40,36 @@ final readonly class RecordedParts
     /**
      * The time missing before each part after the first, in seconds. Null where it is not known.
      *
+     * Some cameras stamp a file when it is finished, not when it is started. That reads the gap wrong by the
+     * difference between the two parts' lengths, so a time from inside a file gives one only when they are alike.
+     *
      * @return list<float|null>
      */
     public function gaps(): array
     {
-        $gaps = [];
-
-        foreach (array_slice($this->parts, 1) as $index => $part) {
+        return array_map(function (RecordedPart $part, int $index): ?float {
             $before = $this->parts[$index];
-            $gap = $part->startedAt !== null && $before->startedAt !== null && $part->startSource === $before->startSource
-                ? $before->startedAt->diffInMilliseconds($part->startedAt, false) / 1000 - $before->durationSeconds
-                : null;
 
-            $gaps[] = $gap !== null && $gap >= -self::OVERLAP_TOLERANCE_SECONDS && $gap <= self::LONGEST_GAP_SECONDS ? max(0.0, $gap) : null;
+            return $part->startSource === RecordedPart::TIME_FROM_FILE
+                && abs($part->durationSeconds - $before->durationSeconds) > self::STAMP_TOLERANCE_SECONDS
+                ? null
+                : self::between($before, $part);
+        }, array_slice($this->parts, 1), array_keys(array_slice($this->parts, 1)));
+    }
+
+    /**
+     * The seconds between the end of one part and the start of another, as their times read. Null when they
+     * cannot be compared, overlap, or are too far apart to be one service.
+     */
+    public static function between(RecordedPart $before, RecordedPart $after): ?float
+    {
+        if ($before->startedAt === null || $after->startedAt === null || $before->startSource !== $after->startSource || $after->startedAt <= $before->startedAt) {
+            return null;
         }
 
-        return $gaps;
+        $gap = $before->startedAt->diffInMilliseconds($after->startedAt, false) / 1000 - $before->durationSeconds;
+
+        return $gap >= -self::OVERLAP_TOLERANCE_SECONDS && $gap <= self::LONGEST_GAP_SECONDS ? max(0.0, $gap) : null;
     }
 
     /**
