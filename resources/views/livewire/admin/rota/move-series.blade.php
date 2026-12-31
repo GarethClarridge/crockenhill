@@ -83,7 +83,8 @@
                     @endif
                 </section>
             @endforeach
-            @if($plan)
+            @if(count($edit) > 3)
+                {{-- More than the words, so it came from the service's form. --}}
                 <p class="text-sm text-gray-600">Anything else you changed on this service is saved at the same time.</p>
             @endif
 

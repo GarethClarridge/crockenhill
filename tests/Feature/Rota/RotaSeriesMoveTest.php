@@ -311,7 +311,7 @@ class RotaSeriesMoveTest extends TestCase
         $page = $this->mover($this->edit('2027-01-03', self::SPECIAL)->call('saveService'))
             ->set('withSpeakers.childrens_talk', true)
             ->assertSee($problem)->assertDontSee('Save all of this')
-            ->call('save')->assertNotDispatched('rota-moved');
+            ->call('save')->assertNotDispatched('rota-moved')->assertDontSee('The rota has changed');
         $this->assertSame($rows, $this->rows());
 
         $page->set('withSpeakers.childrens_talk', false)->assertDontSee($problem)->assertSee('Save all of this')->call('save')->assertDispatched('rota-moved');

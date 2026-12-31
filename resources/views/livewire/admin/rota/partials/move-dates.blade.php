@@ -14,12 +14,8 @@
                         @foreach([['Now', $date->before, $date->speakerBefore], ['After', $date->after, $date->speakerAfter]] as [$heading, $has, $speaker])
                             <p>
                                 <span class="inline-block w-12 text-gray-600 sm:sr-only">{{ $heading }}<span class="sr-only">:</span></span>
-                                <span @class(['text-gray-600' => $loop->first])>{{ $has }}</span>
-                                @if($loop->last && $date->changesSpeaker())
-                                    <span class="font-medium">, by {{ $speaker ?? 'nobody yet' }}</span>
-                                @elseif($speaker)
-                                    <span class="text-gray-600">, by {{ $speaker }}</span>
-                                @endif
+                                @php($changesHere = $loop->last && $date->changesSpeaker())
+                                <span @class(['text-gray-600' => $loop->first])>{{ $has }}</span>@if($changesHere || $speaker)<span @class(['font-medium' => $changesHere, 'text-gray-600' => ! $changesHere])>, by {{ $speaker ?? 'nobody yet' }}</span>@endif
                             </p>
                         @endforeach
                     @endif

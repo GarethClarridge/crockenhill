@@ -77,7 +77,8 @@ class MoveSeries extends Component
 
         $user = auth()->user();
 
-        if (! $user instanceof User) {
+        // The page offers no save while something is in the way, but Enter in the form still sends one.
+        if (! $user instanceof User || $this->move()?->canBeSaved() === false) {
             return;
         }
 
@@ -95,7 +96,11 @@ class MoveSeries extends Component
             return;
         }
 
-        $this->success('Rota updated');
+        // The page says so itself after a move, beside the way to undo it.
+        if ($operation === null) {
+            $this->success('Rota updated');
+        }
+
         $this->saved = true;
         $this->dispatch('rota-moved', operationId: $operation?->id);
     }
