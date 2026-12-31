@@ -51,6 +51,7 @@ use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\Middleware\WithoutOverlapping;
 use Illuminate\Queue\SerializesModels;
 use Illuminate\Support\Facades\Bus;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -291,30 +292,29 @@ class PrepareSectionPublicationCandidates extends ProcessingJob implements Shoul
         $pendingApprovalCount = 0;
         $autoPublishCount = 0;
 
-        foreach ($sections as $section) {
+        $waiting = $sections->modelKeys();
+
+        while (($sectionId = array_shift($waiting)) !== null) {
+            // Read as its turn comes: the sections ahead of it may have taken an hour to cut.
+            $section = ServiceSection::query()->find($sectionId);
+
+            if (! $section instanceof ServiceSection) {
+                continue;
+            }
+
             $handler = $handlerFactory->forSection($section);
 
-            if (! $handler instanceof SectionPublicationHandler || ! $handler->isEligible($section)) {
-                if (
-                    $section->publication_status === ServiceSectionPublicationStatus::Published
-                    || $section->publication_status === ServiceSectionPublicationStatus::Approved
-                    || $section->publication_status === ServiceSectionPublicationStatus::Rejected
-                ) {
-                    continue;
-                }
-
-                $this->moveToNotApplicable($section, $publicationTransitions);
+            if (! $handler instanceof SectionPublicationHandler) {
+                $this->withdraw($section, $publicationTransitions);
 
                 continue;
             }
 
-            $flags = $section->metadata->reviewFlags ?? [];
-            if (in_array(ServiceStructureValidator::FLAG_ENSEMBLE_DISAGREES, $flags, true)
-                || ($section->section_type === ServiceSectionType::Sermon && HoldSectionForContentReview::isHeld($flags))) {
-                $this->moveToNotApplicable($section, $publicationTransitions);
-
+            if ($this->withdrawIfNotCandidate($section, $handler, $publicationTransitions)) {
                 continue;
             }
+
+            $plannedAs = $section->mediaSignature();
 
             // Extract early and run post-extraction hooks (e.g. speaker detection).
             // This must happen before status checks because afterExtraction may
@@ -357,6 +357,19 @@ class PrepareSectionPublicationCandidates extends ProcessingJob implements Shoul
 
                 continue;
             }
+
+            // The section is read again once it is cut. Moved or retyped meanwhile, that cut is not
+            // its own, so it is planned again; held or refused meanwhile, that is what counts.
+            if ($section->mediaSignature() !== $plannedAs) {
+                array_unshift($waiting, $sectionId);
+
+                continue;
+            }
+
+            if ($this->withdrawIfNotCandidate($section, $handler, $publicationTransitions)) {
+                continue;
+            }
+
             $metadata = $section->metadata?->toArray() ?? [];
             unset($metadata['publication_candidate_extraction_blocked']);
             if ($this->isMovedPublishedTalk($section)) {
@@ -483,6 +496,46 @@ class PrepareSectionPublicationCandidates extends ProcessingJob implements Shoul
         $this->finishStandalonePreparation();
     }
 
+    /**
+     * Whether the section is not one to publish, having been taken out of publication if so.
+     *
+     * @phpstan-impure
+     */
+    private function withdrawIfNotCandidate(
+        ServiceSection $section,
+        SectionPublicationHandler $handler,
+        ServiceSectionPublicationTransitionService $publicationTransitions
+    ): bool {
+        if (! $handler->isEligible($section)) {
+            $this->withdraw($section, $publicationTransitions);
+
+            return true;
+        }
+
+        $flags = $section->metadata->reviewFlags ?? [];
+
+        if (in_array(ServiceStructureValidator::FLAG_ENSEMBLE_DISAGREES, $flags, true)
+            || ($section->section_type === ServiceSectionType::Sermon && HoldSectionForContentReview::isHeld($flags))) {
+            $this->moveToNotApplicable($section, $publicationTransitions);
+
+            return true;
+        }
+
+        return false;
+    }
+
+    /** Take a section out of publication, unless a person or a publication has already settled it. */
+    private function withdraw(ServiceSection $section, ServiceSectionPublicationTransitionService $publicationTransitions): void
+    {
+        if (! in_array($section->publication_status, [
+            ServiceSectionPublicationStatus::Published,
+            ServiceSectionPublicationStatus::Approved,
+            ServiceSectionPublicationStatus::Rejected,
+        ], true)) {
+            $this->moveToNotApplicable($section, $publicationTransitions);
+        }
+    }
+
     private function moveToNotApplicable(
         ServiceSection $section,
         ServiceSectionPublicationTransitionService $publicationTransitions
@@ -499,11 +552,35 @@ class PrepareSectionPublicationCandidates extends ProcessingJob implements Shoul
         $this->saveSectionIfDirty($section);
     }
 
+    /**
+     * Save what this job changed. The section's notes are one column, so the entries this job changed
+     * go onto the row as it stands now, and anything saved since this job read it is kept (#1506).
+     */
     private function saveSectionIfDirty(ServiceSection $section): void
     {
-        if ($section->isDirty()) {
+        if (! $section->isDirty('metadata')) {
             $section->save();
+
+            return;
         }
+
+        DB::transaction(static function () use ($section): void {
+            $stored = ServiceSection::query()->whereKey($section->getKey())->lockForUpdate()->first();
+            $read = $section->getOriginal('metadata')?->toArray() ?? [];
+            $changed = $section->metadata?->toArray() ?? [];
+            $merged = $stored?->metadata?->toArray() ?? $changed;
+
+            foreach (array_keys([...$read, ...$changed]) as $key) {
+                if (! array_key_exists($key, $changed)) {
+                    unset($merged[$key]);
+                } elseif (! array_key_exists($key, $read) || $changed[$key] != $read[$key]) {
+                    $merged[$key] = $changed[$key];
+                }
+            }
+
+            $section->metadata = ServiceSectionMetadata::fromArray($merged);
+            $section->save();
+        });
     }
 
     private function isMovedPublishedTalk(ServiceSection $section): bool
@@ -630,20 +707,28 @@ class PrepareSectionPublicationCandidates extends ProcessingJob implements Shoul
                 $outputs->record($this->processingLog, $key, $this->candidateDisk(), $videoStoragePath, $provenance);
             }
 
-            $section->extracted_video_path = $withVideo ? $videoStoragePath : null;
-            $section->output_media_kind = $withVideo ? MediaOutputKind::Video : MediaOutputKind::Audio;
+            $publicAudioPath = null;
 
             if ($handler->requiresAudioExtraction() || ! $withVideo) {
                 if ($tempAudioPath === null) {
                     throw new \RuntimeException('Section extraction produced no public audio');
                 }
-                $section->extracted_audio_path = $videoExtractor->storePublicAudio(
+                $publicAudioPath = $videoExtractor->storePublicAudio(
                     $tempAudioPath,
                     $this->processingLog->processing_id.'_section_'.$section->id.'.mp3',
                     $this->candidateDisk(),
                     $directory,
                 )['audio_path'];
                 $tempAudioPath = null;
+            }
+
+            // Cutting took minutes, and the section may have been edited meanwhile: only the clip is this job's.
+            $section->refresh();
+            $section->extracted_video_path = $withVideo ? $videoStoragePath : null;
+            $section->output_media_kind = $withVideo ? MediaOutputKind::Video : MediaOutputKind::Audio;
+
+            if ($publicAudioPath !== null) {
+                $section->extracted_audio_path = $publicAudioPath;
             }
 
             // The candidate was written to the *candidate* disk, so the row has to

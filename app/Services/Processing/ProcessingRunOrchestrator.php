@@ -28,6 +28,7 @@ use App\Services\Sermon\PublicSermonProtection;
 use Carbon\CarbonInterface;
 use Illuminate\Bus\Batch;
 use Illuminate\Support\Facades\Bus;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
@@ -83,27 +84,26 @@ class ProcessingRunOrchestrator
      *                          than starting one. Only a resume may adopt the artifacts a
      *                          previous attempt left behind; a fresh run has none, and a
      *                          deliberate re-run is asking for the work to be redone.
+     * @return bool False when the run was held or cancelled, so nothing was queued
      */
-    public function start(MediaProcessingLog $processingLog, bool $resuming = false): void
+    public function start(MediaProcessingLog $processingLog, bool $resuming = false): bool
     {
         if (app(PublicSermonProtection::class)->hold($processingLog)) {
-            return;
+            return false;
         }
 
         try {
             if ($processingLog->awaitsJoiningOfParts()) {
                 // Joining starts the run again, and what follows then has one recording to read.
-                $this->dispatchChain(
+                return $this->dispatchChain(
                     [new JoinRecordedParts($processingLog)],
                     $this->livestreamQueue(),
                     $processingLog,
                     ProcessingRunFailureHandler::PROFILE_LIVESTREAM,
                 );
-
-                return;
             }
 
-            match ($processingLog->processingPipelineProfile()) {
+            return match ($processingLog->processingPipelineProfile()) {
                 'audio' => $this->dispatchChain(
                     $this->pipelineBuilder->buildAudioPipeline($processingLog),
                     $this->audioQueue(),
@@ -253,7 +253,20 @@ class ProcessingRunOrchestrator
      */
     public function retry(MediaProcessingLog $processingLog): ProcessingResult
     {
+        // Two requests at once would each find the run failed and each start a chain for it.
+        $lock = Cache::lock('processing-retry:'.$processingLog->processing_id, 120);
+
+        if (! $lock->get()) {
+            return ProcessingResult::failure(
+                processingId: $processingLog->processing_id,
+                message: 'Another retry of this run is being started.',
+                errorCode: 'RETRY_IN_PROGRESS'
+            );
+        }
+
         try {
+            $processingLog->refresh();
+
             return $this->withRecordedStagingContext(
                 $processingLog,
                 fn (): ProcessingResult => $this->runRetry($processingLog),
@@ -276,6 +289,8 @@ class ProcessingRunOrchestrator
                 message: "Failed to retry processing: {$message}",
                 errorCode: 'RETRY_FAILED'
             );
+        } finally {
+            $lock->release();
         }
     }
 
@@ -356,16 +371,17 @@ class ProcessingRunOrchestrator
                         $lockedLog->current_step,
                     );
                     $lockedLog->refresh();
-                    $metadata = $lockedLog->processing_metadata?->toArray() ?? [];
                 }
 
-                $metadata['historic_tail_recovery'] = [
+                $tailClaim = [
                     'operation_id' => $operation->operation_id,
                     'processing_id' => $lockedLog->processing_id,
                     'job_key' => $lockedLog->historicImportJobKey(),
                     'claimed_at' => now()->toISOString(),
                 ];
-                $lockedLog->forceFill(['processing_metadata' => $metadata])->save();
+                $lockedLog->writeProcessingMetadata(
+                    static fn (array $metadata): array => [...$metadata, 'historic_tail_recovery' => $tailClaim],
+                );
 
                 $pipeline = $lockedLog->processingPipelineProfile();
                 $this->dispatchChain(
@@ -752,6 +768,14 @@ class ProcessingRunOrchestrator
             );
         }
 
+        if (ProcessingRunAttempt::isStepRunning($processingLog)) {
+            return ProcessingResult::failure(
+                processingId: $processingLog->processing_id,
+                message: 'Nothing has been started: a step of the earlier attempt is still finishing. Try again when it has.',
+                errorCode: 'STEP_STILL_RUNNING'
+            );
+        }
+
         // A retry never answers whether a public sermon is replaced: a script can ask for one.
         $protection = app(PublicSermonProtection::class);
         $held = PublicSermonProtection::isHeldForChoice($processingLog);
@@ -763,12 +787,7 @@ class ProcessingRunOrchestrator
                 $protection->hold($processingLog);
             }
 
-            return ProcessingResult::failure(
-                processingId: $processingLog->processing_id,
-                message: 'Nothing has been processed. This service already has a sermon from another recording. Choose which recording to use: '
-                    .route('admin.recordings.sermon-segment', $processingLog->processing_id),
-                errorCode: 'SERMON_CHOICE_REQUIRED'
-            );
+            return $this->sermonChoiceRequired($processingLog);
         }
 
         if ($restart) {
@@ -782,12 +801,41 @@ class ProcessingRunOrchestrator
 
         return match ($retryPlan['action']) {
             'dispatch_chain', 'dispatch_livestream_chain' => $this->retryWithChainFromPlan($processingLog, $retryPlan),
-            'restart_livestream' => $this->restartLivestream($processingLog),
-            'manual_review' => $this->markForManualReviewFromPlan($processingLog, $retryPlan),
+            'restart', 'restart_livestream' => $this->restart($processingLog),
             default => throw new \InvalidArgumentException(
                 'Unknown retry plan action: '.get_debug_type($retryPlan['action'])
             ),
         };
+    }
+
+    private function sermonChoiceRequired(MediaProcessingLog $processingLog): ProcessingResult
+    {
+        return ProcessingResult::failure(
+            processingId: $processingLog->processing_id,
+            message: 'Nothing has been processed. This service already has a sermon from another recording. Choose which recording to use: '
+                .route('admin.recordings.sermon-segment', $processingLog->processing_id),
+            errorCode: 'SERMON_CHOICE_REQUIRED'
+        );
+    }
+
+    /**
+     * Report a retry by whether its jobs were queued: the run can be cancelled while it is prepared.
+     */
+    private function retryResult(MediaProcessingLog $processingLog, bool $queued): ProcessingResult
+    {
+        if (! $queued) {
+            return ProcessingResult::failure(
+                processingId: $processingLog->processing_id,
+                message: 'Nothing has been started: the run was cancelled while the retry was being prepared.',
+                errorCode: 'RETRY_NOT_STARTED'
+            );
+        }
+
+        return ProcessingResult::success(
+            processingId: $processingLog->processing_id,
+            message: 'Processing retry initiated successfully',
+            statusUrl: route('api.media.processing.status', ['processingId' => $processingLog->processing_id])
+        );
     }
 
     /**
@@ -987,13 +1035,14 @@ class ProcessingRunOrchestrator
 
     /**
      * @param  array<int, object>  $jobs
+     * @return bool False when the run was cancelled first, so nothing was queued
      */
-    private function dispatchChain(array $jobs, string $queueName, MediaProcessingLog $processingLog, string $failureProfile): void
+    private function dispatchChain(array $jobs, string $queueName, MediaProcessingLog $processingLog, string $failureProfile): bool
     {
         $processingId = $processingLog->processing_id;
 
         if (! $this->shouldDispatch($processingId)) {
-            return;
+            return false;
         }
 
         $mainChainId = $this->historicMainChainId($processingLog);
@@ -1017,22 +1066,24 @@ class ProcessingRunOrchestrator
             $chain->onQueue($queueName);
         }
 
-        $chain->dispatch();
+        ProcessingRunAttempt::dispatching($processingLog, static fn () => $chain->dispatch());
 
         $this->recordHistoricQueueDispatch($processingId, $mainChainId, mainChainDispatched: true);
+
+        return true;
     }
 
     /**
      * @param  non-empty-list<object>  $parallelJobs
      * @param  non-empty-list<object>  $chainJobs
      */
-    private function dispatchLivestreamStart(MediaProcessingLog $processingLog, array $parallelJobs, array $chainJobs): void
+    private function dispatchLivestreamStart(MediaProcessingLog $processingLog, array $parallelJobs, array $chainJobs): bool
     {
         $queueName = $this->livestreamQueue();
         $processingId = $processingLog->processing_id;
         $mainChainId = $this->historicMainChainId($processingLog);
 
-        $batch = Bus::batch($parallelJobs)
+        $pending = Bus::batch($parallelJobs)
             ->then(function (Batch $batch) use ($chainJobs, $queueName, $processingId): void {
                 $processingLog = MediaProcessingLog::query()->where('processing_id', $processingId)->first();
 
@@ -1054,12 +1105,14 @@ class ProcessingRunOrchestrator
                     ProcessingRunFailureHandler::PROFILE_LIVESTREAM
                 );
             })
-            ->onQueue($mainChainId === null ? $queueName : $this->historicProcessingThroughput->fanOutQueue())
-            ->dispatch();
+            ->onQueue($mainChainId === null ? $queueName : $this->historicProcessingThroughput->fanOutQueue());
+        $batch = ProcessingRunAttempt::dispatching($processingLog, static fn (): Batch => $pending->dispatch());
 
         if ($mainChainId !== null) {
             $this->recordHistoricQueueDispatch($processingId, $mainChainId, $batch->id);
         }
+
+        return true;
     }
 
     /**
@@ -1099,18 +1152,12 @@ class ProcessingRunOrchestrator
             );
         }
 
-        $this->dispatchChain(
+        return $this->retryResult($processingLog, $this->dispatchChain(
             $jobs,
             $this->queueForPipeline($pipeline),
             $processingLog,
             $this->failureProfileForPipeline($pipeline),
-        );
-
-        return ProcessingResult::success(
-            processingId: $processingLog->processing_id,
-            message: 'Processing retry initiated successfully',
-            statusUrl: route('api.media.processing.status', ['processingId' => $processingLog->processing_id])
-        );
+        ));
     }
 
     /**
@@ -1140,56 +1187,20 @@ class ProcessingRunOrchestrator
      */
     public function restartHeldRun(MediaProcessingLog $processingLog): ProcessingResult
     {
-        return $this->restartLivestream($processingLog);
+        return $this->restart($processingLog);
     }
 
-    private function restartLivestream(MediaProcessingLog $processingLog): ProcessingResult
+    private function restart(MediaProcessingLog $processingLog): ProcessingResult
     {
         $this->processingRunTransitions->resetForRetry($processingLog);
         $processingLog->segments()->delete();
 
-        $this->start($processingLog->fresh() ?? $processingLog, resuming: true);
+        $run = $processingLog->fresh() ?? $processingLog;
+        $queued = $this->start($run, resuming: true);
 
-        return ProcessingResult::success(
-            processingId: $processingLog->processing_id,
-            message: 'Processing retry initiated successfully',
-            statusUrl: route('api.media.processing.status', ['processingId' => $processingLog->processing_id])
-        );
-    }
-
-    private function markForManualReview(
-        MediaProcessingLog $processingLog,
-        string $reasonCode,
-        string $reasonMessage
-    ): ProcessingResult {
-        $this->processingRunTransitions->resetForRetry($processingLog);
-        $this->processingRunTransitions->updateStep($processingLog, 'restarting_from_beginning');
-        $this->processingRunTransitions->markForManualReview($processingLog, $reasonCode, $reasonMessage);
-
-        return ProcessingResult::success(
-            processingId: $processingLog->processing_id,
-            message: 'Processing retry initiated successfully',
-            statusUrl: route('api.media.processing.status', ['processingId' => $processingLog->processing_id])
-        );
-    }
-
-    /**
-     * @param  RetryPlan  $retryPlan
-     */
-    private function markForManualReviewFromPlan(MediaProcessingLog $processingLog, array $retryPlan): ProcessingResult
-    {
-        $reasonCode = $retryPlan['reason_code'] ?? null;
-        $reasonMessage = $retryPlan['reason_message'] ?? null;
-
-        if (! is_string($reasonCode) || ! is_string($reasonMessage)) {
-            return ProcessingResult::failure(
-                processingId: $processingLog->processing_id,
-                message: 'Retry plan was incomplete for this processing run',
-                errorCode: 'INVALID_RETRY_PLAN'
-            );
-        }
-
-        return $this->markForManualReview($processingLog, $reasonCode, $reasonMessage);
+        return ! $queued && PublicSermonProtection::isHeldForChoice($run->refresh())
+            ? $this->sermonChoiceRequired($run)
+            : $this->retryResult($processingLog, $queued);
     }
 
     private function audioQueue(): string
@@ -1298,30 +1309,31 @@ class ProcessingRunOrchestrator
             return;
         }
 
-        $metadata = $processingLog->processing_metadata?->toArray() ?? [];
-        $historicImport = $metadata['historic_import'] ?? null;
+        $historicImport = $processingLog->processing_metadata?->toArray()['historic_import'] ?? null;
 
         if (! is_array($historicImport) || ! is_string($historicImport['job_key'] ?? null)) {
             return;
         }
 
-        $queue = $historicImport['queue'] ?? [];
-        $queue = is_array($queue) ? $queue : [];
+        $dispatched = [];
 
         if ($mainChainId !== null) {
-            $queue['main_chain_id'] = $mainChainId;
+            $dispatched['main_chain_id'] = $mainChainId;
         }
 
         if ($fanOutBatchId !== null) {
-            $queue['fan_out_batch_id'] = $fanOutBatchId;
+            $dispatched['fan_out_batch_id'] = $fanOutBatchId;
         }
 
         if ($mainChainDispatched) {
-            $queue['main_chain_dispatched_at'] = now()->toISOString();
+            $dispatched['main_chain_dispatched_at'] = now()->toISOString();
         }
 
-        $historicImport['queue'] = $queue;
-        $metadata['historic_import'] = $historicImport;
-        $processingLog->forceFill(['processing_metadata' => $metadata])->save();
+        $processingLog->writeProcessingMetadata(static function (array $metadata) use ($dispatched): array {
+            $queue = $metadata['historic_import']['queue'] ?? [];
+            $metadata['historic_import']['queue'] = [...(is_array($queue) ? $queue : []), ...$dispatched];
+
+            return $metadata;
+        });
     }
 }

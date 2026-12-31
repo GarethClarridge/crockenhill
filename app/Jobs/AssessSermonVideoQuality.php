@@ -129,12 +129,9 @@ class AssessSermonVideoQuality extends ProcessingJob implements ShouldBeUnique, 
             // If thumbnail generation will run next, keep the local temp file and pass the path
             // forward via processing_metadata so GenerateThumbnail avoids a second S3 download.
             if ($localVideoPath !== null && $processingLog !== null && $exposurePolicy->shouldGenerateVideoThumbnail($sermon)) {
-                $processingLog->update([
-                    'processing_metadata' => array_merge(
-                        $processingLog->processing_metadata?->toArray() ?? [],
-                        ['cached_local_video_path' => $localVideoPath],
-                    ),
-                ]);
+                $processingLog->writeProcessingMetadata(
+                    static fn (array $metadata): array => [...$metadata, 'cached_local_video_path' => $localVideoPath],
+                );
                 $localVideoPath = null; // GenerateThumbnail now owns cleanup
             }
         } catch (RecordedVideoOutputMismatch $exception) {
