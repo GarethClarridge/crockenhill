@@ -85,9 +85,9 @@ class PrepareSectionPublicationCandidates extends ProcessingJob implements Shoul
     public int $timeout = 1800;
 
     /**
-     * A historic run's automatic publications, run next in its chain so that promotion, later in
-     * the chain, finds what they publish. Queued apart, a talk published after its run promoted
-     * and stayed on staging (runs 956 and 964, 2026-12-06).
+     * The run's automatic publications, run next in its chain so that every later step finds what they
+     * publish and a publication that fails is the run's failure. Queued apart, a talk published after
+     * its run promoted and stayed on staging (runs 956 and 964, 2026-12-06).
      *
      * @var list<AutoPublishServiceSection>
      */
@@ -149,12 +149,7 @@ class PrepareSectionPublicationCandidates extends ProcessingJob implements Shoul
     {
         $job = new self($processingLog, true);
         $job->recutSectionIds = $recutSectionIds;
-        $pendingDispatch = dispatch($job);
-        $queue = $processingLog->historic_import_operation_id === null
-            ? (string) config('media-processing.queues.livestream', 'livestream-processing')
-            : app(HistoricProcessingThroughput::class)->queueForClass(self::class);
-
-        $pendingDispatch->onQueue($queue);
+        dispatch($job)->onQueue(app(HistoricProcessingThroughput::class)->queueForRun($processingLog, self::class));
 
         return null;
     }
@@ -447,22 +442,8 @@ class PrepareSectionPublicationCandidates extends ProcessingJob implements Shoul
                     );
                 }
 
-                if ($this->processingLog->historic_import_operation_id !== null) {
-                    $this->chainedPublications[] = (new AutoPublishServiceSection($section->id, publishWithinChain: true))
-                        ->onQueue(app(HistoricProcessingThroughput::class)->queueForClass(AutoPublishServiceSection::class));
-                    $autoPublishCount++;
-
-                    continue;
-                }
-
-                $autoPublish = AutoPublishServiceSection::dispatch($section->id);
-                $historicQueue = app(HistoricProcessingThroughput::class)
-                    ->historicQueueFor(AutoPublishServiceSection::class);
-
-                if ($historicQueue !== null) {
-                    $autoPublish->onQueue($historicQueue);
-                }
-
+                $this->chainedPublications[] = (new AutoPublishServiceSection($section->id))
+                    ->onQueue(app(HistoricProcessingThroughput::class)->queueForRun($this->processingLog, AutoPublishServiceSection::class));
                 $autoPublishCount++;
 
                 continue;
@@ -484,7 +465,7 @@ class PrepareSectionPublicationCandidates extends ProcessingJob implements Shoul
 
         $this->logStepComplete(
             ChurchServiceProcessingTimeline::PREPARE_SECTION_PUBLICATION_CANDIDATES,
-            sprintf('Prepared %d approval candidate(s), dispatched %d auto-publish job(s)', $pendingApprovalCount, $autoPublishCount)
+            sprintf('Prepared %d approval candidate(s), queued %d auto-publish job(s)', $pendingApprovalCount, $autoPublishCount)
         );
 
         if (! $this->standalone) {
@@ -893,31 +874,25 @@ class PrepareSectionPublicationCandidates extends ProcessingJob implements Shoul
 
         $this->markHistoricNestedJobCompleted();
 
-        if ($processingLog->historic_import_operation_id === null) {
-            $this->markProcessingRunAsCompleted($processingLog, 'completed');
-            CleanupTemporaryFiles::dispatch($processingLog);
-
-            return;
-        }
-
-        $this->dispatchHistoricTail($processingLog);
+        $this->dispatchTail($processingLog);
     }
 
     /**
-     * End a historic run as its chain does: promotion, then cleanup, which closes the run. A recut
-     * after the chain failed at this step is the run's first chance to promote; on 11-02 ten such
-     * repairs closed their runs without it and quarantine kept each main video's previous
-     * generation. Promotion is idempotent, so a run promoted before its recut only re-verifies.
+     * End the run as its chain does: what is ready is published, then promotion, then cleanup, which
+     * closes the run. A recut after the chain failed at this step is the run's first chance to promote;
+     * on 11-02 ten such repairs closed their runs without it and quarantine kept each main video's
+     * previous generation. Promotion is idempotent, so a run promoted before its recut only
+     * re-verifies, and it does nothing for a run whose files are already on their permanent disk.
      */
-    private function dispatchHistoricTail(MediaProcessingLog $processingLog): void
+    private function dispatchTail(MediaProcessingLog $processingLog): void
     {
         $throughput = app(HistoricProcessingThroughput::class);
         $processingId = $processingLog->processing_id;
 
         Bus::chain([
             ...$this->chainedPublications,
-            (new PromoteHistoricAssets($processingLog))->onQueue($throughput->queueForClass(PromoteHistoricAssets::class)),
-            (new CleanupTemporaryFiles($processingLog))->onQueue($throughput->queueForClass(CleanupTemporaryFiles::class)),
+            (new PromoteHistoricAssets($processingLog))->onQueue($throughput->queueForRun($processingLog, PromoteHistoricAssets::class)),
+            (new CleanupTemporaryFiles($processingLog))->onQueue($throughput->queueForRun($processingLog, CleanupTemporaryFiles::class)),
         ])->catch(static function (Throwable $exception) use ($processingId): void {
             app(ProcessingRunFailureHandler::class)->handle($processingId, $exception, ProcessingRunFailureHandler::PROFILE_LIVESTREAM);
         })->dispatch();

@@ -41,6 +41,7 @@ use App\Services\Processing\ProcessingRunOrchestrator;
 use App\Services\Processing\SermonMetadataIntegrationService;
 use App\Services\Sermon\BetterSermonRecording;
 use App\Services\Sermon\SermonCandidateConfidenceService;
+use App\Support\MediaAssetPath;
 use App\Support\MediaProcessingVersion;
 use App\Support\ServiceArtifactDisk;
 use Database\Factories\MediaProcessingLogFactory;
@@ -652,6 +653,16 @@ class MediaProcessingLog extends Model
     public function isCancelled(): bool
     {
         return $this->status === ProcessingStatus::Cancelled;
+    }
+
+    /**
+     * Whether what this run makes stays private until it is released, rather than being published at
+     * the end of the run: every run of the import, and any run where the sermon disk only holds media
+     * ({@see MediaAssetPath::holdingDisk()}).
+     */
+    public function resultsAwaitRelease(): bool
+    {
+        return $this->historic_import_operation_id !== null || MediaAssetPath::holdingDisk() !== null;
     }
 
     public function historicImportJobKey(): ?string

@@ -27,6 +27,7 @@ use App\Services\HistoricMedia\HistoricStagingContextRegistry;
 use App\Services\Sermon\PublicSermonProtection;
 use Carbon\CarbonInterface;
 use Illuminate\Bus\Batch;
+use Illuminate\Contracts\Queue\Factory as QueueFactory;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -559,10 +560,6 @@ class ProcessingRunOrchestrator
      */
     private function structureRedetectionValidationError(MediaProcessingLog $processingLog, StructureRedetectionGrounds $grounds): ?array
     {
-        if ($processingLog->historic_import_operation_id === null) {
-            return ['code' => 'NOT_HISTORIC_RUN', 'message' => 'Structure re-detection is a historic-import operation.'];
-        }
-
         if ($processingLog->isRetired() || $processingLog->superseded_at !== null) {
             return ['code' => 'RUN_RETIRED', 'message' => 'A retired or superseded run holds no structure worth re-deriving.'];
         }
@@ -721,15 +718,14 @@ class ProcessingRunOrchestrator
     }
 
     /**
-     * A historic run left non-terminal with no historic work in flight.
+     * A run left open with no job anywhere that could move it on.
      *
-     * The status alone cannot say this: a run whose first job failed inside the
-     * `Queue::before` staging activation keeps reading `pending` or `processing`
-     * for ever, and `isRetryable()` accepts neither, so recovery required
-     * hand-forcing the row (2026-09-03). Requiring every historic queue to be
-     * empty is deliberately conservative — a run genuinely mid-flight holds a
-     * reserved job, so it can never be mistaken for stranded — and it means no
-     * staleness threshold has to be guessed.
+     * The status alone cannot say this: a run whose worker was killed, or whose first job failed inside
+     * the `Queue::before` staging activation, keeps reading `pending` or `processing` for ever, and
+     * `isRetryable()` accepts neither, so recovery required hand-forcing the row (2026-09-03).
+     * Requiring every processing queue to be empty, the import's included, is deliberately
+     * conservative: `size()` counts waiting, delayed and reserved jobs, so a run genuinely mid-flight
+     * can never be mistaken for one that stopped, and no staleness threshold has to be guessed.
      *
      * The probe is resolved late rather than injected, for the same reason
      * {@see HistoricProcessingThroughput::historicQueueFor()} resolves its
@@ -738,19 +734,23 @@ class ProcessingRunOrchestrator
      * injection closes a container cycle that crashes the process outright
      * rather than raising anything catchable.
      */
-    private function isStrandedHistoricRun(MediaProcessingLog $processingLog): bool
+    private function hasStoppedPartway(MediaProcessingLog $processingLog): bool
     {
-        if ($processingLog->historic_import_operation_id === null) {
-            return false;
-        }
-
         $isOpen = in_array($processingLog->status, [
             ProcessingStatus::Pending,
             ProcessingStatus::Started,
             ProcessingStatus::Processing,
         ], true);
 
-        return $isOpen && app(HistoricPassInFlightProbe::class)->inFlightCount() === 0;
+        if (! $isOpen || app(HistoricPassInFlightProbe::class)->inFlightCount() > 0) {
+            return false;
+        }
+
+        /** @var array<string, string> $queues */
+        $queues = config('media-processing.queues');
+        $connection = app(QueueFactory::class)->connection();
+
+        return collect($queues)->unique()->every(static fn (string $queue): bool => $connection->size($queue) === 0);
     }
 
     /**
@@ -760,7 +760,7 @@ class ProcessingRunOrchestrator
      */
     private function runRetry(MediaProcessingLog $processingLog): ProcessingResult
     {
-        if (! $processingLog->status->isRetryable() && ! $this->isStrandedHistoricRun($processingLog)) {
+        if (! $processingLog->status->isRetryable() && ! $this->hasStoppedPartway($processingLog)) {
             return ProcessingResult::failure(
                 processingId: $processingLog->processing_id,
                 message: 'Processing is not in failed or cancelled state',
@@ -1226,7 +1226,7 @@ class ProcessingRunOrchestrator
      *
      * A historic run is left alone. Its dispatch is recorded on the run after the jobs are queued, so a
      * failure to record it arrives here while they are live. Left `pending` it can still be retried once
-     * the historic queues are empty ({@see self::isStrandedHistoricRun()}).
+     * the queues are empty ({@see self::hasStoppedPartway()}).
      */
     private function failRunThatWasNotQueued(MediaProcessingLog $processingLog): void
     {

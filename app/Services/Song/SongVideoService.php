@@ -13,7 +13,6 @@ use App\Models\Song;
 use App\Models\SongVideo;
 use App\Services\ChurchService\Structure\SongMusicalIntroduction;
 use App\Services\HistoricMedia\HistoricStagingUrlGuard;
-use App\Support\MediaAssetPath;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 
@@ -153,7 +152,7 @@ class SongVideoService
             'publication_state' => SermonPublicationState::Published,
         ];
 
-        if ($processingLog->historic_import_operation_id !== null || MediaAssetPath::holdingDisk() !== null) {
+        if ($processingLog->resultsAwaitRelease()) {
             $attributes['publication_state'] = SermonPublicationState::Quarantined;
             $attributes['historic_import_operation_id'] = $processingLog->historic_import_operation_id;
         }
