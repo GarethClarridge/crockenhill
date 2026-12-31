@@ -85,6 +85,11 @@ class RotaSunday extends Model implements RotaEntry
         ];
     }
 
+    public function meaningsOfBlank(): array
+    {
+        return [];
+    }
+
     public function changeKeys(): array
     {
         return ['rota_sunday_id' => $this->id, 'rota_service_plan_id' => null];

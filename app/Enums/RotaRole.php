@@ -47,6 +47,29 @@ enum RotaRole: string
         }));
     }
 
+    /**
+     * The role whose person also does this one when nobody is named for it. Nothing is assumed about who
+     * leads communion, and mornings have their own names for distributing it.
+     */
+    public function usuallyDoneBy(SermonService $service): ?self
+    {
+        return match ($this) {
+            self::Reader => self::Leader,
+            self::CommunionPrayer => self::CommunionLeader,
+            self::CommunionDistribution => $service === SermonService::Evening ? self::CommunionLeader : null,
+            default => null,
+        };
+    }
+
+    /** What somebody in a role that others follow is doing, to say why they have another role too. */
+    public function doing(): string
+    {
+        return match ($this) {
+            self::Leader => 'leading the service',
+            default => lcfirst($this->label()),
+        };
+    }
+
     public function label(): string
     {
         return match ($this) {

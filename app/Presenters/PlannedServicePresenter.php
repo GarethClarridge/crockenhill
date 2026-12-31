@@ -136,10 +136,14 @@ class PlannedServicePresenter
         }
 
         $people = array_filter(array_map(
-            fn (RotaRole $role): ?string => match (true) {
-                ! $plan->needsCover($role) => $plan->planned($role) === null ? null : "{$role->label()}: {$plan->planned($role)}",
-                $plan->planned($role) === null => "{$role->label()}: needs cover",
-                default => "{$role->label()}: {$plan->planned($role)} (needs cover)",
+            function (RotaRole $role) use ($plan): ?string {
+                $person = $plan->duty($role)->label();
+
+                return match (true) {
+                    ! $plan->needsCover($role) => $person === null ? null : "{$role->label()}: {$person}",
+                    $person === null => "{$role->label()}: needs cover",
+                    default => "{$role->label()}: {$person} (needs cover)",
+                };
             },
             RotaRole::communion(),
         ));
@@ -164,7 +168,7 @@ class PlannedServicePresenter
     /** @return PlannedRow */
     private function roleRow(RotaServicePlan $plan, RotaRole $role, ?string $recorded = null, bool $disagrees = false): array
     {
-        return $this->row($role->label(), $plan->planned($role), $recorded, $disagrees, $plan->needsCover($role));
+        return $this->row($role->label(), $plan->planned($role) ?? $plan->duty($role)->label(), $recorded, $disagrees, $plan->needsCover($role));
     }
 
     /** @return PlannedRow */

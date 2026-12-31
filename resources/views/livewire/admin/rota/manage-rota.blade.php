@@ -72,6 +72,10 @@
         @endif
 
         @if($sundays->isNotEmpty())
+            {{-- Said once, so the rows need not repeat the leader's name for each of these. --}}
+            <p class="mb-3 text-sm text-gray-600 print:mb-1 print:text-[8pt]">
+                Where nobody else is named, the leader also reads the Bible, and whoever leads communion also prays. In the evening they distribute it too.
+            </p>
             {{-- Only one of the two layouts is on screen. A Sunday opened from a calendar warning takes the focus. --}}
             <div>
                 @if($earlierCount > 0)

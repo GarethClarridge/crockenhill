@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Models;
 
 use App\Contracts\RotaEntry;
+use App\Data\RotaDuty;
 use App\Enums\RotaRole;
 use App\Enums\SermonService;
 use Carbon\CarbonInterface;
@@ -208,7 +209,7 @@ class RotaServicePlan extends Model implements RotaEntry
         return $this->service === SermonService::Morning;
     }
 
-    /** Who is down for a role, with what a talk is about. */
+    /** Who was named for a role, with what a talk is about. {@see duty()} adds who does it when nobody was. */
     public function planned(RotaRole $role): ?string
     {
         return match ($role) {
@@ -228,7 +229,7 @@ class RotaServicePlan extends Model implements RotaEntry
         return $this->not_held_here ? implode(' · ', array_filter(['No service at Crockenhill', $this->not_held_reason])) : null;
     }
 
-    /** Who is named for a role, without what a talk is about. They may still need cover. */
+    /** Who was named for a role, without what a talk is about. They may still need cover. */
     public function namedPerson(RotaRole $role): ?string
     {
         return match ($role) {
@@ -238,6 +239,31 @@ class RotaServicePlan extends Model implements RotaEntry
         };
     }
 
+    /**
+     * Who is down for a role, and whether they were named for it or do it as usual (#1600).
+     *
+     * Worked out each time and never saved, so it follows a change of leader. A role that needs cover
+     * has only the person named for it, as the usual one can't do it.
+     */
+    public function duty(RotaRole $role): RotaDuty
+    {
+        $named = $this->namedPerson($role);
+        $usual = filled($named) || $this->needsCover($role) ? null : $this->usualPerson($role);
+
+        return $usual === null ? new RotaDuty($named) : new RotaDuty($usual, $role->usuallyDoneBy($this->service));
+    }
+
+    /**
+     * Who does a role unless somebody else is named for it, such as the leader reading the Bible.
+     * Nobody while the person they follow is not settled.
+     */
+    public function usualPerson(RotaRole $role): ?string
+    {
+        $source = $role->usuallyDoneBy($this->service);
+
+        return $source === null || ! in_array($role, $this->roles(), true) ? null : $this->settledPerson($source);
+    }
+
     /** Whether somebody else is needed for a role this service has. */
     public function needsCover(RotaRole $role): bool
     {
@@ -245,12 +271,12 @@ class RotaServicePlan extends Model implements RotaEntry
     }
 
     /**
-     * Who can be relied on to do a role: nobody when it needs cover, or when the service is not held
-     * here. Compare with a recording, or name a speaker, only by this.
+     * Who can be relied on to do a role, named for it or as usual: nobody when it needs cover, or when
+     * the service is not held here. Compare with a recording, or name a speaker, only by this.
      */
     public function settledPerson(RotaRole $role): ?string
     {
-        return $this->not_held_here || $this->needsCover($role) ? null : $this->namedPerson($role);
+        return $this->not_held_here || $this->needsCover($role) ? null : $this->duty($role)->person;
     }
 
     /**
@@ -317,6 +343,19 @@ class RotaServicePlan extends Model implements RotaEntry
             'Needs cover' => $cover === [] ? null : implode(', ', $cover),
             'Status' => $this->notHeldLabel(),
         ];
+    }
+
+    public function meaningsOfBlank(): array
+    {
+        $meanings = [];
+
+        foreach ($this->roles() as $role) {
+            if ($source = $role->usuallyDoneBy($this->service)) {
+                $meanings[$role->label()] = "whoever is {$source->doing()}";
+            }
+        }
+
+        return $meanings;
     }
 
     /** So the history shows when a name that was typed in is later chosen from the list. */

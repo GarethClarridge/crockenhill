@@ -1,3 +1,6 @@
+@use('App\Enums\RotaRole')
+{{-- A change that decides who does something else refreshes the form, once the field is left. --}}
+@php($draft = $serviceForm->draft())
 <datalist id="rota-names">
     @foreach($nameSuggestions as $suggestion)<option value="{{ $suggestion }}"></option>@endforeach
 </datalist>
@@ -11,14 +14,17 @@
     @foreach($talkSeriesSuggestions as $suggestion)<option value="{{ $suggestion }}"></option>@endforeach
 </datalist>
 
-<div class="space-y-3">
+<div class="space-y-3" x-on:change="$wire.$refresh()">
     <x-checkbox label="No service at Crockenhill" wire:model="serviceForm.notHeldHere" />
     <div wire:show="serviceForm.notHeldHere" wire:cloak>
         <x-input label="Reason, or where it is instead" wire:model="serviceForm.notHeldReason" placeholder="e.g. 5 Churches" />
     </div>
 </div>
 
-@include('livewire.admin.rota.partials.person-fields', ['label' => 'Leader', 'chosen' => 'leaderId', 'typed' => 'leader'])
+<div class="space-y-3" x-on:change="$wire.$refresh()">
+    @include('livewire.admin.rota.partials.person-fields', ['label' => 'Leader', 'chosen' => 'leaderId', 'typed' => 'leader'])
+    @include('livewire.admin.rota.partials.needs-cover', ['role' => RotaRole::Leader])
+</div>
 
 @if($editingService->isMorning())
 <fieldset class="border-t border-gray-200 pt-4">
@@ -29,6 +35,7 @@
             <x-input label="Series" wire:model="serviceForm.childrensTalkSeries" list="rota-talk-series" autocomplete="off" />
             <x-input label="Title" wire:model="serviceForm.childrensTalkTitle" autocomplete="off" />
         </div>
+        @include('livewire.admin.rota.partials.needs-cover', ['role' => RotaRole::ChildrensTalk])
     </div>
 </fieldset>
 
@@ -39,18 +46,22 @@
             <x-input label="Speaker" wire:model="serviceForm.missionSpeaker" list="rota-names" autocomplete="off" />
             <x-input label="Partner" wire:model="serviceForm.missionPartner" list="rota-partners" autocomplete="off" />
         </div>
+        @include('livewire.admin.rota.partials.needs-cover', ['role' => RotaRole::Mission])
     </div>
 </fieldset>
 @else
     <x-textarea label="Prayer topics" wire:model="serviceForm.prayerTopics" rows="2" maxlength="500" />
 @endif
 
-<x-input label="Bible reader" wire:model="serviceForm.reader" list="rota-names" autocomplete="off" />
+<div x-on:change="$wire.$refresh()">
+    @include('livewire.admin.rota.partials.usual-person', ['role' => RotaRole::Reader, 'label' => 'Bible reader', 'field' => 'reader'])
+</div>
 
 <fieldset class="border-t border-gray-200 pt-4">
     <legend class="float-left mb-3 w-full font-semibold text-gray-900">Sermon</legend>
     <div class="clear-both space-y-4">
         @include('livewire.admin.rota.partials.person-fields', ['label' => 'Preacher', 'chosen' => 'preacherId', 'typed' => 'visitingPreacher'])
+        @include('livewire.admin.rota.partials.needs-cover', ['role' => RotaRole::Preacher])
         <div class="grid gap-4 sm:grid-cols-2">
             <x-input label="Series" wire:model="serviceForm.sermonSeries" list="rota-sermon-series" autocomplete="off" />
             <x-input label="Title" wire:model="serviceForm.sermonTitle" autocomplete="off" />
@@ -59,27 +70,24 @@
     </div>
 </fieldset>
 
-<fieldset class="border-t border-gray-200 pt-4">
+<fieldset class="border-t border-gray-200 pt-4" x-on:change="$wire.$refresh()">
     <legend class="float-left mb-3 w-full font-semibold text-gray-900">Communion</legend>
     <div class="clear-both space-y-4">
         <x-checkbox label="Communion at this service" wire:model="serviceForm.communion" />
-        <div wire:show="serviceForm.communion" wire:cloak class="grid gap-4 sm:grid-cols-2">
-            <x-input label="Leading" wire:model="serviceForm.communionLeader" list="rota-names" autocomplete="off" />
-            <x-input label="Praying" wire:model="serviceForm.communionPrayer" list="rota-names" autocomplete="off" />
-            <div class="sm:col-span-2">
-                <x-input label="Distributing" wire:model="serviceForm.communionDistribution" placeholder="Names, with commas between them" autocomplete="off" />
+        <div wire:show="serviceForm.communion" wire:cloak class="space-y-4">
+            <div class="space-y-3">
+                <x-input label="Leading" wire:model="serviceForm.communionLeader" list="rota-names" autocomplete="off" />
+                @include('livewire.admin.rota.partials.needs-cover', ['role' => RotaRole::CommunionLeader])
             </div>
+            @include('livewire.admin.rota.partials.usual-person', ['role' => RotaRole::CommunionPrayer, 'label' => 'Praying', 'field' => 'communionPrayer'])
+            @if(RotaRole::CommunionDistribution->usuallyDoneBy($editingService->service))
+                @include('livewire.admin.rota.partials.usual-person', ['role' => RotaRole::CommunionDistribution, 'label' => 'Distributing', 'field' => 'communionDistribution', 'several' => true])
+            @else
+                <div class="space-y-3">
+                    <x-input label="Distributing" wire:model="serviceForm.communionDistribution" placeholder="Names, with commas between them" autocomplete="off" />
+                    @include('livewire.admin.rota.partials.needs-cover', ['role' => RotaRole::CommunionDistribution])
+                </div>
+            @endif
         </div>
-    </div>
-</fieldset>
-
-<fieldset class="border-t border-gray-200 pt-4">
-    <legend class="float-left mb-3 w-full font-semibold text-gray-900">Needs cover</legend>
-    <div class="clear-both grid grid-cols-2 gap-3">
-        @foreach(\App\Enums\RotaRole::at($editingService->service, communion: true) as $role)
-            <div @if(in_array($role, \App\Enums\RotaRole::communion(), true)) wire:show="serviceForm.communion" wire:cloak @endif>
-                <x-checkbox :label="$role->label()" wire:model="serviceForm.needsCover" :value="$role->value" :id="'needs-cover-'.$role->value" />
-            </div>
-        @endforeach
     </div>
 </fieldset>

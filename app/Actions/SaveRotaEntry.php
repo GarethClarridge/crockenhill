@@ -40,6 +40,7 @@ class SaveRotaEntry
             }
 
             $before = $current->summary();
+            $blankBefore = $current->meaningsOfBlank();
             $current->fill($attributes);
 
             if (! $current->isDirty()) {
@@ -54,7 +55,7 @@ class SaveRotaEntry
                 ...$current->changeKeys(),
                 'user_id' => $user->id,
                 'user_name' => $user->name,
-                'changes' => $this->changes($before, $current),
+                'changes' => $this->changes($before, $blankBefore, $current),
             ]);
 
             return true;
@@ -63,15 +64,21 @@ class SaveRotaEntry
 
     /**
      * @param  array<string, string|null>  $before
+     * @param  array<string, string>  $blankBefore
      * @return list<array{field: string, from: string|null, to: string|null}>
      */
-    private function changes(array $before, RotaEntry $entry): array
+    private function changes(array $before, array $blankBefore, RotaEntry $entry): array
     {
         $changes = [];
+        $blankAfter = $entry->meaningsOfBlank();
 
         foreach ($entry->summary() as $field => $to) {
             if ($before[$field] !== $to) {
-                $changes[] = ['field' => $field, 'from' => $before[$field], 'to' => $to];
+                $changes[] = [
+                    'field' => $field,
+                    'from' => $before[$field] ?? $blankBefore[$field] ?? null,
+                    'to' => $to ?? $blankAfter[$field] ?? null,
+                ];
             }
         }
 
