@@ -9,8 +9,11 @@ use Symfony\Component\Process\Exception\ProcessTimedOutException;
 use Symfony\Component\Process\Process;
 
 /**
- * Joins video recordings end to end, in the order given. The historic import and a service uploaded in
- * parts both join with this, so the two can never differ. The recordings themselves are only read.
+ * Joins video recordings end to end, in the order given. The recordings themselves are only read.
+ *
+ * A service uploaded in parts uses both joins. The historic import shares reencode(), through
+ * {@see HistoricVideoReencodeConcatenator}, and the rebuild of its joined sources shares copy(). The importer
+ * keeps its own inline copy join until it is deleted (#1434).
  */
 class RecordingConcatenator
 {

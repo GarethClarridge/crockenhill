@@ -3157,8 +3157,8 @@ in the [record](../archived-plans/HISTORIC-VIDEO-EXECUTION-RECORD-THROUGH-2026-1
   CPU and cost, with all questions answerable and outputs accepted under the audit procedure.
 - [ ] Preserve originals for the backlog from 2026-08-30 onward and process oldest first after take-over. **12-24:** those found are
   on Sonnics in `ChurchPC-Dec2026/`; five mornings, one evening and everything after 29 November are not (§4.9 part 6, [#1468](https://github.com/GarethClarridge/crockenhill/issues/1468)).
-- [x] Accept a service recorded in more than one part ([#1473](https://github.com/GarethClarridge/crockenhill/issues/1473)). The upload page takes the parts together and joins them with the historic
-  importer's joining code. 43 archive mornings were split like this. Not yet seen on a real split service.
+- [x] Accept a service recorded in more than one part ([#1473](https://github.com/GarethClarridge/crockenhill/issues/1473)). The upload page takes the parts together and joins them, sharing the
+  historic import's re-encoding and audio joins. 43 archive mornings were split like this. Not yet seen on a real split service.
 - [ ] Extend the source-reviewed evaluation set beyond deterministic cut fixtures to structure and
   song identity; score before and after take-over. Keep mock-response tests distinct from model evidence.
 - [ ] Measure model redraw stability when a pipeline attempt legitimately needs new answers under

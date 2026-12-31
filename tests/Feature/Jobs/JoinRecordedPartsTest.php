@@ -25,6 +25,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Storage;
 use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\Attributes\TestWith;
 use RuntimeException;
 use Tests\Support\RecordingFixture;
 use Tests\TestCase;
@@ -110,6 +111,35 @@ class JoinRecordedPartsTest extends TestCase
         $this->assertSame('red', RecordingFixture::colourAt($joined, $join - 0.2));
         $this->assertSame('blue', RecordingFixture::colourAt($joined, $join + 0.2));
         $this->assertTrue(RecordingFixture::hasSoundBetween($joined, $join + 0.1, $join + 0.6));
+    }
+
+    /**
+     * MP4 and MKV count time in different units, so copying one after the other would misplace the second.
+     */
+    #[Test]
+    #[TestWith(['mp4', 'mkv'])]
+    #[TestWith(['mkv', 'mp4'])]
+    public function parts_of_one_format_in_different_containers_keep_their_timing(string $first, string $second): void
+    {
+        $run = $this->start(MediaType::Livestream, [
+            "part 1.{$first}" => fn (string $path): string => RecordingFixture::video($path, 3, volume: 0),
+            "part 2.{$second}" => fn (string $path): string => RecordingFixture::video($path, 4, 'blue'),
+        ]);
+
+        $this->join($run);
+
+        $run->refresh();
+        $this->assertNotNull($run->source_file_path);
+        $joined = Storage::disk('local')->path($run->source_file_path);
+        $this->assertStringEndsWith('.mp4', $joined);
+        $this->assertEqualsWithDelta(7.0, (float) $run->duration, 0.1);
+        $join = (float) $run->serviceSourceMap()?->joinSeconds()[0];
+        $this->assertEqualsWithDelta(3.0, $join, 0.05);
+        $this->assertSame('red', RecordingFixture::colourAt($joined, $join - 0.2));
+        $this->assertSame('blue', RecordingFixture::colourAt($joined, $join + 0.2));
+        $this->assertSame('blue', RecordingFixture::colourAt($joined, 6.7));
+        $this->assertFalse(RecordingFixture::hasSoundBetween($joined, $join - 0.6, $join - 0.1));
+        $this->assertTrue(RecordingFixture::hasSoundBetween($joined, 6.4, 6.9));
     }
 
     #[Test]

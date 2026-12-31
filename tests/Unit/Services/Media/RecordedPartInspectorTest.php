@@ -151,6 +151,18 @@ class RecordedPartInspectorTest extends TestCase
     }
 
     #[Test]
+    public function only_parts_whose_streams_count_time_alike_can_be_copied(): void
+    {
+        $mp4 = $this->video('part 1.mp4', 2);
+        $mkv = $this->video('part 1.mkv', 2);
+
+        $this->assertFalse($this->inspect([$mp4, ['name' => 'part 2.mkv'] + $mkv])->canBeCopied());
+        // Parts from one camera differ in length and content, but not in how they count time.
+        $this->assertTrue($this->inspect([$mp4, $this->video('part 2.mp4', 5)])->canBeCopied());
+        $this->assertTrue($this->inspect([$mkv, $this->video('part 2.mkv', 5)])->canBeCopied());
+    }
+
+    #[Test]
     public function a_part_whose_sound_stops_early_cannot_be_copied_unless_it_is_last(): void
     {
         $short = $this->video('short.mp4', 3, arguments: ['-af', 'atrim=0:2']);

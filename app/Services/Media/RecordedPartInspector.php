@@ -230,7 +230,7 @@ class RecordedPartInspector
             durationSeconds: $stated ?? $measured,
             format: implode('|', array_map(static fn (?array $stream): string => $stream === null ? '' : implode(':', array_map(
                 static fn (string $key): string => (string) ($stream[$key] ?? ''),
-                ['index', 'codec_name', 'profile', 'width', 'height', 'sample_aspect_ratio', 'pix_fmt', 'r_frame_rate', 'sample_rate', 'channels'],
+                ['index', 'codec_name', 'profile', 'width', 'height', 'sample_aspect_ratio', 'pix_fmt', 'r_frame_rate', 'time_base', 'sample_rate', 'channels'],
             )), [$video, $audio])),
             picture: $video === null ? null : $this->picture($video),
             streamsEndTogether: count($ends) < 2 || max($ends) - min($ends) <= self::STREAM_END_SECONDS,
