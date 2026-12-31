@@ -41,6 +41,7 @@ use App\Livewire\Admin\Preachers\CreatePreacher;
 use App\Livewire\Admin\Preachers\EditPreacher;
 use App\Livewire\Admin\Preachers\ListPreachers;
 use App\Livewire\Admin\Rota\ManageRota;
+use App\Livewire\Admin\Rota\PlanService;
 use App\Livewire\Admin\Sermons\EditSermon;
 use App\Livewire\Admin\Sermons\ListSermons;
 use App\Livewire\Admin\SermonSegmentReview;
@@ -243,6 +244,7 @@ Route::middleware(['auth', 'verified', 'admin'])->prefix('admin')->name('admin.'
 
     // Sunday rota
     Route::get('/rota', ManageRota::class)->name('rota.index');
+    Route::get('/rota/services/{plan}/plan', PlanService::class)->name('rota.plan-service');
 
     // Preachers
     Route::get('/preachers', ListPreachers::class)->name('preachers.index');

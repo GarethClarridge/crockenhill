@@ -10,16 +10,13 @@ use App\Models\ChurchService;
 use App\Models\ChurchServiceItem;
 use App\Models\Song;
 use App\Services\ChurchService\ServiceItemTitleCleaner;
-use App\Services\Song\SongTitleResolver;
-use App\Traits\EscapesLikeWildcards;
+use App\Services\Song\SongSuggestions;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Livewire\Form;
 
 class ChurchServiceFormData extends Form
 {
-    use EscapesLikeWildcards;
-
     public ?ChurchService $churchService = null;
 
     public string $date = '';
@@ -242,66 +239,20 @@ class ChurchServiceFormData extends Form
     /**
      * Catalogue candidates per item, best first.
      *
-     * A raw LIKE over the typed title cannot see past the decoration an order of service
-     * carries — "98 Sing to God" and "NIP 'Restore O Lord'" match no row on substring alone,
-     * even though SongTitleResolver identifies both outright. So the resolver's answer leads
-     * the list, and the LIKE that follows searches its cleaned probe rather than the raw line.
-     *
      * @return array<int, array<int, array{id:int,title:string}>>
      */
     public function songSuggestions(): array
     {
+        $songs = app(SongSuggestions::class);
         $suggestions = [];
-
-        // Built at most once per render, and only if there is a song title to look up —
-        // it loads a lookup over the whole catalogue.
-        $songTitleResolver = null;
 
         foreach ($this->items as $index => $item) {
             $title = trim($item['title']);
+            $isSearchable = $item['section_type'] === ServiceSectionType::Song->value && mb_strlen($title) >= 2;
 
-            if ($item['section_type'] !== ServiceSectionType::Song->value || mb_strlen($title) < 2) {
-                $suggestions[$index] = [];
-
-                continue;
-            }
-
-            $songTitleResolver ??= SongTitleResolver::fromDatabase();
-
-            $resolvedSongId = $songTitleResolver->resolve($title)?->songId;
-            $probe = $songTitleResolver->searchProbe($title);
-            $escapedProbe = $this->escapeLike($probe === '' ? $title : $probe);
-
-            $matches = Song::query()
-                ->select(['id', 'title'])
-                ->where(function ($query) use ($escapedProbe): void {
-                    $query->where('title', 'like', "%{$escapedProbe}%")
-                        ->orWhere('alternate_title', 'like', "%{$escapedProbe}%")
-                        ->orWhere('canonical_key', 'like', "%{$escapedProbe}%");
-                })
-                ->when($resolvedSongId !== null, fn ($query) => $query->whereKeyNot($resolvedSongId))
-                ->orderBy('title')
-                ->limit(5)
-                ->get();
-
-            // Prepended rather than sorted into the LIKE results: the resolver's answer must
-            // survive the limit even when the probe matches five other titles alphabetically first.
-            if ($resolvedSongId !== null) {
-                $resolvedSong = Song::query()->select(['id', 'title'])->find($resolvedSongId);
-
-                if ($resolvedSong instanceof Song) {
-                    $matches = $matches->prepend($resolvedSong);
-                }
-            }
-
-            $suggestions[$index] = $matches
-                ->take(5)
-                ->map(fn (Song $song): array => [
-                    'id' => $song->id,
-                    'title' => $song->title,
-                ])
-                ->values()
-                ->all();
+            $suggestions[$index] = $isSearchable
+                ? $songs->for($title)->map(fn (Song $song): array => ['id' => $song->id, 'title' => $song->title])->all()
+                : [];
         }
 
         return $suggestions;
