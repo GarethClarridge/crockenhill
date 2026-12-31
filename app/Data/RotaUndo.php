@@ -75,7 +75,7 @@ final readonly class RotaUndo
                 $problems[] = "{$day} has passed.";
             } elseif (in_array(RotaMoveServices::dateOf($plan), $recorded[$plan->service->value], true)) {
                 $problems[] = "{$day} is already recorded.";
-            } elseif ($change !== null && self::versionBeforeUndos($plan, $versions) !== $change->version_after) {
+            } elseif ($change !== null && ! self::isAtVersion($plan, (int) $change->version_after, $versions)) {
                 $problems[] = "{$day} was changed since".($plan->latestChange === null ? '.' : ", by {$plan->latestChange->byline()}.");
             }
 
@@ -160,20 +160,20 @@ final readonly class RotaUndo
     }
 
     /**
-     * The version whose values a service has. A move and its undo leave a service as it was, so a move
-     * made before them can still be undone.
+     * Whether a service still has the values it had at a version. A move and its undo leave a service as
+     * it was, so a move made before them can still be undone.
      *
      * @param  array<int, array<int, int>>  $undone
      */
-    private static function versionBeforeUndos(RotaServicePlan $plan, array $undone): int
+    private static function isAtVersion(RotaServicePlan $plan, int $expected, array $undone): bool
     {
         $version = $plan->version;
 
-        while (isset($undone[$plan->id][$version])) {
+        while ($version !== $expected && isset($undone[$plan->id][$version])) {
             $version = $undone[$plan->id][$version];
         }
 
-        return $version;
+        return $version === $expected;
     }
 
     /**

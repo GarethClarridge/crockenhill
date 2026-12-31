@@ -578,6 +578,20 @@ class RotaSeriesMoveTest extends TestCase
     }
 
     #[Test]
+    public function a_move_after_an_undone_one_can_be_undone_when_a_service_kept_its_words(): void
+    {
+        $this->series('2026-12-20', titles: ['Joseph', 'Joseph', 'Moses']);
+        $this->mover($this->edit('2026-12-27', self::SPECIAL)->call('saveService'))->call('save')->assertDispatched('rota-moved');
+        $this->undoLast();
+        $this->mover($this->edit('2026-12-20', self::SPECIAL)->call('saveService'))->call('save')->assertDispatched('rota-moved');
+        $this->assertTalks(['Mission special', 'Joseph', 'Joseph', 'Moses', null, null, null]);
+
+        $this->undoLast();
+
+        $this->assertTalks(['Joseph', 'Joseph', 'Moses', null, null, null, null]);
+    }
+
+    #[Test]
     public function an_undo_looks_up_recorded_dates_once_however_many_sundays_it_covers(): void
     {
         $this->series('2026-12-20');
