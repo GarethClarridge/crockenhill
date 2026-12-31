@@ -49,10 +49,9 @@
                             <li wire:key="rota-warning-{{ $plan->id }}">
                                 {{ $plan->service->label() }}, {{ $sunday->date->format('j F') }}: {{ $calendarWarnings[$plan->id] }}
                                 @unless($sundays->contains($sunday))
-                                    <button type="button" wire:click="revealSunday({{ $sunday->id }})"
-                                        class="inline-flex min-h-11 items-center rounded font-semibold underline focus:outline-none focus-visible:ring-2 focus-visible:ring-cbc-teal lg:min-h-6">
+                                    <x-form-button type="button" variant="ghost" size="sm" class="min-h-11 underline lg:min-h-0" wire:click="revealSunday({{ $sunday->id }})">
                                         Show this Sunday<span class="sr-only">, {{ $sunday->date->format('j F Y') }}</span>
-                                    </button>
+                                    </x-form-button>
                                 @endunless
                             </li>
                         @endisset
