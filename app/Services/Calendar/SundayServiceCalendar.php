@@ -9,14 +9,15 @@ use App\Enums\CalendarEventStatus;
 use App\Enums\CalendarServiceStatus;
 use App\Enums\SermonService;
 use App\Models\CalendarEvent;
+use App\Models\CalendarSync;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
 
 /**
  * Works out what the synced church calendar says about a Sunday's morning or evening service.
  *
- * The one place for the rule in #1553, whose public notices are to use it as well. A wrong answer is
- * worse than none, so anything unclear is `Unknown`:
+ * The one place for this rule: `MeetingChangeNotices` tells visitors about it, and the rota warns when
+ * it disagrees. A wrong answer is worse than none, so anything unclear is `Unknown`:
  *
  * 1. An event that day belonging to the service: in its weekly series, or matched to its meeting. A
  *    repeating event's `google_event_id` starts with the series ID, even after it is renamed or
@@ -25,8 +26,8 @@ use Illuminate\Support\Collection;
  *    such as "Joint service" or "5 Churches". No other separate event counts as the service.
  * 3. Otherwise there is no service if the calendar says it is cancelled.
  * 4. Otherwise there is no service only if nothing unexplained is on at that time, the day's other
- *    service is confirmed and so is a later service of this kind. An empty or partial sync
- *    therefore says nothing.
+ *    service and a later service of this kind are confirmed, and the sync left out no event that
+ *    day. An empty or partial sync therefore says nothing.
  *
  * Event times are stored as UK wall-clock times.
  */
@@ -82,6 +83,8 @@ class SundayServiceCalendar
             ->get()
             ->groupBy(fn (CalendarEvent $event): string => $event->start_datetime->toDateString());
 
+        $sync = CalendarSync::query()->first();
+
         $readings = [];
         foreach ($dates as $date) {
             $events = $eventsByDate->get($date, new Collection);
@@ -92,7 +95,7 @@ class SundayServiceCalendar
 
             foreach (array_keys(self::MEETING_SLUGS) as $service) {
                 $readings[$date][$service] = $found[$service] ?? new CalendarServiceReading(
-                    $latest[$service] > $date && $this->showsDayIsSynced($found[$this->otherService($service)], $service)
+                    $latest[$service] > $date && $sync?->skipped($date) !== true && $this->showsDayIsSynced($found[$this->otherService($service)], $service)
                         ? CalendarServiceStatus::NotHeld
                         : CalendarServiceStatus::Unknown,
                 );
@@ -125,6 +128,7 @@ class SundayServiceCalendar
             return new CalendarServiceReading(
                 $places->count() === 1 && ! $this->contradict($cancelled, $running) ? $places->firstOrFail() : CalendarServiceStatus::Unknown,
                 $running->first(),
+                $running->unique(fn (CalendarEvent $event): string => $event->start_datetime->format('H:i').' '.$this->placeName($event))->count() === 1,
             );
         }
 
@@ -225,6 +229,12 @@ class SundayServiceCalendar
     {
         return $running->contains(fn (CalendarEvent $event): bool => $this->seriesId($event) !== null)
             && $cancelled->contains(fn (CalendarEvent $event): bool => $event->status === CalendarEventStatus::Confirmed && $this->seriesId($event) === null);
+    }
+
+    /** Only another church is told apart by name: the church itself is written in several ways. */
+    private function placeName(CalendarEvent $event): string
+    {
+        return $this->place($event) === CalendarServiceStatus::Elsewhere ? mb_strtolower((string) $event->location) : '';
     }
 
     private function startsInWindow(CalendarEvent $event, string $service): bool

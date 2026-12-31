@@ -12,5 +12,7 @@ final readonly class CalendarServiceReading
     public function __construct(
         public CalendarServiceStatus $status,
         public ?CalendarEvent $event = null,
+        /** False when several events are the service and they differ, so `event` is only one answer. */
+        public bool $isOneTimeAndPlace = true,
     ) {}
 }

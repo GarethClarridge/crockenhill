@@ -140,6 +140,7 @@
           Our Christmas services have finished for this year. You would be very welcome on any Sunday:
           we meet at 10:30am and 6:00pm.
         </p>
+        <x-meeting-change-notice meeting="sunday-evenings" class="mt-6" />
       @else
         <ol class="mt-10 space-y-4" role="list">
           @foreach ($upcomingEvents as $event)

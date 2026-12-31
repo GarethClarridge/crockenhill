@@ -22,6 +22,11 @@
             default => '/'.$pageArea.'/'.$pageSlug,
         };
     }
+
+    // Not part of the card's own data, which is cached.
+    $changeNotice = $pageArea === 'community' && is_string($pageSlug)
+        ? app(\App\Services\Calendar\MeetingChangeNotices::class)->forMeeting($pageSlug)
+        : null;
 @endphp
 <div class="group relative mb-4 flex h-full flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm transition-all duration-300 hover:-translate-y-1 hover:shadow-lg">
     <a class="relative z-10 block aspect-video overflow-hidden bg-slate-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-cbc-teal focus-visible:ring-offset-2 after:absolute after:inset-0" href="{{ $pageUrl }}" wire:navigate>
@@ -31,6 +36,12 @@
             {{ $pageHeading }}
         </h2>
     </a>
+
+    @if ($changeNotice !== null)
+        <p data-seasonal data-meeting-change-card-line class="border-b border-yellow-200 bg-yellow-50 px-4 py-2 text-center text-sm font-semibold text-yellow-800">
+            {{ $changeNotice->cardLine }}
+        </p>
+    @endif
 
     @if (filled($pageDescription))
         <div class="flex flex-1 items-center justify-center px-6 py-5">
