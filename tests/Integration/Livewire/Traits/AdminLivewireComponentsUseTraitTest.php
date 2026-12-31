@@ -134,7 +134,7 @@ class AdminLivewireComponentsUseTraitTest extends TestCase
                 'startEditingOrderOfService', 'cancelEditingOrderOfService', 'selectAllPendingEvidence',
             ],
         ],
-        ShowSong::class => ['changes' => ['featureVideo', 'unfeatureVideo', 'toggleQuietRecording', 'deleteVideo']],
+        ShowSong::class => ['changes' => ['addPassages', 'acceptPassage', 'removePassage', 'featureVideo', 'unfeatureVideo', 'toggleQuietRecording', 'deleteVideo']],
         MediaUploadField::class => ['changes' => ['upload', 'remove'], 'display' => ['updatedFile']],
         MediaUpload::class => [
             'changes' => ['uploadComplete', 'startProcessing', 'processAgain', 'cancelProcessing', 'retryUpload'],
