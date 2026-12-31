@@ -2,7 +2,7 @@
 <section class="space-y-3" aria-labelledby="rota-plan-heading">
     <div class="flex flex-wrap items-center justify-between gap-3">
         <h2 id="rota-plan-heading" class="font-display text-2xl text-gray-900">Planned on the rota</h2>
-        <x-button :link="route('admin.rota.index', ['year' => $churchService->date->year])" variant="outline" size="sm" inline>Open the rota</x-button>
+        <x-button :link="route('admin.rota.index', ['dates' => $churchService->date->year])" variant="outline" size="sm" inline>Open the rota</x-button>
     </div>
     <x-card>
         <table class="w-full text-left text-sm">
