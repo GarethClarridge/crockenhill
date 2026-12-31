@@ -1106,10 +1106,12 @@ CREATE TABLE `rota_service_plans` (
   `sermon_title` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `passage` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `reader` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `has_childrens_talk` tinyint(1) NOT NULL DEFAULT '1',
   `childrens_talk_speaker` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `childrens_talk_preacher_id` bigint unsigned DEFAULT NULL,
   `childrens_talk_series` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `childrens_talk_subject` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `has_mission_slot` tinyint(1) NOT NULL DEFAULT '1',
   `mission_speaker` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `mission_partner` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `prayer_topics` varchar(500) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
@@ -2066,3 +2068,4 @@ INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_12_30_120000_creat
 INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_12_30_130000_add_2027_to_the_sunday_rota',126);
 INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_12_30_140000_add_people_series_and_titles_to_the_rota',127);
 INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_12_30_150000_plan_usual_communion_on_the_rota',127);
+INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_12_31_120000_add_morning_slot_switches_to_the_rota',128);

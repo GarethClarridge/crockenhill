@@ -34,14 +34,16 @@ enum RotaRole: string
     }
 
     /**
-     * Who can be needed at a service. Only mornings have a children's talk and a mission slot.
+     * Who can be needed at a service. Only mornings have a children's talk and a mission slot, and each
+     * can be switched off.
      *
      * @return list<self>
      */
-    public static function at(SermonService $service, bool $communion): array
+    public static function at(SermonService $service, bool $communion, bool $childrensTalk, bool $missionSlot): array
     {
         return array_values(array_filter(self::cases(), static fn (self $role): bool => match (true) {
-            in_array($role, [self::ChildrensTalk, self::Mission], true) => $service === SermonService::Morning,
+            $role === self::ChildrensTalk => $childrensTalk && $service === SermonService::Morning,
+            $role === self::Mission => $missionSlot && $service === SermonService::Morning,
             in_array($role, self::communion(), true) => $communion,
             default => true,
         }));

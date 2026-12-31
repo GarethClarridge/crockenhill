@@ -30,23 +30,31 @@
 <fieldset class="border-t border-gray-200 pt-4">
     <legend class="float-left mb-3 w-full font-semibold text-gray-900">Children’s talk</legend>
     <div class="clear-both space-y-4">
-        @include('livewire.admin.rota.partials.person-fields', ['label' => 'Speaker', 'chosen' => 'childrensTalkSpeakerId', 'typed' => 'childrensTalkSpeaker'])
-        <div class="grid gap-4 sm:grid-cols-2">
-            <x-input label="Series" wire:model="serviceForm.childrensTalkSeries" list="rota-talk-series" autocomplete="off" />
-            <x-input label="Title" wire:model="serviceForm.childrensTalkTitle" autocomplete="off" />
+        <x-checkbox label="Children’s talk this morning" wire:model="serviceForm.hasChildrensTalk" />
+        <p wire:show="! serviceForm.hasChildrensTalk" wire:cloak class="text-sm text-gray-600">None this morning. Anything already saved here is kept, but not used, until this is ticked again.</p>
+        <div wire:show="serviceForm.hasChildrensTalk" wire:cloak class="space-y-4">
+            @include('livewire.admin.rota.partials.person-fields', ['label' => 'Speaker', 'chosen' => 'childrensTalkSpeakerId', 'typed' => 'childrensTalkSpeaker'])
+            <div class="grid gap-4 sm:grid-cols-2">
+                <x-input label="Series" wire:model="serviceForm.childrensTalkSeries" list="rota-talk-series" autocomplete="off" />
+                <x-input label="Title" wire:model="serviceForm.childrensTalkTitle" autocomplete="off" />
+            </div>
+            @include('livewire.admin.rota.partials.needs-cover', ['role' => RotaRole::ChildrensTalk])
         </div>
-        @include('livewire.admin.rota.partials.needs-cover', ['role' => RotaRole::ChildrensTalk])
     </div>
 </fieldset>
 
 <fieldset class="border-t border-gray-200 pt-4">
     <legend class="float-left mb-3 w-full font-semibold text-gray-900">Mission slot</legend>
     <div class="clear-both space-y-4">
-        <div class="grid gap-4 sm:grid-cols-2">
-            <x-input label="Speaker" wire:model="serviceForm.missionSpeaker" list="rota-names" autocomplete="off" />
-            <x-input label="Partner" wire:model="serviceForm.missionPartner" list="rota-partners" autocomplete="off" />
+        <x-checkbox label="Mission slot this morning" wire:model="serviceForm.hasMissionSlot" />
+        <p wire:show="! serviceForm.hasMissionSlot" wire:cloak class="text-sm text-gray-600">None this morning. Anything already saved here is kept, but not used, until this is ticked again.</p>
+        <div wire:show="serviceForm.hasMissionSlot" wire:cloak class="space-y-4">
+            <div class="grid gap-4 sm:grid-cols-2">
+                <x-input label="Speaker" wire:model="serviceForm.missionSpeaker" list="rota-names" autocomplete="off" />
+                <x-input label="Partner organisation" wire:model="serviceForm.missionPartner" list="rota-partners" autocomplete="off" />
+            </div>
+            @include('livewire.admin.rota.partials.needs-cover', ['role' => RotaRole::Mission])
         </div>
-        @include('livewire.admin.rota.partials.needs-cover', ['role' => RotaRole::Mission])
     </div>
 </fieldset>
 @else

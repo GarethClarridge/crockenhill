@@ -186,6 +186,51 @@ class SundayRotaTest extends DuskTestCase
         $this->assertSame(3, $plan->version);
     }
 
+    public function test_a_phone_switches_a_morning_slot_off_and_on_again(): void
+    {
+        $coming = CarbonImmutable::now('Europe/London')->next(CarbonImmutable::SUNDAY);
+        $plan = RotaServicePlan::factory()->on($coming->toDateString())->create([
+            'childrens_talk_speaker' => 'Tam Talker', 'mission_partner' => 'Example Mission', 'needs_cover' => ['childrens_talk'],
+        ]);
+
+        $this->browse(function (Browser $browser) use ($plan): void {
+            $edit = "[data-rota-cards] button[wire\\:click='editService({$plan->id})']";
+            $browser->loginAs(User::factory()->crockenhillAdmin()->create())
+                ->resize(390, 844)
+                ->visit('/admin/rota?year='.$plan->sunday->date->year)
+                ->waitForText('Tam Talker')
+                ->click($edit)
+                ->waitFor('#serviceForm-childrensTalkSpeaker')
+                ->assertVisible('#needs-cover-childrens_talk')
+                ->keys('#serviceForm-hasChildrensTalk', WebDriverKeys::SPACE)
+                ->waitUntilMissing('#serviceForm-childrensTalkSpeaker')
+                ->assertMissing('#needs-cover-childrens_talk')
+                ->assertVisible('#serviceForm-missionPartner')
+                ->assertSee('Partner organisation')
+                ->assertScript('return document.querySelector("[data-rota-editor] form").scrollWidth <= window.innerWidth')
+                ->press('Save')
+                ->waitUntilMissing('[data-rota-editor]')
+                ->waitUntilMissingText('Tam Talker')
+                ->assertSeeIn('[data-rota-cards]', 'None this morning')
+                ->assertSeeIn('[data-rota-cards]', 'Example Mission')
+                ->click($edit)
+                ->waitFor('#serviceForm-hasChildrensTalk')
+                ->assertNotChecked('#serviceForm-hasChildrensTalk')
+                ->assertMissing('#serviceForm-childrensTalkSpeaker')
+                ->check('#serviceForm-hasChildrensTalk')
+                ->waitFor('#serviceForm-childrensTalkSpeaker')
+                ->assertInputValue('#serviceForm-childrensTalkSpeaker', 'Tam Talker')
+                ->assertNotChecked('#needs-cover-childrens_talk')
+                ->press('Save')
+                ->waitUntilMissing('[data-rota-editor]')
+                ->waitForText('Tam Talker')
+                ->assertDontSee('None this morning')
+                ->resize(1920, 1080);
+        });
+
+        $this->assertSame([true, [], 3], [$plan->refresh()->has_childrens_talk, $plan->needs_cover, $plan->version]);
+    }
+
     public function test_following_the_link_opens_the_rota_at_its_heading(): void
     {
         $admin = User::factory()->crockenhillAdmin()->create();

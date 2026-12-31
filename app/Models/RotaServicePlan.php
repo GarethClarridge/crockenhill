@@ -34,10 +34,12 @@ use Illuminate\Support\Carbon;
  * @property string|null $sermon_title
  * @property string|null $passage
  * @property string|null $reader
+ * @property bool $has_childrens_talk Mornings only. Off keeps the details below out of use until it is on again, so ask {@see hasRole()}
  * @property string|null $childrens_talk_speaker
  * @property int|null $childrens_talk_preacher_id
  * @property string|null $childrens_talk_series
  * @property string|null $childrens_talk_subject Its title
+ * @property bool $has_mission_slot Mornings only, and off works the same way
  * @property string|null $mission_speaker
  * @property string|null $mission_partner The organisation or person the slot is about
  * @property string|null $prayer_topics Evenings only; mornings have the children's talk and mission instead
@@ -67,6 +69,8 @@ class RotaServicePlan extends Model implements RotaEntry
 
     /** @var array<string, mixed> */
     protected $attributes = [
+        'has_childrens_talk' => true,
+        'has_mission_slot' => true,
         'communion' => false,
         'needs_cover' => '[]',
         'not_held_here' => false,
@@ -85,10 +89,12 @@ class RotaServicePlan extends Model implements RotaEntry
         'sermon_title',
         'passage',
         'reader',
+        'has_childrens_talk',
         'childrens_talk_speaker',
         'childrens_talk_preacher_id',
         'childrens_talk_series',
         'childrens_talk_subject',
+        'has_mission_slot',
         'mission_speaker',
         'mission_partner',
         'prayer_topics',
@@ -109,7 +115,9 @@ class RotaServicePlan extends Model implements RotaEntry
             'service' => SermonService::class,
             'leader_preacher_id' => 'integer',
             'preacher_id' => 'integer',
+            'has_childrens_talk' => 'boolean',
             'childrens_talk_preacher_id' => 'integer',
+            'has_mission_slot' => 'boolean',
             'communion' => 'boolean',
             'needs_cover' => 'array',
             'not_held_here' => 'boolean',
@@ -181,7 +189,7 @@ class RotaServicePlan extends Model implements RotaEntry
         return $this->leaderProfile->name ?? $this->leader;
     }
 
-    public function plannedChildrensTalkSpeaker(): ?string
+    private function plannedChildrensTalkSpeaker(): ?string
     {
         return $this->childrensTalkProfile->name ?? $this->childrens_talk_speaker;
     }
@@ -193,13 +201,13 @@ class RotaServicePlan extends Model implements RotaEntry
     }
 
     /** The children's talk speaker, series and title on one line. */
-    public function childrensTalk(): ?string
+    private function childrensTalk(): ?string
     {
         return implode(' · ', array_filter([$this->plannedChildrensTalkSpeaker(), $this->childrens_talk_series, $this->childrens_talk_subject])) ?: null;
     }
 
-    /** The mission speaker and partner on one line. */
-    public function mission(): ?string
+    /** The mission speaker and partner organisation on one line. */
+    private function mission(): ?string
     {
         return implode(' · ', array_filter([$this->mission_speaker, $this->mission_partner])) ?: null;
     }
@@ -209,10 +217,29 @@ class RotaServicePlan extends Model implements RotaEntry
         return $this->service === SermonService::Morning;
     }
 
+    /**
+     * Whether this service has a role at all, filled or not. This is the one answer to whether a
+     * children's talk or mission slot is on: nothing kept for one that is off may be used.
+     */
+    public function hasRole(RotaRole $role): bool
+    {
+        return in_array($role, $this->roles(), true);
+    }
+
+    /** Whether a children's talk or mission slot this service could have was switched off on purpose. */
+    public function omits(RotaRole $role): bool
+    {
+        return $this->isMorning() && match ($role) {
+            RotaRole::ChildrensTalk => ! $this->has_childrens_talk,
+            RotaRole::Mission => ! $this->has_mission_slot,
+            default => false,
+        };
+    }
+
     /** Who was named for a role, with what a talk is about. {@see duty()} adds who does it when nobody was. */
     public function planned(RotaRole $role): ?string
     {
-        return match ($role) {
+        return ! $this->hasRole($role) ? null : match ($role) {
             RotaRole::Leader => $this->plannedLeader(),
             RotaRole::Preacher => $this->plannedPreacher(),
             RotaRole::Reader => $this->reader,
@@ -232,7 +259,7 @@ class RotaServicePlan extends Model implements RotaEntry
     /** Who was named for a role, without what a talk is about. They may still need cover. */
     public function namedPerson(RotaRole $role): ?string
     {
-        return match ($role) {
+        return ! $this->hasRole($role) ? null : match ($role) {
             RotaRole::ChildrensTalk => $this->plannedChildrensTalkSpeaker(),
             RotaRole::Mission => $this->mission_speaker,
             default => $this->planned($role),
@@ -261,13 +288,13 @@ class RotaServicePlan extends Model implements RotaEntry
     {
         $source = $role->usuallyDoneBy($this->service);
 
-        return $source === null || ! in_array($role, $this->roles(), true) ? null : $this->settledPerson($source);
+        return $source === null || ! $this->hasRole($role) ? null : $this->settledPerson($source);
     }
 
     /** Whether somebody else is needed for a role this service has. */
     public function needsCover(RotaRole $role): bool
     {
-        return in_array($role->value, $this->needs_cover, true) && in_array($role, $this->roles(), true);
+        return in_array($role->value, $this->needs_cover, true) && $this->hasRole($role);
     }
 
     /**
@@ -304,7 +331,7 @@ class RotaServicePlan extends Model implements RotaEntry
     /** @return list<RotaRole> */
     private function roles(): array
     {
-        return RotaRole::at($this->service, $this->communion);
+        return RotaRole::at($this->service, $this->communion, $this->has_childrens_talk, $this->has_mission_slot);
     }
 
     /** Adding a year makes an empty plan for every service, which says nothing about any of them. */
@@ -319,17 +346,23 @@ class RotaServicePlan extends Model implements RotaEntry
         return array_filter(Arr::except($this->summary(), 'Communion'), static fn (?string $value): bool => $value !== null) !== [];
     }
 
+    /**
+     * Details kept for a slot that is switched off stay in, so the history shows the switch and never
+     * says they were removed. To show a plan, use {@see planned()}.
+     */
     public function summary(): array
     {
         $cover = array_map(static fn (string $role): string => RotaRole::from($role)->label(), $this->needs_cover);
 
         return [
             'Leader' => $this->listedOrTyped($this->leader_preacher_id, $this->plannedLeader()),
+            'Children’s talk slot' => $this->omits(RotaRole::ChildrensTalk) ? 'off' : null,
             'Children’s talk speaker' => $this->listedOrTyped($this->childrens_talk_preacher_id, $this->plannedChildrensTalkSpeaker()),
             'Children’s talk series' => $this->childrens_talk_series,
             'Children’s talk title' => $this->childrens_talk_subject,
+            'Mission slot' => $this->omits(RotaRole::Mission) ? 'off' : null,
             'Mission slot speaker' => $this->mission_speaker,
-            'Mission partner' => $this->mission_partner,
+            'Partner organisation' => $this->mission_partner,
             'Prayer topics' => $this->prayer_topics,
             'Bible reader' => $this->reader,
             'Preacher' => $this->listedOrTyped($this->preacher_id, $this->plannedPreacher()),
@@ -347,7 +380,7 @@ class RotaServicePlan extends Model implements RotaEntry
 
     public function meaningsOfBlank(): array
     {
-        $meanings = [];
+        $meanings = $this->isMorning() ? ['Children’s talk slot' => 'on', 'Mission slot' => 'on'] : [];
 
         foreach ($this->roles() as $role) {
             if ($source = $role->usuallyDoneBy($this->service)) {

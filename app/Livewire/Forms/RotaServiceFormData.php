@@ -36,6 +36,9 @@ class RotaServiceFormData extends Form
 
     public ?string $reader = null;
 
+    /** Off, nothing else about the talk is checked or saved, so what was there before is kept. */
+    public bool $hasChildrensTalk = true;
+
     public ?int $childrensTalkSpeakerId = null;
 
     public ?string $childrensTalkSpeaker = null;
@@ -43,6 +46,9 @@ class RotaServiceFormData extends Form
     public ?string $childrensTalkSeries = null;
 
     public ?string $childrensTalkTitle = null;
+
+    /** Off works as it does for the children's talk. */
+    public bool $hasMissionSlot = true;
 
     public ?string $missionSpeaker = null;
 
@@ -77,10 +83,12 @@ class RotaServiceFormData extends Form
             'sermonTitle' => $plan->sermon_title,
             'passage' => $plan->passage,
             'reader' => $plan->reader,
+            'hasChildrensTalk' => $plan->has_childrens_talk,
             'childrensTalkSpeakerId' => $plan->childrens_talk_preacher_id,
             'childrensTalkSpeaker' => $plan->childrens_talk_preacher_id === null ? $plan->childrens_talk_speaker : null,
             'childrensTalkSeries' => $plan->childrens_talk_series,
             'childrensTalkTitle' => $plan->childrens_talk_subject,
+            'hasMissionSlot' => $plan->has_mission_slot,
             'missionSpeaker' => $plan->mission_speaker,
             'missionPartner' => $plan->mission_partner,
             'prayerTopics' => $plan->prayer_topics,
@@ -113,12 +121,18 @@ class RotaServiceFormData extends Form
                 }
             }],
             'reader' => $text,
-            'childrensTalkSpeakerId' => $preacher,
-            'childrensTalkSpeaker' => $text,
-            'childrensTalkSeries' => $text,
-            'childrensTalkTitle' => $text,
-            'missionSpeaker' => $text,
-            'missionPartner' => $text,
+            'hasChildrensTalk' => ['boolean'],
+            ...($this->hasChildrensTalk ? [
+                'childrensTalkSpeakerId' => $preacher,
+                'childrensTalkSpeaker' => $text,
+                'childrensTalkSeries' => $text,
+                'childrensTalkTitle' => $text,
+            ] : []),
+            'hasMissionSlot' => ['boolean'],
+            ...($this->hasMissionSlot ? [
+                'missionSpeaker' => $text,
+                'missionPartner' => $text,
+            ] : []),
             'prayerTopics' => ['nullable', 'string', 'max:500'],
             'communion' => ['boolean'],
             'communionLeader' => $text,
@@ -145,7 +159,7 @@ class RotaServiceFormData extends Form
             'childrensTalkSpeaker' => 'children’s talk speaker',
             'childrensTalkTitle' => 'children’s talk title',
             'missionSpeaker' => 'mission slot speaker',
-            'missionPartner' => 'mission partner',
+            'missionPartner' => 'partner organisation',
             'prayerTopics' => 'prayer topics',
             'communionLeader' => 'name for leading communion',
             'communionPrayer' => 'name for praying at communion',
@@ -173,8 +187,9 @@ class RotaServiceFormData extends Form
     }
 
     /**
-     * What was typed, as the plan stores it. A slot this service doesn't have is left blank, and so is a
-     * role left to whoever usually does it.
+     * What was typed, as the plan stores it. A slot this service never has is left blank, and so is a
+     * role left to whoever usually does it. A morning's slot that is switched off is left out, so its
+     * saved details stay as they are.
      *
      * @return array<string, mixed>
      */
@@ -185,7 +200,9 @@ class RotaServiceFormData extends Form
         $preachers = Preacher::query()->findMany(array_filter([$this->leaderId, $this->preacherId, $this->childrensTalkSpeakerId]));
         $leader = $preachers->find($this->leaderId);
         $preacher = $preachers->find($this->preacherId);
-        $talkSpeaker = $isMorning ? $preachers->find($this->childrensTalkSpeakerId) : null;
+        $hasTalk = $isMorning && $this->hasChildrensTalk;
+        $hasMission = $isMorning && $this->hasMissionSlot;
+        $talkSpeaker = $hasTalk ? $preachers->find($this->childrensTalkSpeakerId) : null;
 
         return [
             'leader' => $leader->name ?? $this->text($this->leader),
@@ -196,19 +213,24 @@ class RotaServiceFormData extends Form
             'sermon_title' => $this->text($this->sermonTitle),
             'passage' => $this->normalisedPassage((string) $this->passage),
             'reader' => $this->text($this->reader),
-            'childrens_talk_speaker' => $isMorning ? ($talkSpeaker->name ?? $this->text($this->childrensTalkSpeaker)) : null,
-            'childrens_talk_preacher_id' => $talkSpeaker?->id,
-            'childrens_talk_series' => $isMorning ? $this->text($this->childrensTalkSeries) : null,
-            'childrens_talk_subject' => $isMorning ? $this->text($this->childrensTalkTitle) : null,
-            'mission_speaker' => $isMorning ? $this->text($this->missionSpeaker) : null,
-            'mission_partner' => $isMorning ? $this->text($this->missionPartner) : null,
+            ...($isMorning ? ['has_childrens_talk' => $hasTalk, 'has_mission_slot' => $hasMission] : []),
+            ...($hasTalk || ! $isMorning ? [
+                'childrens_talk_speaker' => $hasTalk ? ($talkSpeaker->name ?? $this->text($this->childrensTalkSpeaker)) : null,
+                'childrens_talk_preacher_id' => $talkSpeaker?->id,
+                'childrens_talk_series' => $hasTalk ? $this->text($this->childrensTalkSeries) : null,
+                'childrens_talk_subject' => $hasTalk ? $this->text($this->childrensTalkTitle) : null,
+            ] : []),
+            ...($hasMission || ! $isMorning ? [
+                'mission_speaker' => $hasMission ? $this->text($this->missionSpeaker) : null,
+                'mission_partner' => $hasMission ? $this->text($this->missionPartner) : null,
+            ] : []),
             'prayer_topics' => $isMorning ? null : $this->text($this->prayerTopics),
             'communion' => $this->communion,
             'communion_leader' => $this->communion ? $this->text($this->communionLeader) : null,
             'communion_prayer' => $this->communion ? $this->text($this->communionPrayer) : null,
             'communion_distribution' => $this->communion ? $this->text($this->communionDistribution) : null,
             // In the enum's order, so ticking the same boxes in another order is no change.
-            'needs_cover' => array_values(array_intersect(array_column(RotaRole::at($service, $this->communion), 'value'), array_filter($this->needsCover, is_string(...)))),
+            'needs_cover' => array_values(array_intersect(array_column(RotaRole::at($service, $this->communion, $hasTalk, $hasMission), 'value'), array_filter($this->needsCover, is_string(...)))),
             'not_held_here' => $this->notHeldHere,
             'not_held_reason' => $this->notHeldHere ? $this->text($this->notHeldReason) : null,
         ];
