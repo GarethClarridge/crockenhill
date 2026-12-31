@@ -62,6 +62,12 @@ class RotaSunday extends Model implements RotaEntry
         return $this->servicePlans->firstWhere('service', $service);
     }
 
+    /** Whether somebody still has to be found for either service. */
+    public function hasGap(): bool
+    {
+        return $this->servicePlans->contains(fn (RotaServicePlan $plan): bool => $plan->hasGap());
+    }
+
     /**
      * The last change to the Sunday's own details, not to its services.
      *

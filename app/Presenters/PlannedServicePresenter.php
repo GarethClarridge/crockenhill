@@ -21,9 +21,10 @@ use Illuminate\Support\Collection;
  * What the Sunday rota planned for a service beside what its record says (#1584), for admins.
  *
  * A row differs only when both sides say something and they disagree: a blank on either side is
- * something not known, not a difference.
+ * something not known, not a difference. Nor is the person named for a role that needs cover, as
+ * somebody else was being looked for.
  *
- * @phpstan-type PlannedRow array{label: string, planned: string|null, recorded: string|null, differs: bool}
+ * @phpstan-type PlannedRow array{label: string, planned: string|null, recorded: string|null, differs: bool, needs_cover: bool}
  */
 class PlannedServicePresenter
 {
@@ -41,6 +42,14 @@ class PlannedServicePresenter
             return [];
         }
 
+        // Nobody planned for a service that isn't held here is due to do anything.
+        if ($plan->not_held_here) {
+            $isRecorded = $recording !== null
+                || Sermon::query()->whereDate('date', $service->date)->where('service', $service->service)->exists();
+
+            return [$this->row('Status', $plan->notHeldLabel(), $isRecorded ? 'There is a recording' : null, true)];
+        }
+
         $sermons = Sermon::query()
             ->with('preacherProfile')
             ->whereDate('date', $service->date)
@@ -52,12 +61,11 @@ class PlannedServicePresenter
         $communionRecorded = $service->confirmedOccasion() === ServiceOccasion::Communion;
 
         $rows = [
-            $this->row('Status', $plan->notHeldLabel(), $recording !== null && $plan->not_held_here ? 'There is a recording' : null, true),
-            $this->row('Leader', $plan->plannedLeader()),
-            $this->talkRow('Children’s talk', TalkType::ChildrensTalk, $plan->childrensTalk(), $plan->plannedChildrensTalkSpeaker(), $plan->childrens_talk_preacher_id, $recording),
-            $this->talkRow('Mission slot', TalkType::PartnerUpdate, $plan->mission(), $plan->mission_speaker, null, $recording),
+            $this->roleRow($plan, RotaRole::Leader),
+            $this->talkRow($plan, RotaRole::ChildrensTalk, TalkType::ChildrensTalk, $plan->childrens_talk_preacher_id, $recording),
+            $this->talkRow($plan, RotaRole::Mission, TalkType::PartnerUpdate, null, $recording),
             $this->row('Prayer topics', $plan->prayer_topics),
-            $this->row('Bible reader', $plan->reader),
+            $this->roleRow($plan, RotaRole::Reader),
             $this->preacherRow($plan, $sermons),
             // Shown side by side but never called different: the same title is often worded two ways.
             $this->row('Sermon', $plan->sermon(), $sermons->map(
@@ -67,7 +75,7 @@ class PlannedServicePresenter
             $this->row('Communion', $this->plannedCommunion($plan, $communionRecorded), $communionRecorded ? 'Yes' : null, ! $plan->communion),
         ];
 
-        return array_values(array_filter($rows, static fn (array $row): bool => $row['planned'] !== null || $row['recorded'] !== null));
+        return array_values(array_filter($rows, static fn (array $row): bool => $row['planned'] !== null || $row['recorded'] !== null || $row['needs_cover']));
     }
 
     /**
@@ -81,10 +89,10 @@ class PlannedServicePresenter
             && filled($sermon->preacherProfile->name ?? $sermon->preacher));
         $recorded = $known->map(fn (Sermon $sermon): string => ($sermon->preacherProfile->name ?? $sermon->preacher)
             .($sermon->needs_preacher_review ? ' (not confirmed)' : ''))->unique()->implode(', ');
-        $planned = $plan->plannedPreacher();
+        $settled = $plan->settledPerson(RotaRole::Preacher);
 
-        return $this->row('Preacher', $planned, $recorded ?: null, ! $known->contains(
-            fn (Sermon $sermon): bool => $this->samePerson($planned, $plan->preacher_id, $sermon->preacherProfile->name ?? $sermon->preacher, $sermon->preacher_id),
+        return $this->roleRow($plan, RotaRole::Preacher, $recorded ?: null, $settled !== null && ! $known->contains(
+            fn (Sermon $sermon): bool => $this->samePerson($settled, $plan->preacher_id, $sermon->preacherProfile->name ?? $sermon->preacher, $sermon->preacher_id),
         ));
     }
 
@@ -102,19 +110,21 @@ class PlannedServicePresenter
     }
 
     /** @return PlannedRow */
-    private function talkRow(string $label, TalkType $type, ?string $planned, ?string $plannedSpeaker, ?int $plannedSpeakerId, ?MediaProcessingLog $recording): array
+    private function talkRow(RotaServicePlan $plan, RotaRole $role, TalkType $type, ?int $plannedSpeakerId, ?MediaProcessingLog $recording): array
     {
         $speakers = collect($recording->serviceSections ?? [])
             ->filter(fn (ServiceSection $section): bool => $section->publicationTalkType() === $type)
             ->map(fn (ServiceSection $section): ?array => $section->publicationTalkSpeaker())
             ->filter();
 
-        return $this->row(
-            $label,
-            $planned,
+        $settled = $plan->settledPerson($role);
+
+        return $this->roleRow(
+            $plan,
+            $role,
             $speakers->pluck('preacher_name')->unique()->implode(', ') ?: null,
-            $plannedSpeaker !== null && ! $speakers->contains(
-                fn (array $speaker): bool => $this->samePerson($plannedSpeaker, $plannedSpeakerId, $speaker['preacher_name'], $speaker['preacher_id']),
+            $settled !== null && ! $speakers->contains(
+                fn (array $speaker): bool => $this->samePerson($settled, $plannedSpeakerId, $speaker['preacher_name'], $speaker['preacher_id']),
             ),
         );
     }
@@ -126,7 +136,11 @@ class PlannedServicePresenter
         }
 
         $people = array_filter(array_map(
-            fn (RotaRole $role): ?string => $plan->planned($role) === null ? null : "{$role->label()}: {$plan->planned($role)}",
+            fn (RotaRole $role): ?string => match (true) {
+                ! $plan->needsCover($role) => $plan->planned($role) === null ? null : "{$role->label()}: {$plan->planned($role)}",
+                $plan->planned($role) === null => "{$role->label()}: needs cover",
+                default => "{$role->label()}: {$plan->planned($role)} (needs cover)",
+            },
             RotaRole::communion(),
         ));
 
@@ -148,13 +162,20 @@ class PlannedServicePresenter
     }
 
     /** @return PlannedRow */
-    private function row(string $label, ?string $planned, ?string $recorded = null, bool $disagrees = false): array
+    private function roleRow(RotaServicePlan $plan, RotaRole $role, ?string $recorded = null, bool $disagrees = false): array
+    {
+        return $this->row($role->label(), $plan->planned($role), $recorded, $disagrees, $plan->needsCover($role));
+    }
+
+    /** @return PlannedRow */
+    private function row(string $label, ?string $planned, ?string $recorded = null, bool $disagrees = false, bool $needsCover = false): array
     {
         return [
             'label' => $label,
             'planned' => $planned,
             'recorded' => $recorded,
             'differs' => $planned !== null && $recorded !== null && $disagrees,
+            'needs_cover' => $needsCover,
         ];
     }
 }
