@@ -123,19 +123,6 @@ enum ProcessingStep: string
     }
 
     /**
-     * Try to resolve a step from a raw string value, returning null for unknown steps.
-     */
-    public static function tryFromString(string $step): ?self
-    {
-        // Handle dynamic initiated_from_livestream:<id> values
-        if (str_starts_with($step, 'initiated_from_livestream:')) {
-            return self::InitiatedFromLivestream;
-        }
-
-        return self::tryFrom($step);
-    }
-
-    /**
      * Convert historical write-site variants to the canonical pipeline step.
      */
     public static function canonicalize(?string $step): ?string

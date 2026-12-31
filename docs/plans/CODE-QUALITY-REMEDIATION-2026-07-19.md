@@ -65,7 +65,7 @@
 | WP5 | **Removed from this plan** — historic readiness G9/WP10 owns one-shot retirement | external | historic G9 |
 | WP6 | **DONE 2026-12-24.** Regression nets: query-count assertions (6.1 DONE 2026-07-24) + computed-call structural test (F6.1 guard, §5 opportunity) | mechanical | WP2 item 1 |
 | WP7 | PHPStan level-9 ratchet in clustered sessions (F1.1, F1.3 completion) | design | Q4 blocks only final config flip |
-| WP8 | Dead-code detector: one trial, then keep or drop ([#1517](https://github.com/GarethClarridge/crockenhill/issues/1517); added 2026-12-24) | trial | **Run 2026-12-25, nothing deleted.** Waits for the maintainer's decision |
+| WP8 | Dead-code detector: one trial, then keep or drop ([#1517](https://github.com/GarethClarridge/crockenhill/issues/1517); added 2026-12-24) | trial | **Run 2026-12-25; probably-real findings checked 2026-12-30.** Keeping the check waits for the maintainer's decision |
 
 WP2+WP6 as one PR stack; WP3 and WP4 items independently as answers/approvals arrive; WP7 can
 start after that stack; WP1 is a separate maintenance PR and need not block the quality fixes.
@@ -456,7 +456,36 @@ the tests, which removes those, and takes about 1 minute 45 seconds as a separat
 
 **Recommendation: don't keep it on every pull request.** General rules could remove most of the 116, but not the
 single cases like the JavaScript one, and those would need a list of exceptions. It does find real leftovers, so it is
-worth running by hand once in a while. The next step, if wanted, is to check the 55. **The maintainer decides both.**
+worth running by hand once in a while. **The maintainer decides.** The 55 were then checked, as below.
+
+**The probably-real findings, checked one by one, 30 December 2026.** The run was repeated the same way on a copy of
+the current code, which was then deleted: 343 findings, of which 53 are probably real (#1510 and #1520 removed code
+in between). Each was searched for in Blade, JavaScript, config, routes, scripts, queued jobs and commands.
+
+| Findings | What happened |
+|---|---|
+| 17 | **Deleted.** Nothing anywhere used them, tests included: `reasonCount`, `hasImportedService`, `planByKey`, `ProcessingStep::tryFromString`, `getProcessingIdFromSermon`, `getLongestSpeechSegment`, three `PageImagePresenter::headingImage*Url` methods, `OutputEdgeAnswers::$ownerTitle`, `SOUND_REASON_KINDS`, `shouldExposeVideoThumbnail`, `getLastModified`, `hasBlockingReviewFlag`, the factory states `automaticallyCategorized` and `onDate`, and the Livewire action `MediaUpload::uploadMedia` |
+| 4 | Kept: test controls on mock services (`useStructure`, `useStructureSequence`, `useStructureThenThrow`, `useTranscript`) |
+| 2 | Left to their owners: `settleBankedSplit` (#1471, kept on purpose under #1512) and `baselineFaithful` (order-of-service parser evaluation) |
+| 2 | Left: `ServiceStructureValidator::OOS_REVIEW_FLAGS` and `OOS_REVIEW_REASONS`. `EnsembleEvidenceVersion` hashes that file, so editing it changes what banked evidence is compared with |
+| 28 | Left, because tests use them and the maintainer has not agreed to remove tests. Listed below |
+
+Used only by tests (a method here may be the subject of its test, or a helper that other tests lean on):
+
+- Data objects: `ChurchServiceTranscript::SOURCE_SIDECAR`; `OosEmailSourceDocument::exactLine`, `promptBody`;
+  `SermonMetadata::withOriginalName`; `ThumbnailResult::getThumbnailPath`, `getMetadata`, `getMetadataValue`
+- Jobs: `CreateSermonTranscriptFromService::FLAG_EVIDENCE_INCOMPLETE`, `FLAG_REPETITION_SUSPECT`;
+  `GenerateThumbnail::getSermonId`, `getVideoPath`; `ProcessingJob::setProcessingId`
+- Models and presenters: `SermonBuilder::processingCompleted`, `processingFailed`, `processingInProgress`,
+  `bySourceType`; `LivestreamSegment::getSegmentsSummary`; `PageImagePresenter::hasImage`
+- Services and support: `BritishEnglishConverter::clearCache`, `getStats`; `ChurchServiceProposalCensus::fromProposals`;
+  `VideoExtractionService::extractSegmentAsFile` (beside the three methods #1507 lists);
+  `SermonExposurePolicy::shouldIncludeInSitemap`; `SermonStorageService::clearInternalCaches`;
+  `SongLyricOcrService::extractLyrics`; `MojibakeRepair::repairNullable`; `ServiceSectionConfidence::increase`;
+  `SongCatalogueTitlePolicy::matchTypeFor`
+
+One of these matters more than tidiness: the sitemap does not call `shouldIncludeInSitemap`, so the tests of that
+method do not check what the sitemap lists.
 
 ## Closure
 
