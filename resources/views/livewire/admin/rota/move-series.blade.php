@@ -25,11 +25,22 @@
                 <section class="space-y-4" wire:key="move-{{ $material->value }}" aria-label="{{ $series->series->name }}" data-rota-move-series="{{ $material->value }}">
                     @if($series->cause === RotaMoveCause::Waiting)
                         <p class="text-sm text-gray-600">Each {{ $material->one() }} in “{{ $series->series->name }}” ({{ $series->series->kind() }}) with no date goes where it belongs in the order. Those after it make way.</p>
+                    @elseif($series->cause === RotaMoveCause::PassageNoted)
+                        <x-alert type="info" :title="'Check the passages in “'.$series->series->name.'”'" data-rota-passages>
+                            @foreach($series->check->notices as $notice)<p>{{ $notice }}</p>@endforeach
+                            <p>If that is what you want, save. If not, go back and change the passage.</p>
+                        </x-alert>
                     @else
+                        @if($series->check)
+                            <x-alert type="info" :title="'Check the passages in “'.$series->series->name.'”'" data-rota-passages>
+                                @foreach($series->check->notices as $notice)<p>{{ $notice }}</p>@endforeach
+                            </x-alert>
+                        @endif
                         <x-radio-group
                             wire:model.live="choices.{{ $material->value }}"
                             :label="match ($series->cause) {
                                 RotaMoveCause::Freed => 'This Sunday now has room for a '.$material->one().'. What should happen to the series “'.$series->series->name.'”?',
+                                RotaMoveCause::PassageCovers, RotaMoveCause::PassageMeets => 'What should happen to the later sermons?',
                                 default => '“'.$series->label.'” from the series “'.$series->series->name.'” was planned here. What should happen to it?',
                             }"
                             :options="array_map(fn (RotaMoveChoice $choice): array => ['id' => $choice->value, ...match ($choice) {
@@ -38,7 +49,16 @@
                                 RotaMoveChoice::Remove => ['name' => 'Take it out of the series', 'hint' => 'The later dates stay as they are.'],
                                 RotaMoveChoice::BringForward => ['name' => 'Bring the series forward', 'hint' => 'The next one comes here, and the others follow in order.'],
                                 RotaMoveChoice::GiveDates => ['name' => 'Find dates'],
-                                RotaMoveChoice::Leave => ['name' => $series->cause === RotaMoveCause::Freed ? 'Leave the series on the dates it has' : 'Nothing: this is the same '.$material->one().', reworded'],
+                                RotaMoveChoice::MarkCovered => [
+                                    'name' => count($series->check->covered) === 1 ? 'Mark it as covered and bring the later ones forward' : 'Mark them as covered and bring the later ones forward',
+                                    'hint' => $series->check->next ? 'The next one then starts where this one ends: '.$series->check->nextPassage.'.' : 'The history keeps what was planned.',
+                                ],
+                                RotaMoveChoice::StartNext => ['name' => 'Change the next one to '.$series->check->nextPassage, 'hint' => 'It keeps its date, and ends where it did.'],
+                                RotaMoveChoice::Leave => match ($series->cause) {
+                                    RotaMoveCause::Freed => ['name' => 'Leave the series on the dates it has'],
+                                    RotaMoveCause::PassageCovers, RotaMoveCause::PassageMeets => ['name' => 'Keep the planned dates and passages', 'hint' => 'Only the service you edited changes.'],
+                                    default => ['name' => 'Nothing: this is the same '.$material->one().', reworded'],
+                                },
                             }], $series->cause->choices())"
                         />
                     @endif

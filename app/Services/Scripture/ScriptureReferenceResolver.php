@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Scripture;
 
+use App\Data\VerseRange;
 use TechWilk\BibleVerseParser\BiblePassage;
 use TechWilk\BibleVerseParser\BiblePassageParser;
 use TechWilk\BibleVerseParser\BibleReference;
@@ -323,6 +324,28 @@ class ScriptureReferenceResolver
     }
 
     /**
+     * The verses of a reference that names one unbroken run in one book, or null for anything less
+     * certain: several parts, part of a verse ("8a"), "ff", a whole book by name alone, or "Jude 1",
+     * which could be a verse or a chapter.
+     */
+    public function continuousRange(string $reference): ?VerseRange
+    {
+        $reference = trim($reference);
+        $passages = $this->parse($reference);
+        // The parser drops what it can't read after a verse number. The first digit may be a book's ("1Jn").
+        $isPlain = preg_match('/\/|(?<!^)\d(?!v)[a-z]{1,2}\b/i', $reference) === 0;
+        $hasNumbers = preg_match('/^\d?\D+\d/', $reference) === 1;
+
+        if (count($passages) !== 1 || ! $isPlain || ! $hasNumbers) {
+            return null;
+        }
+
+        $isVerseOrChapter = $passages[0]->from()->book()->chaptersInBook() === 1 && preg_match('/^\d?\D+1$/', $reference) === 1;
+
+        return $isVerseOrChapter ? null : VerseRange::of($passages[0]);
+    }
+
+    /**
      * Each passage as an inclusive span of verses counted through its book, so the last verse of
      * one chapter and the first of the next are consecutive.
      *
@@ -330,15 +353,7 @@ class ScriptureReferenceResolver
      */
     private function verseOrdinals(string $reference): array
     {
-        $ordinal = static function (BibleReference $verse): int {
-            $before = 0;
-
-            for ($chapter = 1; $chapter < $verse->chapter(); $chapter++) {
-                $before += $verse->book()->versesInChapter($chapter);
-            }
-
-            return $verse->book()->positionInCanon() * 100_000 + $before + $verse->verse();
-        };
+        $ordinal = static fn (BibleReference $verse): int => $verse->book()->positionInCanon() * 100_000 + VerseRange::count($verse);
 
         return array_values(array_map(static fn (BiblePassage $passage): array => [$ordinal($passage->from()), $ordinal($passage->to())], $this->parse($reference)));
     }

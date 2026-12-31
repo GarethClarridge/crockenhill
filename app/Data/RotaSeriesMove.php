@@ -32,6 +32,7 @@ final readonly class RotaSeriesMove
      * @param  list<string>  $problems  Why the speakers can't move too
      * @param  array<int, array<string, mixed>>  $plans  New values by service plan ID
      * @param  array<int, array<string, mixed>>  $items  New values by series item ID
+     * @param  RotaPassageCheck|null  $check  What a new passage does to the sermons beside it, when that is the cause
      */
     private function __construct(
         public RotaSeries $series,
@@ -47,18 +48,22 @@ final readonly class RotaSeriesMove
         public array $problems,
         public array $plans,
         public array $items,
+        public ?RotaPassageCheck $check,
     ) {}
 
     /**
      * @param  RotaSeries  $series  With its items, their services and their Sundays
      * @param  RotaSeriesItem|null  $item  The one the edited service no longer has
+     * @param  RotaPassageCheck|null  $check  What the edited service's new passage does to the others
      */
-    public static function work(RotaSeries $series, RotaMoveCause $cause, RotaMoveChoice $choice, bool $withSpeakers, RotaMoveServices $services, ?RotaSeriesItem $item = null): self
+    public static function work(RotaSeries $series, RotaMoveCause $cause, RotaMoveChoice $choice, bool $withSpeakers, RotaMoveServices $services, ?RotaSeriesItem $item = null, ?RotaPassageCheck $check = null): self
     {
         $material = $series->material;
         $edited = $services->edited;
         $saved = $edited === null ? null : $services->plans->get($edited->id);
-        $words = $series->items->mapWithKeys(static fn (RotaSeriesItem $one): array => [$one->id => $one->allWords()])->all();
+        $restarted = in_array($choice, [RotaMoveChoice::MarkCovered, RotaMoveChoice::StartNext], true) ? $check?->next : null;
+        $newPassage = ['passage' => $check?->nextPassage];
+        $words = $series->items->mapWithKeys(static fn (RotaSeriesItem $one): array => [$one->id => [...$one->allWords(), ...($one->id === $restarted?->id ? $newPassage : [])]])->all();
         // Whether the service has words of its own now, rather than none or still the item's.
         $isReplaced = $item !== null && $edited !== null && $saved !== null && (! $item->stillOn($saved, $edited) || $item->mayBeReplaced($saved, $edited));
 
@@ -66,16 +71,18 @@ final readonly class RotaSeriesMove
             $words[$item->id] = $edited->material($material);
         }
 
+        $covered = $check !== null && $choice === RotaMoveChoice::MarkCovered ? array_map(static fn (RotaSeriesItem $one): int => $one->id, $check->covered) : [];
         $seats = self::seats($series, $services, $item);
         $was = $series->items->mapWithKeys(static fn (RotaSeriesItem $one): array => [$one->id => $one->rota_service_plan_id])->all();
         $loose = match ($choice) {
-            RotaMoveChoice::Leave, RotaMoveChoice::BringForward => [],
+            RotaMoveChoice::Leave, RotaMoveChoice::BringForward, RotaMoveChoice::MarkCovered, RotaMoveChoice::StartNext => [],
             RotaMoveChoice::GiveDates => self::withoutAUsableDate($series, $services),
             default => $item === null ? [] : [$item->id],
         };
         $after = match ($choice) {
             RotaMoveChoice::MoveOn => $item === null || $saved === null ? $seats : self::insert($seats, $item->id, RotaMoveServices::dateOf($saved), $services),
             RotaMoveChoice::BringForward => $saved === null ? $seats : self::bringForward($seats, $saved->id, $series, $services),
+            RotaMoveChoice::MarkCovered => self::withoutCovered($seats, $covered, $series, $services),
             RotaMoveChoice::GiveDates => self::giveDates($seats, $loose, $series, $services),
             default => $seats,
         };
@@ -90,13 +97,13 @@ final readonly class RotaSeriesMove
             };
         }
 
-        $moved = array_keys(array_filter($now, static fn (?int $planId, int $id): bool => $planId !== $was[$id] || ($choice === RotaMoveChoice::Remove && $id === $item?->id), ARRAY_FILTER_USE_BOTH));
+        $moved = array_keys(array_filter($now, static fn (?int $planId, int $id): bool => $planId !== $was[$id] || in_array($id, $covered, true) || ($choice === RotaMoveChoice::Remove && $id === $item?->id), ARRAY_FILTER_USE_BOTH));
         $items = [];
         $plans = [];
 
         foreach ($moved as $id) {
             $items[$id] = $now[$id] === null
-                ? [...RotaSeriesItem::waitingWith($words[$id]), ...($choice === RotaMoveChoice::Remove ? ['removed_at' => now()] : [])]
+                ? [...RotaSeriesItem::waitingWith($words[$id]), ...($choice === RotaMoveChoice::Remove || in_array($id, $covered, true) ? ['removed_at' => now()] : [])]
                 : ['rota_service_plan_id' => $now[$id], 'series_name' => null, 'title' => null, 'passage' => null];
 
             // What takes the item's place there is written after this, if anything does. Taken out of the series, its words are left where they are.
@@ -111,8 +118,18 @@ final readonly class RotaSeriesMove
             }
         }
 
-        $speakers = self::moveSpeakers($series, $services, $words, $was, $now, $moved);
-        $canMoveSpeakers = in_array($choice, [RotaMoveChoice::MoveOn, RotaMoveChoice::BringForward, RotaMoveChoice::GiveDates], true) && $speakers['named'];
+        if ($restarted !== null && ! in_array($restarted->id, $moved, true)) {
+            // On a service, the item itself stays as it is, but is kept with the move so that the series can find and undo it.
+            $items[$restarted->id] = $restarted->rota_service_plan_id === null ? $newPassage : [];
+
+            if ($restarted->rota_service_plan_id !== null) {
+                $plans[$restarted->rota_service_plan_id] = $newPassage;
+            }
+        }
+
+        // Whoever was to give one that is covered keeps the date, as there is nothing for them to take elsewhere.
+        $speakers = self::moveSpeakers($series, $services, $words, $was, $now, array_values(array_diff($moved, $covered)));
+        $canMoveSpeakers = in_array($choice, [RotaMoveChoice::MoveOn, RotaMoveChoice::BringForward, RotaMoveChoice::GiveDates, RotaMoveChoice::MarkCovered], true) && $speakers['named'];
         $withSpeakers = $withSpeakers && $canMoveSpeakers;
 
         if ($withSpeakers) {
@@ -121,7 +138,7 @@ final readonly class RotaSeriesMove
             }
         }
 
-        $waiting = array_filter($now, static fn (?int $planId, int $id): bool => $planId === null
+        $waiting = array_filter($now, static fn (?int $planId, int $id): bool => $planId === null && ! in_array($id, $covered, true)
             && ($choice === RotaMoveChoice::GiveDates || ($choice !== RotaMoveChoice::Remove && in_array($id, $moved, true))), ARRAY_FILTER_USE_BOTH);
 
         return new self(
@@ -138,6 +155,7 @@ final readonly class RotaSeriesMove
             $withSpeakers ? $speakers['problems'] : [],
             $plans,
             $items,
+            $check,
         );
     }
 
@@ -160,6 +178,8 @@ final readonly class RotaSeriesMove
             RotaMoveChoice::Remove => "Took {$label} out of the series {$name}",
             RotaMoveChoice::BringForward => "Brought the series {$name} forward to {$date}",
             RotaMoveChoice::GiveDates => "Gave dates to the series {$name}",
+            RotaMoveChoice::MarkCovered => 'Marked '.implode(', ', array_map(self::quoted(...), $this->check->covered ?? []))." as covered by {$this->check?->passage} in the series {$name}",
+            RotaMoveChoice::StartNext => 'Changed '.self::quoted($this->check?->next)." to {$this->check?->nextPassage} in the series {$name}",
             RotaMoveChoice::Leave => null,
         };
     }
@@ -168,7 +188,7 @@ final readonly class RotaSeriesMove
     public function shown(): array
     {
         return [
-            $this->series->id, $this->series->name, $this->cause->name, $this->choice, $this->withSpeakers, $this->waiting, $this->speakersMoving, $this->problems,
+            $this->series->id, $this->series->name, $this->cause->name, $this->choice, $this->withSpeakers, $this->waiting, $this->speakersMoving, $this->problems, $this->check?->notices,
             array_map(static fn (array $item): array => array_diff_key($item, ['removed_at' => true]), $this->items),
             $this->plans,
             array_map(static fn (RotaMoveDate $date): array => [
@@ -268,6 +288,26 @@ final readonly class RotaSeriesMove
             $seats[$plan->id] = $next->id;
             $seats[$freed] = null;
             $plan = $services->plans->get($freed);
+        }
+
+        return $seats;
+    }
+
+    /**
+     * Frees the Sundays of items that are covered, and fills each in turn from those that come after.
+     *
+     * @param  array<int, int|null>  $seats
+     * @param  list<int>  $covered  Item IDs
+     * @return array<int, int|null>
+     */
+    private static function withoutCovered(array $seats, array $covered, RotaSeries $series, RotaMoveServices $services): array
+    {
+        $freed = array_keys(array_filter($seats, static fn (?int $itemId): bool => in_array($itemId, $covered, true)));
+        $seats = array_replace($seats, array_fill_keys($freed, null));
+        $rest = (clone $series)->setRelation('items', $series->items->except($covered));
+
+        foreach ($freed as $planId) {
+            $seats = self::bringForward($seats, $planId, $rest, $services);
         }
 
         return $seats;
@@ -442,6 +482,11 @@ final readonly class RotaSeriesMove
         }
 
         return $dates;
+    }
+
+    private static function quoted(?RotaSeriesItem $item): string
+    {
+        return '“'.Str::limit((string) $item?->label(), 80).'”';
     }
 
     /** What a service has, in words, without the series name when it is this one. */
