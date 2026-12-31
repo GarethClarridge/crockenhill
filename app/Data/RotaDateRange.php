@@ -78,6 +78,18 @@ final readonly class RotaDateRange
         };
     }
 
+    /** A Sunday the rota can show, or null when this is not one. */
+    public static function sunday(string $date): ?CarbonImmutable
+    {
+        try {
+            $range = self::between($date, $date);
+        } catch (InvalidArgumentException) {
+            return null;
+        }
+
+        return $range->from->isSunday() ? $range->from : null;
+    }
+
     /** Today, if it is a Sunday in the UK, or the next one. */
     public static function comingSunday(): CarbonImmutable
     {
@@ -121,6 +133,11 @@ final readonly class RotaDateRange
     public function previous(): ?self
     {
         return $this->adjacent(-1);
+    }
+
+    public function includes(CarbonImmutable $date): bool
+    {
+        return $date->betweenIncluded($this->from, $this->to);
     }
 
     public function wholeYear(): ?int

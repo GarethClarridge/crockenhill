@@ -8,16 +8,11 @@
     description="Who is leading, preaching and reading each Sunday. Only admins can see this."
     :show-heading="false"
 >
-    {{-- On paper, only the table: the site's own furniture is hidden while this page is open. --}}
-    <style>
-        @media print {
-            @page { size: A4 landscape; margin: 10mm; }
-            body { background: #fff !important; }
-            .site-header, .site-footer, .fixed, [data-print-hide],
-            #main-content :not([data-rota-print], [data-rota-print] *, :has([data-rota-print])) { display: none !important; }
-            #main-content, #main-content * { box-shadow: none !important; }
-        }
-    </style>
+    @include('livewire.admin.rota.partials.print-styles', ['page' => 'A4 landscape'])
+
+    {{-- The browser's Back button brings back the page as it was left, so it is brought up to date: a gap may be filled by now. --}}
+    @php($copy = Str::random())
+    <div hidden wire:ignore x-data x-init="(window.rotaPagesSeen ??= new Set()).has('{{ $copy }}') ? $wire.$refresh() : window.rotaPagesSeen.add('{{ $copy }}')"></div>
 
     <x-slot:actions>
         <div class="flex flex-wrap gap-2" data-print-hide>
@@ -109,7 +104,7 @@
                                     @class(['break-inside-avoid border-t border-gray-300 align-top', 'bg-cbc-teal/5' => $sunday->id === $comingId])
                                 >
                                     <th scope="row" class="px-3 py-1.5 font-normal print:px-1 print:py-0.5">
-                                        <span class="mr-2 whitespace-nowrap font-semibold text-gray-900">{{ $sunday->date->format($loop->first || $sunday->date->isSameYear($shownBefore) ? 'j M' : 'j M Y') }}</span>
+                                        @include('livewire.admin.rota.partials.sunday-link', ['label' => $sunday->date->format($loop->first || $sunday->date->isSameYear($shownBefore) ? 'j M' : 'j M Y')])
                                         @php($shownBefore = $sunday->date)
                                         @include('livewire.admin.rota.partials.note-button')
                                         @if($sunday->notes)<p class="text-gray-700">{{ $sunday->notes }}</p>@endif

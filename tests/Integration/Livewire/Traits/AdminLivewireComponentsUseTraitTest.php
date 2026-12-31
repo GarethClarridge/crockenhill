@@ -25,7 +25,9 @@ use App\Livewire\Admin\Pages\ListPages;
 use App\Livewire\Admin\Preachers\CreatePreacher;
 use App\Livewire\Admin\Preachers\EditPreacher;
 use App\Livewire\Admin\Preachers\ListPreachers;
+use App\Livewire\Admin\Rota\Concerns\EditsRotaEntries;
 use App\Livewire\Admin\Rota\ManageRota;
+use App\Livewire\Admin\Rota\ShowRotaSunday;
 use App\Livewire\Admin\Sermons\EditSermon;
 use App\Livewire\Admin\Sermons\EditSermonThumbnails;
 use App\Livewire\Admin\Sermons\ListSermons;
@@ -158,9 +160,13 @@ class AdminLivewireComponentsUseTraitTest extends TestCase
             'display' => ['updatedName'],
         ],
         ListPreachers::class => ['changes' => ['delete']],
+        EditsRotaEntries::class => [
+            'changes' => ['saveService', 'saveSunday'],
+            'display' => ['editService', 'editSunday', 'closeEditor', 'reopen'],
+        ],
         ManageRota::class => [
-            'changes' => ['saveService', 'saveSunday', 'addSundays'],
-            'display' => ['editService', 'editSunday', 'closeEditor', 'reopen', 'revealSunday', 'thisSunday', 'previousDates', 'nextDates', 'showChosenDates', 'updated'],
+            'changes' => ['addSundays'],
+            'display' => ['revealSunday', 'thisSunday', 'previousDates', 'nextDates', 'showChosenDates', 'updated'],
         ],
         SermonSegmentReview::class => ['changes' => ['confirmSegment', 'replaceSermon', 'keepSermon']],
         EditSermon::class => [
@@ -293,9 +299,11 @@ class AdminLivewireComponentsUseTraitTest extends TestCase
 
         // `Livewire::test()` skips the route's middleware, so any refusal is the action's own.
         $page = Livewire::actingAs(User::factory()->admin()->create())
-            ->test($component, $component === SermonSegmentReview::class
-                ? ['processingLog' => MediaProcessingLog::factory()->livestream()->manualReviewRequired()->create()]
-                : $this->argumentsFor($component, 'mount'));
+            ->test($component, match ($component) {
+                SermonSegmentReview::class => ['processingLog' => MediaProcessingLog::factory()->livestream()->manualReviewRequired()->create()],
+                ShowRotaSunday::class => ['date' => '2027-01-03'],
+                default => $this->argumentsFor($component, 'mount'),
+            });
         $arguments = $this->argumentsFor($component, $action);
 
         $this->actingAs(User::factory()->create(['is_admin' => false]));
