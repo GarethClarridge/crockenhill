@@ -140,6 +140,26 @@ class RotaNoticesTest extends TestCase
         ], $this->texts());
     }
 
+    /** @param  array<string, string>  $other */
+    #[Test]
+    #[DataProvider('secondServices')]
+    public function two_events_for_one_service_that_disagree_are_both_in_doubt(array $other, bool $isOtherTentative): void
+    {
+        $this->sync([$this->event('one', 'Evening service', '2027-01-10 18:30'), $this->event('two', 'Evening service', '2027-01-10 18:30', $other)]);
+
+        $texts = $this->texts();
+        $this->assertCount(2, array_filter($texts, fn (string $text): bool => str_starts_with($text, 'Check first') || ($isOtherTentative && str_starts_with($text, 'To be confirmed'))), implode(PHP_EOL, $texts));
+    }
+
+    /** @return array<string, array{array<string, string>, bool}> */
+    public static function secondServices(): array
+    {
+        return [
+            'at two places' => [['location' => 'Eynsford Baptist Church, Station Road, Eynsford, DA4 0EJ, UK'], false],
+            'one not confirmed' => [['status' => 'tentative'], true],
+        ];
+    }
+
     /** @param  array<string, string>  $change */
     #[Test]
     #[DataProvider('calledOffOrInDoubt')]
