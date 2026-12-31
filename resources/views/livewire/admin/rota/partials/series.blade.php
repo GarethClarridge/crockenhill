@@ -24,7 +24,16 @@
             Left out on purpose: {{ collect($openSeries->skipped_dates)->map(fn (string $date) => \Carbon\CarbonImmutable::parse($date)->format('j F Y'))->implode(', ') }}
         </p>
     @endif
+    @if($openSeriesMove)
+        <p class="text-sm text-gray-600">Last move: {{ $openSeriesMove->description }}. {{ $openSeriesMove->byline() }}.</p>
+    @endif
     <x-slot:buttons>
+        @if($openSeriesMove)
+            <x-form-button type="button" variant="outline" wire:click="undoMove({{ $openSeriesMove->id }})">Undo this move</x-form-button>
+        @endif
+        @if($openSeries->items->contains(fn ($item) => $item->plan === null || ($item->plan->sunday->date->toDateString() >= $today && $item->plan->whyWithout($openSeries->material))))
+            <x-form-button type="button" variant="outline" wire:click="giveDates({{ $openSeries->id }})">Find dates</x-form-button>
+        @endif
         <x-form-button type="button" variant="outline" wire:click="closeSeries">Close</x-form-button>
     </x-slot:buttons>
 </x-admin.dialog>

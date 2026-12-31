@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Actions;
 
 use App\Data\RotaSeriesRequest;
+use App\Enums\RotaOperationKind;
 use App\Exceptions\RotaEntryChangedElsewhere;
 use App\Exceptions\RotaOperationAlreadySaved;
 use App\Models\RotaOperation;
@@ -44,10 +45,13 @@ class PlanRotaSeries
             )));
 
             return $this->apply->execute(
-                $series,
-                $token,
+                new RotaOperation([
+                    'token' => $token,
+                    'kind' => RotaOperationKind::Plan,
+                    'rota_series_id' => $series->id,
+                    'description' => "Planned the series “{$request->name}”",
+                ]),
                 $signature,
-                "Planned the series “{$request->name}”",
                 $planIds,
                 static fn (Collection $plans) => $request->scheduleOn($plans->load(RotaSeriesRequest::with()))->batch($series),
                 $user,

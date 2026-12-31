@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Actions;
 
 use App\Exceptions\RotaEntryChangedElsewhere;
+use App\Models\RotaSeriesItem;
 use App\Models\RotaServicePlan;
 use App\Models\RotaSunday;
 use App\Models\User;
@@ -53,13 +54,15 @@ class SaveRotaEntry
         });
     }
 
-    /** A series item this edit put something else in place of waits in its series, with the words it had. */
+    /**
+     * A series item this edit put something else in place of waits in its series, with the words it had.
+     * {@see MoveRotaSeries} does more, once somebody has chosen what.
+     */
     private function keepReplacedItems(RotaServicePlan $before, RotaServicePlan $after): void
     {
         foreach ($after->seriesItems()->get() as $item) {
             if (! $item->stillOn($before, $after)) {
-                $words = $before->material($item->material);
-                $item->update(['rota_service_plan_id' => null, 'title' => $words['title'], 'passage' => $words['passage']]);
+                $item->update(RotaSeriesItem::waitingWith($before->material($item->material)));
             }
         }
     }

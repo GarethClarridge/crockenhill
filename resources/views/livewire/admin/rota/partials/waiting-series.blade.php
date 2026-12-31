@@ -9,6 +9,9 @@
                     <x-form-button type="button" variant="ghost" size="sm" class="min-h-11 underline lg:min-h-0" wire:click="showSeries({{ $series->id }})">
                         Show the series<span class="sr-only">, {{ $series->name }}</span>
                     </x-form-button>
+                    <x-form-button type="button" variant="ghost" size="sm" class="min-h-11 underline lg:min-h-0" wire:click="giveDates({{ $series->id }})">
+                        Find dates<span class="sr-only"> for {{ $series->name }}</span>
+                    </x-form-button>
                 </li>
             @endforeach
         </ul>

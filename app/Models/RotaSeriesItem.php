@@ -26,10 +26,12 @@ use Illuminate\Support\Carbon;
  * @property int $id
  * @property int $rota_series_id
  * @property RotaMaterial $material The same as the series'
- * @property int $position Its place in the series, from 1
+ * @property int $position Orders the series. Use {@see RotaSeries::placeOf()} to show it
+ * @property string|null $series_name The series as its service had it, only while it has no service
  * @property int|null $rota_service_plan_id
  * @property string|null $title Only while it has no service. Use {@see words()}
  * @property string|null $passage Only while it has no service. Use {@see words()}
+ * @property Carbon|null $removed_at When it was taken out of the run. It has no service from then on
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  * @property-read RotaSeries $series
@@ -45,9 +47,11 @@ class RotaSeriesItem extends Model
         'rota_series_id',
         'material',
         'position',
+        'series_name',
         'rota_service_plan_id',
         'title',
         'passage',
+        'removed_at',
     ];
 
     /** @return array<string, string> */
@@ -58,6 +62,7 @@ class RotaSeriesItem extends Model
             'material' => RotaMaterial::class,
             'position' => 'integer',
             'rota_service_plan_id' => 'integer',
+            'removed_at' => 'datetime',
         ];
     }
 
@@ -73,12 +78,29 @@ class RotaSeriesItem extends Model
         return $this->belongsTo(RotaServicePlan::class, 'rota_service_plan_id');
     }
 
-    /** @return array{title: string|null, passage: string|null} From the service it is planned for, or its own */
+    /** @return array{series: string|null, title: string|null, passage: string|null} From the service it is planned for, or its own */
+    public function allWords(): array
+    {
+        return $this->plan?->material($this->material) ?? ['series' => $this->series_name, 'title' => $this->title, 'passage' => $this->passage];
+    }
+
+    /** @return array{title: string|null, passage: string|null} The same without the series */
     public function words(): array
     {
-        $words = $this->plan?->material($this->material) ?? ['title' => $this->title, 'passage' => $this->passage];
+        ['title' => $title, 'passage' => $passage] = $this->allWords();
 
-        return ['title' => $words['title'], 'passage' => $words['passage']];
+        return ['title' => $title, 'passage' => $passage];
+    }
+
+    /**
+     * With no service, holding the words a service had.
+     *
+     * @param  array{series: string|null, title: string|null, passage: string|null}  $words
+     * @return array<string, null|string>
+     */
+    public static function waitingWith(array $words): array
+    {
+        return ['rota_service_plan_id' => null, 'series_name' => $words['series'], 'title' => $words['title'], 'passage' => $words['passage']];
     }
 
     /** The title and passage on one line. */
@@ -100,5 +122,30 @@ class RotaSeriesItem extends Model
 
         return ($is['title'] !== null || $is['passage'] !== null)
             && array_intersect_assoc(array_filter($was), array_filter($is)) !== [];
+    }
+
+    /**
+     * Whether an edited service that {@see stillOn()} accepts may have something else there after all: its
+     * title or passage is new, and nothing like the old one. Only a person can tell, so they are asked.
+     */
+    public function mayBeReplaced(RotaServicePlan $before, RotaServicePlan $after): bool
+    {
+        $was = $before->material($this->material);
+        $is = $after->material($this->material);
+
+        if (! $this->stillOn($before, $after) || $was['title'] === $is['title'] || ($was['passage'] !== null && $was['passage'] === $is['passage'])) {
+            return false;
+        }
+
+        [$was, $is] = array_map(static fn (array $words): string => mb_strtolower($words['title'].' '.$words['passage']), [$was, $is]);
+        similar_text($was, $is, $percent);
+
+        return $percent < 70 && array_intersect(self::longWords($was), self::longWords($is)) === [];
+    }
+
+    /** @return list<string> Those that say what it is about, not “the” or “and” */
+    private static function longWords(string $text): array
+    {
+        return array_values(array_filter(preg_split('/[^\p{L}]+/u', $text) ?: [], static fn (string $word): bool => mb_strlen($word) > 3));
     }
 }

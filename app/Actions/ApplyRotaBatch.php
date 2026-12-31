@@ -8,7 +8,6 @@ use App\Data\RotaBatch;
 use App\Exceptions\RotaEntryChangedElsewhere;
 use App\Exceptions\RotaOperationAlreadySaved;
 use App\Models\RotaOperation;
-use App\Models\RotaSeries;
 use App\Models\RotaSeriesItem;
 use App\Models\RotaServicePlan;
 use App\Models\User;
@@ -32,10 +31,12 @@ use Illuminate\Support\Facades\DB;
  */
 class ApplyRotaBatch
 {
+    private const array ITEM_COLUMNS = ['rota_service_plan_id', 'series_name', 'title', 'passage', 'removed_at'];
+
     public function __construct(private readonly WriteRotaEntry $write) {}
 
     /**
-     * @param  string  $token  Made when the form was opened. The same one is only ever saved once
+     * @param  RotaOperation  $operation  Not saved yet. Its token is made when the form is opened, and is only ever saved once
      * @param  string  $signature  The {@see RotaBatch::$signature} of the preview the person agreed to
      * @param  list<int>  $planIds  Every service the preview could use, as those are what is locked
      * @param  Closure(Collection<int, RotaServicePlan>): RotaBatch  $recompute  Works the change out from the locked services, with no relations loaded
@@ -43,10 +44,10 @@ class ApplyRotaBatch
      * @throws RotaEntryChangedElsewhere
      * @throws RotaOperationAlreadySaved
      */
-    public function execute(RotaSeries $series, string $token, string $signature, string $description, array $planIds, Closure $recompute, User $user): RotaOperation
+    public function execute(RotaOperation $operation, string $signature, array $planIds, Closure $recompute, User $user): RotaOperation
     {
-        return DB::transaction(function () use ($series, $token, $signature, $description, $planIds, $recompute, $user): RotaOperation {
-            $operation = $this->start($series, $token, $description, $user);
+        return DB::transaction(function () use ($operation, $signature, $planIds, $recompute, $user): RotaOperation {
+            $this->start($operation, $user);
             $plans = RotaServicePlan::query()->whereKey($planIds)->orderBy('id')->lockForUpdate()->get();
             $batch = $recompute($plans);
 
@@ -63,42 +64,53 @@ class ApplyRotaBatch
                         'rota_service_plan_id' => $plan->id,
                         'rota_change_id' => $change->id,
                         'version_after' => $plan->version,
-                        ...$this->values($before, $plan),
+                        ...$this->values($before, $plan, array_keys(Arr::except($plan->getChanges(), ['version', 'updated_at']))),
                     ]);
                 }
             }
 
-            foreach (RotaSeriesItem::query()->whereKey(array_keys($batch->items))->orderBy('id')->get() as $item) {
-                $before = clone $item;
-                $item->update($batch->items[$item->id]);
-                $operation->changes()->create(['rota_series_item_id' => $item->id, ...$this->values($before, $item)]);
-            }
+            $this->saveItems($operation, $batch->items);
 
             return $operation;
         });
     }
 
     /** The unique token makes a second copy of the same request wait for the first, and then stops it. */
-    private function start(RotaSeries $series, string $token, string $description, User $user): RotaOperation
+    private function start(RotaOperation $operation, User $user): void
     {
         try {
-            return RotaOperation::query()->create([
-                'token' => $token,
-                'rota_series_id' => $series->id,
-                'description' => $description,
-                'user_id' => $user->id,
-                'user_name' => $user->name,
-            ]);
+            $operation->fill(['user_id' => $user->id, 'user_name' => $user->name])->save();
         } catch (UniqueConstraintViolationException) {
             throw new RotaOperationAlreadySaved;
         }
     }
 
-    /** @return array{before: array<string, mixed>, after: array<string, mixed>} */
-    private function values(Model $before, Model $after): array
+    /**
+     * A service has room for one item, so each that moves first leaves its service, and only then goes
+     * to the next. An item with no service must have words, so it holds a dash in between.
+     *
+     * @param  array<int, array<string, mixed>>  $items
+     */
+    private function saveItems(RotaOperation $operation, array $items): void
     {
-        $changed = array_diff_key($after->getChanges(), array_flip(['version', 'updated_at']));
+        $query = RotaSeriesItem::query()->whereKey(array_keys($items))->orderBy('id');
+        $saved = (clone $query)->get();
+        (clone $query)->whereNotNull('rota_service_plan_id')->update(['rota_service_plan_id' => null, 'title' => '-']);
 
-        return ['before' => Arr::only($before->getAttributes(), array_keys($changed)), 'after' => $changed];
+        foreach ($saved as $before) {
+            $item = (clone $query)->findOrFail($before->id);
+            $item->forceFill([...Arr::only($before->getAttributes(), self::ITEM_COLUMNS), ...$items[$item->id]])->save();
+            $changed = array_filter(self::ITEM_COLUMNS, static fn (string $column): bool => $before->getAttributes()[$column] !== $item->getAttributes()[$column]);
+            $operation->changes()->create(['rota_series_item_id' => $item->id, ...$this->values($before, $item, array_values($changed))]);
+        }
+    }
+
+    /**
+     * @param  list<string>  $columns
+     * @return array{before: array<string, mixed>, after: array<string, mixed>} As they are stored
+     */
+    private function values(Model $before, Model $after, array $columns): array
+    {
+        return ['before' => Arr::only($before->getAttributes(), $columns), 'after' => Arr::only($after->getAttributes(), $columns)];
     }
 }

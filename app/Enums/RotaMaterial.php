@@ -52,4 +52,22 @@ enum RotaMaterial: string
             self::Sermon => ['sermon_series' => $series, 'sermon_title' => $title, 'passage' => $passage],
         };
     }
+
+    /** @return array{string, string} Where a service plan stores who gives it: the preacher's ID, then their name */
+    public function speakerColumns(): array
+    {
+        return match ($this) {
+            self::ChildrensTalk => ['childrens_talk_preacher_id', 'childrens_talk_speaker'],
+            self::Sermon => ['preacher_id', 'preacher_name'],
+        };
+    }
+
+    /** One of them, in a sentence. */
+    public function one(): string
+    {
+        return match ($this) {
+            self::ChildrensTalk => 'talk',
+            self::Sermon => 'sermon',
+        };
+    }
 }

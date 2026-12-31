@@ -6,6 +6,7 @@ namespace Tests\Feature\DataIntegrity;
 
 use App\Data\RotaDateRange;
 use App\Enums\RotaMaterial;
+use App\Enums\RotaOperationKind;
 use App\Enums\SermonService;
 use App\Models\RotaChange;
 use App\Models\RotaOperation;
@@ -120,6 +121,28 @@ class RotaIntegrityTest extends TestCase
 
         $this->expectException(UniqueConstraintViolationException::class);
         RotaOperation::query()->create($operation);
+    }
+
+    #[Test]
+    public function an_item_taken_out_of_its_series_has_no_service(): void
+    {
+        $placed = RotaSeriesItem::factory()->on(RotaServicePlan::factory()->create())->create();
+
+        foreach ([['removed_at' => now()], ['series_name' => 'Kings']] as $change) {
+            $this->assertRefused(fn () => $placed->fresh()?->update($change), 'rota_series_items_nothing_kept_with_a_service_check');
+        }
+        $placed->update(['rota_service_plan_id' => null, 'title' => 'Genesis', 'removed_at' => now()]);
+        $this->assertSame([], $placed->series->items->all());
+    }
+
+    #[Test]
+    public function an_operation_is_undone_once(): void
+    {
+        $move = RotaOperation::factory()->create();
+        RotaOperation::factory()->create(['kind' => RotaOperationKind::Undo, 'undoes_id' => $move->id]);
+
+        $this->expectException(UniqueConstraintViolationException::class);
+        RotaOperation::factory()->create(['kind' => RotaOperationKind::Undo, 'undoes_id' => $move->id]);
     }
 
     private function assertRefused(callable $write, string $reason): void

@@ -84,8 +84,19 @@ trait EditsRotaEntries
     {
         $this->authorizeAdmin();
 
-        $this->saveEntry($save, RotaServicePlan::query()->find($this->editingServiceId), $this->serviceForm);
+        $plan = RotaServicePlan::query()->find($this->editingServiceId);
+
+        if ($plan === null || ! $this->asksAboutSeries($plan, $this->serviceForm->validatedAttributes())) {
+            $this->saveEntry($save, $plan, $this->serviceForm);
+        }
     }
+
+    /**
+     * Whether an edit affects a series, so that somebody has to choose what to do before it is saved.
+     *
+     * @param  array<string, mixed>  $edit
+     */
+    abstract private function asksAboutSeries(RotaServicePlan $plan, array $edit): bool;
 
     public function saveSunday(SaveRotaEntry $save): void
     {
@@ -121,7 +132,7 @@ trait EditsRotaEntries
      */
     protected function editorData(): array
     {
-        $service = $this->editingServiceId === null ? null : RotaServicePlan::query()->with(['sunday', 'seriesItems.series' => fn ($query) => $query->withCount('items')])->find($this->editingServiceId);
+        $service = $this->editingServiceId === null ? null : RotaServicePlan::query()->with(['sunday', 'seriesItems.series.items'])->find($this->editingServiceId);
         $sunday = $this->editingSundayId === null ? null : RotaSunday::query()->find($this->editingSundayId);
 
         return [

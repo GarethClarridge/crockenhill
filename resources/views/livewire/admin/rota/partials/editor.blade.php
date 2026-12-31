@@ -5,6 +5,8 @@
         : $entrySunday->date->format('j F Y');
 @endphp
 
+{{-- While a series is asked about (#1604), what was typed here is kept and shown again afterwards. --}}
+@unless($isMoving)
 <div
     wire:key="rota-editor-{{ $editingService ? 'service' : 'sunday' }}-{{ ($editingService ?? $editingSunday)->id }}"
     x-data="{ open: true }"
@@ -67,3 +69,4 @@
         </div>
     </form>
 </div>
+@endunless

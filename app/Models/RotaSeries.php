@@ -57,10 +57,20 @@ class RotaSeries extends Model
         ];
     }
 
-    /** @return HasMany<RotaSeriesItem, $this> */
+    /**
+     * Without those taken out of the run, which only its history still knows.
+     *
+     * @return HasMany<RotaSeriesItem, $this>
+     */
     public function items(): HasMany
     {
-        return $this->hasMany(RotaSeriesItem::class)->orderBy('position');
+        return $this->hasMany(RotaSeriesItem::class)->whereNull('removed_at')->orderBy('position');
+    }
+
+    /** Which one of the run an item is, from 1. Its position can be higher, once others are taken out. */
+    public function placeOf(RotaSeriesItem $item): int
+    {
+        return $this->items->where('position', '<=', $item->position)->count();
     }
 
     /** What the run is, such as “Children’s talks, morning”, to tell apart two with the same name. */
