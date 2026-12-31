@@ -35,6 +35,16 @@ CREATE TABLE `calendar_events` (
   CONSTRAINT `calendar_events_title_format_check` CHECK (((cast(`title` as char charset binary) = trim(`title`)) and (`title` <> _utf8mb4'')))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `calendar_syncs`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `calendar_syncs` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT,
+  `synced_at` datetime NOT NULL,
+  `skipped_dates` json NOT NULL,
+  PRIMARY KEY (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `church_service_item_assertions`;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!50503 SET character_set_client = utf8mb4 */;
@@ -2068,4 +2078,5 @@ INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_12_30_120000_creat
 INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_12_30_130000_add_2027_to_the_sunday_rota',126);
 INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_12_30_140000_add_people_series_and_titles_to_the_rota',127);
 INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_12_30_150000_plan_usual_communion_on_the_rota',127);
-INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_12_31_120000_add_morning_slot_switches_to_the_rota',128);
+INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_12_31_100000_create_calendar_syncs_table',128);
+INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_12_31_120000_add_morning_slot_switches_to_the_rota',129);

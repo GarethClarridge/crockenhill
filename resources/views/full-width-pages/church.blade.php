@@ -85,6 +85,9 @@
       We meet during the week in each other's homes for deeper Bible study,
       applying what God says to our lives.
     </p>
+    <x-meeting-change-notice meeting="sunday-mornings" class="mb-4" />
+    <x-meeting-change-notice meeting="sunday-evenings" class="mb-4" />
+    <x-meeting-change-notice meeting="bible-study" />
   </x-text>
 
   <div class="px-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 justify-center max-w-2xl lg:max-w-4xl mx-auto mt-6">
