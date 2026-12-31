@@ -1091,6 +1091,85 @@ CREATE TABLE `rota_changes` (
   CONSTRAINT `rota_changes_user_id_foreign` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `rota_operation_changes`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `rota_operation_changes` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT,
+  `rota_operation_id` bigint unsigned NOT NULL,
+  `rota_service_plan_id` bigint unsigned DEFAULT NULL,
+  `rota_series_item_id` bigint unsigned DEFAULT NULL,
+  `rota_change_id` bigint unsigned DEFAULT NULL,
+  `before` json NOT NULL,
+  `after` json NOT NULL,
+  `version_after` int unsigned DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `rota_operation_changes_rota_change_id_unique` (`rota_change_id`),
+  KEY `rota_operation_changes_rota_operation_id_foreign` (`rota_operation_id`),
+  KEY `rota_operation_changes_rota_service_plan_id_foreign` (`rota_service_plan_id`),
+  KEY `rota_operation_changes_rota_series_item_id_foreign` (`rota_series_item_id`),
+  CONSTRAINT `rota_operation_changes_rota_change_id_foreign` FOREIGN KEY (`rota_change_id`) REFERENCES `rota_changes` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `rota_operation_changes_rota_operation_id_foreign` FOREIGN KEY (`rota_operation_id`) REFERENCES `rota_operations` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `rota_operation_changes_rota_series_item_id_foreign` FOREIGN KEY (`rota_series_item_id`) REFERENCES `rota_series_items` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `rota_operation_changes_rota_service_plan_id_foreign` FOREIGN KEY (`rota_service_plan_id`) REFERENCES `rota_service_plans` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `rota_operations`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `rota_operations` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT,
+  `token` char(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `rota_series_id` bigint unsigned NOT NULL,
+  `description` varchar(500) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `user_id` int unsigned DEFAULT NULL,
+  `user_name` varchar(255) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `created_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `rota_operations_token_unique` (`token`),
+  KEY `rota_operations_rota_series_id_foreign` (`rota_series_id`),
+  KEY `rota_operations_user_id_foreign` (`user_id`),
+  CONSTRAINT `rota_operations_rota_series_id_foreign` FOREIGN KEY (`rota_series_id`) REFERENCES `rota_series` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `rota_operations_user_id_foreign` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `rota_series`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `rota_series` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT,
+  `material` varchar(20) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `service` varchar(10) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `name` varchar(255) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `skipped_dates` json NOT NULL,
+  `created_at` timestamp NULL DEFAULT NULL,
+  `updated_at` timestamp NULL DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `rota_series_id_material_unique` (`id`,`material`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `rota_series_items`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `rota_series_items` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT,
+  `rota_series_id` bigint unsigned NOT NULL,
+  `material` varchar(20) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `position` int unsigned NOT NULL,
+  `rota_service_plan_id` bigint unsigned DEFAULT NULL,
+  `title` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `passage` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `created_at` timestamp NULL DEFAULT NULL,
+  `updated_at` timestamp NULL DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `rota_series_items_rota_series_id_position_unique` (`rota_series_id`,`position`),
+  UNIQUE KEY `rota_series_items_rota_service_plan_id_material_unique` (`rota_service_plan_id`,`material`),
+  KEY `rota_series_items_rota_series_id_material_foreign` (`rota_series_id`,`material`),
+  CONSTRAINT `rota_series_items_rota_series_id_material_foreign` FOREIGN KEY (`rota_series_id`, `material`) REFERENCES `rota_series` (`id`, `material`) ON DELETE CASCADE,
+  CONSTRAINT `rota_series_items_rota_service_plan_id_foreign` FOREIGN KEY (`rota_service_plan_id`) REFERENCES `rota_service_plans` (`id`) ON DELETE RESTRICT,
+  CONSTRAINT `rota_series_items_words_in_one_place_check` CHECK (((`rota_service_plan_id` is null) = ((`title` is not null) or (`passage` is not null))))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `rota_service_plans`;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!50503 SET character_set_client = utf8mb4 */;
@@ -2069,3 +2148,4 @@ INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_12_30_130000_add_2
 INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_12_30_140000_add_people_series_and_titles_to_the_rota',127);
 INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_12_30_150000_plan_usual_communion_on_the_rota',127);
 INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_12_31_120000_add_morning_slot_switches_to_the_rota',128);
+INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_12_31_160000_create_rota_series_tables',129);

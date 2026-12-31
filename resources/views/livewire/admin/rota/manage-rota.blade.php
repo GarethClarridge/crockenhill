@@ -53,6 +53,8 @@
         </x-alert>
     @endif
 
+    @include('livewire.admin.rota.partials.waiting-series')
+
     <div data-rota-print>
         <h2 class="hidden font-display text-2xl print:block">Sunday rota, {{ $datesInWords }}</h2>
         <p class="hidden text-[8pt] print:block">
@@ -198,5 +200,11 @@
 
     @if($editingService || $editingSunday)
         @include('livewire.admin.rota.partials.editor')
+    @endif
+    @if($planningPlan)
+        <livewire:admin.rota.plan-series :plan="$planningPlan" :material="$planningMaterial" :key="'plan-series-'.$planningPlan->id.'-'.$planningMaterial" />
+    @endif
+    @if($openSeries)
+        @include('livewire.admin.rota.partials.series')
     @endif
 </x-admin.page>

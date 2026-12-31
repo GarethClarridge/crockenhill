@@ -168,6 +168,15 @@ class RotaServiceFormData extends Form
         ];
     }
 
+    /** Whether the form still says what is saved, with nothing typed or ticked since. */
+    public function matches(RotaServicePlan $plan): bool
+    {
+        $saved = new self($this->component, $this->propertyName);
+        $saved->setPlan($plan);
+
+        return array_filter($this->all()) == array_filter($saved->all());
+    }
+
     /** The service as typed so far and never saved, to show who does what as usual. */
     public function draft(): RotaServicePlan
     {

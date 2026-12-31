@@ -25,7 +25,9 @@ use App\Livewire\Admin\Pages\ListPages;
 use App\Livewire\Admin\Preachers\CreatePreacher;
 use App\Livewire\Admin\Preachers\EditPreacher;
 use App\Livewire\Admin\Preachers\ListPreachers;
+use App\Livewire\Admin\Rota\Concerns\OpensRotaSeries;
 use App\Livewire\Admin\Rota\ManageRota;
+use App\Livewire\Admin\Rota\PlanSeries;
 use App\Livewire\Admin\Sermons\EditSermon;
 use App\Livewire\Admin\Sermons\EditSermonThumbnails;
 use App\Livewire\Admin\Sermons\ListSermons;
@@ -161,6 +163,11 @@ class AdminLivewireComponentsUseTraitTest extends TestCase
         ManageRota::class => [
             'changes' => ['saveService', 'saveSunday', 'addSundays'],
             'display' => ['editService', 'editSunday', 'closeEditor', 'reopen', 'revealSunday', 'thisSunday', 'previousDates', 'nextDates', 'showChosenDates', 'updated'],
+        ],
+        OpensRotaSeries::class => ['display' => ['planSeries', 'showSeries', 'closeSeries']],
+        PlanSeries::class => [
+            'changes' => ['save'],
+            'display' => ['updatedForm', 'fillBooks', 'preview', 'backToForm', 'toggleSunday'],
         ],
         SermonSegmentReview::class => ['changes' => ['confirmSegment', 'replaceSermon', 'keepSermon']],
         EditSermon::class => [

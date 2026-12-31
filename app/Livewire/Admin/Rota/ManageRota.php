@@ -10,6 +10,7 @@ use App\Data\RotaCoverage;
 use App\Data\RotaDateRange;
 use App\Enums\TalkType;
 use App\Exceptions\RotaEntryChangedElsewhere;
+use App\Livewire\Admin\Rota\Concerns\OpensRotaSeries;
 use App\Livewire\Forms\RotaServiceFormData;
 use App\Livewire\Forms\RotaSundayFormData;
 use App\Livewire\Traits\WithAdminAuthorization;
@@ -34,7 +35,7 @@ use Livewire\Component;
  */
 class ManageRota extends Component
 {
-    use WithAdminAuthorization, WithNotifications;
+    use OpensRotaSeries, WithAdminAuthorization, WithNotifications;
 
     /**
      * The dates shown, as a {@see RotaDateRange} key. It is one value because the browser's history
@@ -244,10 +245,11 @@ class ManageRota extends Component
         $coverage = RotaCoverage::of($all, $expected, $today);
         $comingSunday = RotaDateRange::comingSunday()->toDateString();
 
-        $service = $this->editingServiceId === null ? null : RotaServicePlan::query()->with('sunday')->find($this->editingServiceId);
+        $service = $this->editingServiceId === null ? null : RotaServicePlan::query()->with(['sunday', 'seriesItems.series' => fn ($query) => $query->withCount('items')])->find($this->editingServiceId);
         $sunday = $this->editingSundayId === null ? null : RotaSunday::query()->find($this->editingSundayId);
 
         return view('livewire.admin.rota.manage-rota', [
+            ...$this->seriesViewData(),
             'sundays' => $sundays,
             'datesInWords' => $range->inWords(),
             'hasPrevious' => $range->previous() !== null,
@@ -311,7 +313,7 @@ class ManageRota extends Component
     {
         return $entry === null
             ? new Collection
-            : RotaChange::query()->where($entry->changeKeys())->latest('id')->limit(50)->get();
+            : RotaChange::query()->with('operation')->where($entry->changeKeys())->latest('id')->limit(50)->get();
     }
 
     /** @return list<array{id: int, name: string}> */
