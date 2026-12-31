@@ -24,7 +24,7 @@
 
 > **WP2 and WP6 are DONE (2026-12-24, #1427), except `podcast.enabled` in WP2.3, which waits for
 > Q3, and WP2.8, which WP1 owns.** The 2026-08-12 reconciliation above predates this. Next: the
-> last two files of WP3, the approved WP4 slices and WP7 (#1428).
+> last two files of WP3, the approved WP4 slices and WP7 (#1428). WP4 was settled on 31 December 2026.
 
 > **WP2.1 and WP6.1 are DONE (2026-07-24).** The `#[Computed]` call-syntax bug is fixed and guarded
 > by a regression test that was proven to fail against the old code. See the completion notes in
@@ -61,7 +61,7 @@
 | WP1 | Routine dependency refresh (includes medialibrary and the former WP2.8 list; no security emergency) | mechanical | dependency-change approval/review |
 | WP2 | **DONE 2026-12-24, except `podcast.enabled` (Q3).** Mechanical sweep: computed-property fix (2.1 DONE 2026-07-24), provider bindings, dead config, small idiom residue (F6.1, F2.3, F3.3, F2.6, F2.7, F2.2, F1.3, F5.3) | mechanical | — |
 | WP3 | **DONE 2026-12-25, except two test files (see WP3).** PHPUnit mock-notice sweep (F4.2) | mechanical, wide | — |
-| WP4 | Judgment items: laravel-data removal, Eloquent strict-mode survey, test-env branch inversion, thumbnail test speed, js-yaml override, `validationRules()` relocation (F2.4, F6.2, F2.5, F4.3, F5.2, F2.2a) | design | per-item, see below |
+| WP4 | **Settled 2026-12-31; 4b waits for the maintainer.** Judgment items: laravel-data removal, Eloquent strict-mode survey, test-env branch inversion, thumbnail test speed, js-yaml override, `validationRules()` relocation (F2.4, F6.2, F2.5, F4.3, F5.2, F2.2a) | design | per-item, see below |
 | WP5 | **Removed from this plan** — historic readiness G9/WP10 owns one-shot retirement | external | historic G9 |
 | WP6 | **DONE 2026-12-24.** Regression nets: query-count assertions (6.1 DONE 2026-07-24) + computed-call structural test (F6.1 guard, §5 opportunity) | mechanical | WP2 item 1 |
 | WP7 | PHPStan level-9 ratchet in clustered sessions (F1.1, F1.3 completion) | design | Q4 blocks only final config flip |
@@ -380,7 +380,11 @@ Dev-only moderate DoS via `@lhci/cli → @lhci/utils → js-yaml@3.14.2`. Check
 Lighthouse CI workflow once (or its local equivalent) to prove @lhci still parses its config.
 If it breaks, revert and record "accepted risk: dev-only tooling" here.
 
-### 4f. `Sermon::validationRules()` relocation (F2.2a) — lowest priority
+### 4f. `Sermon::validationRules()` relocation (F2.2a) — lowest priority — **KEEP, 31 December 2026 (#1428)**
+
+> **Completion note.** It stays on the model. It has one caller outside tests, `SermonFormData`, and a static
+> `validationRules()` on the model is how 18 models in this app already do it. Moving only this one would add a
+> class and make `Sermon` the odd one out, without removing any complexity.
 
 Optional finish of the model slim-down: move the 56-line static into a dedicated
 `App\Models\Rules\SermonValidationRules` (or a Form Request if all consumers are HTTP — check
