@@ -59,6 +59,16 @@ class CalendarEventFactory extends Factory
     }
 
     /**
+     * Indicate that the event was categorized automatically.
+     */
+    public function automaticallyCategorized(): static
+    {
+        return $this->state(fn (array $attributes) => [
+            'is_categorized_automatically' => true,
+        ]);
+    }
+
+    /**
      * Event starts in the future.
      */
     public function upcoming(): static

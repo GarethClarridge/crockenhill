@@ -464,7 +464,8 @@ in between). Each was searched for in Blade, JavaScript, config, routes, scripts
 
 | Findings | What happened |
 |---|---|
-| 17 | **Deleted.** Nothing anywhere used them, tests included: `reasonCount`, `hasImportedService`, `planByKey`, `ProcessingStep::tryFromString`, `getProcessingIdFromSermon`, `getLongestSpeechSegment`, three `PageImagePresenter::headingImage*Url` methods, `OutputEdgeAnswers::$ownerTitle`, `SOUND_REASON_KINDS`, `shouldExposeVideoThumbnail`, `getLastModified`, `hasBlockingReviewFlag`, the factory states `automaticallyCategorized` and `onDate`, and the Livewire action `MediaUpload::uploadMedia` |
+| 16 | **Deleted.** Nothing anywhere used them, tests included: `reasonCount`, `hasImportedService`, `planByKey`, `ProcessingStep::tryFromString`, `getProcessingIdFromSermon`, `getLongestSpeechSegment`, three `PageImagePresenter::headingImage*Url` methods, `OutputEdgeAnswers::$ownerTitle`, `SOUND_REASON_KINDS`, `shouldExposeVideoThumbnail`, `getLastModified`, `hasBlockingReviewFlag`, the factory state `onDate`, and the Livewire action `MediaUpload::uploadMedia` |
+| 1 | Kept: the factory state `automaticallyCategorized`, which the tests for #1553 and #1555 now use |
 | 4 | Kept: test controls on mock services (`useStructure`, `useStructureSequence`, `useStructureThenThrow`, `useTranscript`) |
 | 2 | Left to their owners: `settleBankedSplit` (#1471, kept on purpose under #1512) and `baselineFaithful` (order-of-service parser evaluation) |
 | 2 | Left: `ServiceStructureValidator::OOS_REVIEW_FLAGS` and `OOS_REVIEW_REASONS`. `EnsembleEvidenceVersion` hashes that file, so editing it changes what banked evidence is compared with |
