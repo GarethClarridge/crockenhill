@@ -13,6 +13,11 @@
 > updating the browser title alone — the current song-filter behaviour AM5 exists to fix. Do not add
 > a page-specific head updater.
 
+> **Delivery 1 (31 December 2026):** search by passage, song-page passages, passages added by hand on the
+> admin song page, and `songs:suggest-scripture` are built (#1417). Still to do: check a sample of
+> suggestions before `SONG_SCRIPTURE_SHOW_SUGGESTIONS` is set, and the curated importer, which waits for
+> a real source file.
+
 ## Outcome
 
 Help verified members planning a service find songs by:
