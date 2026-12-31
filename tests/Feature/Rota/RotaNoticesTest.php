@@ -340,6 +340,57 @@ class RotaNoticesTest extends TestCase
     }
 
     #[Test]
+    public function an_event_made_private_goes_even_when_nothing_later_is_left_in_the_calendar(): void
+    {
+        $prayers = $this->event('prayers', 'Prayers', '2027-01-06 19:30');
+        $quiz = $this->event('quiz', 'Quiz', '2027-01-20 19:00');
+        $this->sync([$prayers, $quiz]);
+        $quiz->googleEvent->setVisibility('private');
+        $this->sync([$prayers, $quiz]);
+
+        $this->assertSame(['Prayers: Wednesday 6 January at 7:30pm, at the church'], $this->texts());
+    }
+
+    #[Test]
+    public function a_date_that_could_not_be_copied_warns_until_it_can_be(): void
+    {
+        $later = RotaSunday::factory()->create(['date' => '2027-01-31']);
+        $beyond = $this->event('beyond', 'Beyond', '2027-03-10 10:00');
+        $this->sync([...$this->prayerMeetings(), $beyond]);
+        $this->travel(4)->hours();
+
+        // Its title is too long to store, so the earlier copy stays, and what the calendar says now is not known.
+        $failed = $this->prayerMeetings();
+        $failed[1] = $this->event('prayer_20270113T193000Z', str_repeat('No prayer meeting ', 200), '2027-01-13 19:30');
+        $this->sync([...$failed, $beyond]);
+
+        $this->page()->assertSee('could not all be copied')->assertSee(self::PRAYERS);
+        $this->page($later)->assertDontSeeHtml('data-notices-warning');
+
+        // Filling in again without a sync learns nothing new.
+        app(FillRotaNotices::class)->execute();
+        $this->page()->assertSee('could not all be copied');
+
+        $this->sync([...$this->prayerMeetings(), $beyond]);
+        $this->page()->assertDontSeeHtml('data-notices-warning');
+    }
+
+    #[Test]
+    public function an_all_day_event_which_is_never_copied_does_not_warn_but_one_that_was_copied_before_does(): void
+    {
+        $allDay = $this->event('camp', 'Camp', '2027-01-15 09:00');
+        $allDay->googleEvent->setStart(new EventDateTime(['date' => '2027-01-15']));
+        $allDay->googleEvent->setEnd(new EventDateTime(['date' => '2027-01-16']));
+
+        $this->sync([...$this->prayerMeetings(), $allDay]);
+        $this->page()->assertDontSeeHtml('data-notices-warning');
+
+        $this->sync([...$this->prayerMeetings(), $this->event('camp', 'Camp', '2027-01-15 09:00')]);
+        $this->sync([...$this->prayerMeetings(), $allDay]);
+        $this->page()->assertSee('could not all be copied');
+    }
+
+    #[Test]
     public function a_sync_that_fails_comes_back_empty_or_is_cut_short_takes_nothing_away(): void
     {
         $this->sync($this->prayerMeetings());

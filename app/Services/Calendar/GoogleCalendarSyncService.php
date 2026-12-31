@@ -94,6 +94,7 @@ class GoogleCalendarSyncService
         $projectorSlots = [];
         $unusableProjectorSlots = 0;
         $skippedEvents = [];
+        $failedEvents = [];
 
         foreach ($googleEvents as $googleEvent) {
             $title = trim((string) $googleEvent->googleEvent->getSummary());
@@ -153,6 +154,10 @@ class GoogleCalendarSyncService
                 $processedEventIds[] = $googleEvent->id;
             } catch (\Throwable $e) {
                 $skippedEvents[] = $googleEvent;
+                // An all-day event is never copied, which matters only when there is a copy from before it was one.
+                if (! $this->isAllDay($googleEvent->googleEvent->getStart()) || in_array($googleEvent->googleEvent->getId(), $existingEventIds, true)) {
+                    $failedEvents[] = $googleEvent;
+                }
                 Log::warning('Failed to sync single event', $this->sanitizeArrayForLog([
                     /** @phpstan-ignore property.notFound (read through Event::__get) */
                     'event_id' => (string) $googleEvent->id,
@@ -178,8 +183,9 @@ class GoogleCalendarSyncService
             ->pluck('meeting_slug');
 
         $skippedDates = $this->skippedDates($skippedEvents, $startDate, $endDate);
+        $failedDates = $this->skippedDates($failedEvents, $startDate, $endDate);
 
-        $deletedCount = DB::transaction(function () use ($deletedEventIds, $projectorSlots, $skippedDates, $syncedAt): int {
+        $deletedCount = DB::transaction(function () use ($deletedEventIds, $projectorSlots, $skippedDates, $failedDates, $syncedAt): int {
             $deleted = CalendarEvent::query()->whereIn('google_event_id', $deletedEventIds)->delete();
 
             // Store only the fields the public projector feed needs. No event
@@ -191,7 +197,7 @@ class GoogleCalendarSyncService
 
             CalendarSync::query()->delete();
             if ($skippedDates !== null) {
-                CalendarSync::query()->create(['synced_at' => $syncedAt, 'skipped_dates' => $skippedDates]);
+                CalendarSync::query()->create(['synced_at' => $syncedAt, 'skipped_dates' => $skippedDates, 'failed_dates' => $failedDates]);
             }
 
             return $deleted;
@@ -202,7 +208,7 @@ class GoogleCalendarSyncService
         }
 
         try {
-            $this->fillRotaNotices->execute();
+            $this->fillRotaNotices->execute($nonPublicIds);
         } catch (\Throwable $e) {
             // The calendar itself is copied, and the rota keeps the notices it had.
             report($e);

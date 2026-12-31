@@ -23,6 +23,7 @@ use Illuminate\Database\Eloquent\Collection;
  * What the calendar shows is always taken. An event that has gone is only believed to be deleted when
  * the sync finished with nothing it could not place, and the calendar still has something on a later
  * day: Google lists events in date order, so an empty or cut-short answer has nothing after the gap.
+ * One the calendar still has, but which must not be shown, always goes.
  */
 class FillRotaNotices
 {
@@ -30,7 +31,8 @@ class FillRotaNotices
         private readonly CalendarNoticeEvents $calendar,
     ) {}
 
-    public function execute(): void
+    /** @param  list<string>  $hiddenEventIds  Google IDs of events the calendar has made private, or otherwise not for showing */
+    public function execute(array $hiddenEventIds = []): void
     {
         $today = RotaDateRange::today();
         $sundays = RotaSunday::query()->where('date', '>=', $today->toDateString())->orderBy('date')->get(['id', 'date']);
@@ -42,6 +44,7 @@ class FillRotaNotices
 
         $events = $this->calendar->between($today, SundayNotices::lastDay($last));
         $known = CalendarEvent::query()->pluck('google_event_id')->map(CalendarEvent::lastingKey(...))->flip()->all();
+        $hidden = array_flip(array_map(CalendarEvent::lastingKey(...), $hiddenEventIds));
         $lastCopied = CalendarEvent::query()->max('start_datetime');
         $lastCopiedDay = is_string($lastCopied) ? CarbonImmutable::parse($lastCopied)->toDateString() : '';
         $sync = CalendarSync::query()->first();
@@ -58,12 +61,14 @@ class FillRotaNotices
             }
 
             $current = array_values(array_filter($events, fn (NoticeEvent $event): bool => $event->isWithin($date, SundayNotices::lastDay($sunday)->toDateString())));
-            $unexplained = array_values(array_filter($copy?->noticeEvents() ?? [], fn (NoticeEvent $event): bool => ! isset($known[$event->key])
+            $unexplained = array_values(array_filter($copy?->noticeEvents() ?? [], fn (NoticeEvent $event): bool => ! isset($known[$event->key]) && ! isset($hidden[$event->key])
                 && ($sync === null || $event->first >= $lastCopiedDay)));
+
+            $isWhole = $sync !== null && $unexplained === [] && ! $sync->failedBetween($date, SundayNotices::lastDay($sunday)->toDateString());
 
             RotaNoticeCalendar::query()->updateOrCreate(['rota_sunday_id' => $sunday->id], [
                 'events' => array_map(fn (NoticeEvent $event): array => $event->toArray(), [...$current, ...$unexplained]),
-                'read_at' => $sync !== null && $unexplained === [] ? $sync->synced_at : $copy?->read_at,
+                'read_at' => $isWhole ? $sync->synced_at : $copy?->read_at,
             ]);
         }
     }

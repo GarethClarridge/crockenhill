@@ -16,6 +16,7 @@ use Illuminate\Support\Carbon;
  * @property int $id
  * @property Carbon $synced_at
  * @property list<string> $skipped_dates UK days, as Y-m-d, with an event the sync left out
+ * @property list<string>|null $failed_dates Those of them on which it should have copied the event, so an earlier copy may be out of date
  */
 class CalendarSync extends Model
 {
@@ -27,7 +28,7 @@ class CalendarSync extends Model
 
     public $timestamps = false;
 
-    protected $fillable = ['synced_at', 'skipped_dates'];
+    protected $fillable = ['synced_at', 'skipped_dates', 'failed_dates'];
 
     /**
      * @return array<string, string>
@@ -37,7 +38,13 @@ class CalendarSync extends Model
         return [
             'synced_at' => 'datetime',
             'skipped_dates' => 'array',
+            'failed_dates' => 'array',
         ];
+    }
+
+    public function failedBetween(string $first, string $last): bool
+    {
+        return array_any($this->failed_dates ?? [], fn (string $date): bool => $date >= $first && $date <= $last);
     }
 
     public function skipped(string $date): bool

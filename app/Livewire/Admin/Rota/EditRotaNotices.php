@@ -189,6 +189,10 @@ class EditRotaNotices extends Component
             return 'The church calendar has not been copied in full yet, so check these against it.';
         }
 
+        if (CalendarSync::query()->first()?->failedBetween($sunday->date->toDateString(), SundayNotices::lastDay($sunday)->toDateString())) {
+            return 'This month’s events could not all be copied from the church calendar, so check these against it.';
+        }
+
         return $copy->read_at->gte(now()->subHours(CalendarSync::TRUSTED_HOURS))
             ? null
             : "The church calendar was last copied in full on {$copy->read_at->copy()->setTimezone('Europe/London')->format('j F \a\t g:ia')}. Check these against it, as something may have changed.";

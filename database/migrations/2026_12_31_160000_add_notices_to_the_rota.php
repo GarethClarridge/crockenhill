@@ -31,10 +31,18 @@ return new class extends Migration
         Schema::table('rota_changes', function (Blueprint $table): void {
             $table->boolean('is_notice')->default(false)->after('rota_service_plan_id');
         });
+
+        Schema::table('calendar_syncs', function (Blueprint $table): void {
+            $table->json('failed_dates')->nullable();
+        });
     }
 
     public function down(): void
     {
+        Schema::table('calendar_syncs', function (Blueprint $table): void {
+            $table->dropColumn('failed_dates');
+        });
+
         Schema::table('rota_changes', function (Blueprint $table): void {
             $table->dropColumn('is_notice');
         });
