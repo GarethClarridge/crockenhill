@@ -216,6 +216,25 @@ class MeetingChangeNoticeTest extends TestCase
     }
 
     #[Test]
+    public function an_unclear_title_is_not_a_cancellation(): void
+    {
+        $this->weeks(['2026-12-20', '2026-12-27', '2027-01-03', '2027-01-10']);
+        $sunday = CalendarEvent::query()->whereDate('start_datetime', '2027-01-03');
+
+        foreach (['sunday-mornings' => 'morning', 'sunday-evenings' => 'evening'] as $slug => $service) {
+            foreach (["Sunday {$service} service cancelled?", "Sunday {$service} service not cancelled"] as $title) {
+                $sunday->clone()->where('meeting_slug', $slug)->update(['title' => $title]);
+                $this->app->forgetScopedInstances();
+                $this->assertNull(app(MeetingChangeNotices::class)->forMeeting($slug), $title);
+            }
+
+            $sunday->clone()->where('meeting_slug', $slug)->update(['title' => "Sunday {$service} service cancelled"]);
+            $this->app->forgetScopedInstances();
+            $this->assertStringStartsWith("There is no {$service} service this Sunday, 3 January.", (string) app(MeetingChangeNotices::class)->forMeeting($slug)?->message);
+        }
+    }
+
+    #[Test]
     public function without_a_normal_time_to_compare_there_is_no_notice(): void
     {
         $this->weeks(['2027-01-03', '2027-01-10'], ['2027-01-03' => ['start_datetime' => '2027-01-03 17:00:00']]);

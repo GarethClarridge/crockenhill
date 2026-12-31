@@ -10,6 +10,7 @@ use App\Enums\CalendarEventStatus;
 use App\Models\CalendarEvent;
 use App\Models\CalendarSync;
 use App\Models\Meeting;
+use App\Support\CalendarTitle;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Collection;
@@ -44,13 +45,6 @@ class WeeklyMeetingCalendar
 
     /** A title that may stand for other groups as well. */
     private const string SEVERAL_GROUPS = '/\b(?:groups|joint|joined|joining|combined|united|together|all|everyone|whole)\b/i';
-
-    /** A title that leaves it unclear whether, when or where the meeting is on. */
-    private const string UNCLEAR = '/\?|\b(?:cancel\w*|no|not|off|postponed|moved|moving|instead|tbc|tba|to be (?:confirmed|arranged|decided)|provisional(?:ly)?|possibl[ey]|maybe|perhaps)\b/i';
-
-    /** Words that can sit beside "no" or "cancelled" without changing the meaning. */
-    private const array FILLER = ['the', 'is', 'a', 'on', 'this', 'week', 'today', 'tonight', 'meeting', 'morning', 'afternoon', 'evening',
-        'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];
 
     /** Ways of writing the church itself, or a room in it. */
     private const string AT_CHURCH = '/crockenhill baptist church|\bbr8 ?8js\b'
@@ -348,7 +342,7 @@ class WeeklyMeetingCalendar
 
     private function isRunning(CalendarEvent $event): bool
     {
-        return $event->status === CalendarEventStatus::Confirmed && preg_match(self::UNCLEAR, $event->title) !== 1;
+        return $event->status === CalendarEventStatus::Confirmed && ! CalendarTitle::isUnclear($event->title);
     }
 
     private function isCancelled(CalendarEvent $event, string $slug): bool
@@ -357,22 +351,9 @@ class WeeklyMeetingCalendar
             || ($event->status === CalendarEventStatus::Confirmed && $this->saysItIsOff($event, $slug));
     }
 
-    /** Whether a title says only that the meeting is off: "No Baby Talk", "Coffee Cup cancelled due to snow". */
     private function saysItIsOff(CalendarEvent $event, string $slug): bool
     {
-        if (str_contains($event->title, '?')) {
-            return false;
-        }
-
-        $words = fn (string $text): string => trim((string) preg_replace('/[^a-z0-9]+/', ' ', mb_strtolower($text)));
-        $title = $words($event->title);
-        foreach ([...array_map($words, $this->patterns($slug)), 'group \d+'] as $name) {
-            $title = (string) preg_replace("/\\b{$name}\\b/", ' ', $title);
-        }
-        $title = (string) preg_replace('/\b(?:due to|because|owing to)\b.*$/', '', $title);
-        $left = array_values(array_diff(preg_split('/\s+/', $title, -1, PREG_SPLIT_NO_EMPTY) ?: [], self::FILLER));
-
-        return in_array($left, [['no'], ['cancelled'], ['canceled']], true);
+        return CalendarTitle::saysItIsOff($event->title, $this->patterns($slug));
     }
 
     /** Where the event is if that is not the usual place, null if it is, or false if that is unclear. */

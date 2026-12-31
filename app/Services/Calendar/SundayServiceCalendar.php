@@ -10,6 +10,7 @@ use App\Enums\CalendarServiceStatus;
 use App\Enums\SermonService;
 use App\Models\CalendarEvent;
 use App\Models\CalendarSync;
+use App\Support\CalendarTitle;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
 
@@ -24,7 +25,8 @@ use Illuminate\Support\Collection;
  *    moved. No event belongs to both services.
  * 2. Otherwise the only separate event at that time of day whose title says it is a shared service,
  *    such as "Joint service" or "5 Churches". No other separate event counts as the service.
- * 3. Otherwise there is no service if the calendar says it is cancelled.
+ * 3. Otherwise there is no service if the calendar says plainly that it is cancelled. A title that
+ *    leaves it in doubt, such as "Evening service cancelled?", is `Unknown`.
  * 4. Otherwise there is no service only if nothing unexplained is on at that time, the day's other
  *    service and a later service of this kind are confirmed, and the sync left out no event that
  *    day. An empty or partial sync therefore says nothing.
@@ -44,7 +46,13 @@ class SundayServiceCalendar
         .'(?=\s*[^\w\s]|\s+(?:at|with|in|for)\b|$)(?!.*\b(?:no|not|rehears\w*|practice|prep\w*|plan\w*|meeting|committee|set[ -]?up)\b).*'
         .')$/i';
 
-    private const string UNDECIDED = '/\b(?:tbc|tba|to be (?:confirmed|arranged|decided)|provisional(?:ly)?|possibl[ey]|postponed)\b/i';
+    /** What a service is called in its own titles, and what a shared service is called. */
+    private const array NAMES = [
+        'morning' => ['sunday morning service', 'morning services', 'morning service', 'sunday am', 'services', 'service'],
+        'evening' => ['sunday evening service', 'evening services', 'evening service', 'sunday pm', 'services', 'service'],
+    ];
+
+    private const array SHARED_NAMES = ['joint', 'united', 'combined', '5 churches', 'five churches'];
 
     /** A title suggesting the service may be elsewhere, so that an empty place cannot mean the church. */
     private const string PERHAPS_ELSEWHERE = '/\b(?:joint|united|combined|(?:5|five)[ -]churches)\b|\bat (?!\d|crockenhill\b)/i';
@@ -68,7 +76,8 @@ class SundayServiceCalendar
             $latest[$service] = $matched
                 ->filter(fn (CalendarEvent $event): bool => $event->status === CalendarEventStatus::Confirmed
                     && $this->serviceOf($event, $series) === $service
-                    && ! $this->isCancelled($event, $service))
+                    && ! $this->isCancelled($event, $service)
+                    && ! $this->isUnclear($event, $service))
                 ->max('start_datetime')?->toDateString() ?? '';
         }
 
@@ -118,6 +127,11 @@ class SundayServiceCalendar
         }
 
         [$cancelled, $running] = $own->partition(fn (CalendarEvent $event): bool => $this->isCancelled($event, $service));
+        $unclear = $running->first(fn (CalendarEvent $event): bool => $this->isUnclear($event, $service));
+
+        if ($unclear !== null) {
+            return new CalendarServiceReading(CalendarServiceStatus::Unknown, $unclear);
+        }
 
         if ($running->isNotEmpty()) {
             $places = $running->map(fn (CalendarEvent $event): CalendarServiceStatus => $this->place($event))->unique(null, true);
@@ -134,14 +148,14 @@ class SundayServiceCalendar
             && $this->serviceOf($event, $series) === null
             && ! $this->startsInWindow($event, $this->otherService($service)));
         $replacements = $separate->filter(fn (CalendarEvent $event): bool => preg_match(self::SHARED_SERVICE, $event->title) === 1
-            && ! $this->isCancelled($event, $service));
+            && ! $this->isCancelled($event, $service, self::SHARED_NAMES));
 
         if ($replacements->isNotEmpty()) {
             $replacement = $replacements->firstOrFail();
             $isClear = $replacements->count() === 1
                 && $replacement->status === CalendarEventStatus::Confirmed
                 && $this->startsInWindow($replacement, $service)
-                && preg_match(self::UNDECIDED, $replacement->title) !== 1;
+                && ! CalendarTitle::isUnclear($replacement->title);
 
             return new CalendarServiceReading($isClear ? $this->place($replacement) : CalendarServiceStatus::Unknown, $replacement);
         }
@@ -244,15 +258,26 @@ class SundayServiceCalendar
         return $service === SermonService::Morning->value ? SermonService::Evening->value : SermonService::Morning->value;
     }
 
-    /** Whether this service is off. A title may instead cancel the day's other service. */
-    private function isCancelled(CalendarEvent $event, string $service): bool
+    /**
+     * @param  list<string>  $otherNames
+     */
+    private function isCancelled(CalendarEvent $event, string $service, array $otherNames = []): bool
     {
-        if ($event->status === CalendarEventStatus::Cancelled) {
-            return true;
-        }
+        return $event->status === CalendarEventStatus::Cancelled
+            || CalendarTitle::saysItIsOff($this->titleFor($event, $service), [...self::NAMES[$service], ...$otherNames]);
+    }
 
-        $title = preg_replace("/\\b{$this->otherService($service)}(?: service)?(?: is)? cancell?ed\\b/i", '', $event->title);
+    /** Whether the title of a service that is not cancelled leaves that in doubt. */
+    private function isUnclear(CalendarEvent $event, string $service): bool
+    {
+        return CalendarTitle::isUnclear($this->titleFor($event, $service));
+    }
 
-        return preg_match("/\\bcancell?ed\\b|\\bno (?:sunday )?(?:{$service} )?services?\\b/i", (string) $title) === 1;
+    /** The title without any words that cancel only the day's other service. */
+    private function titleFor(CalendarEvent $event, string $service): string
+    {
+        $other = $this->otherService($service);
+
+        return (string) preg_replace("/\\b(?:{$other}(?: service)?(?: is)? cancell?ed|no (?:sunday )?{$other}(?: service)?)\\b/i", '', $event->title);
     }
 }
