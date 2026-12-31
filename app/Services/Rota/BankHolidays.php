@@ -66,8 +66,7 @@ class BankHolidays
         $first = $events[0]['date'];
         $last = $events[count($events) - 1]['date'];
 
-        // Each year begins and ends with a bank holiday, so a list cut short is noticed.
-        if (substr($first, 5, 2) !== '01' || substr($last, 5, 2) !== '12' || $last < ($this->dates[count($this->dates) - 1] ?? '')) {
+        if ($last < ($this->dates[count($this->dates) - 1] ?? '') || ! $this->areWholeYears(array_column($events, 'date'))) {
             throw new RuntimeException("The list from GOV.UK is not complete: it runs from {$first} to {$last}.");
         }
 
@@ -80,6 +79,24 @@ class BankHolidays
         ], JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)."\n");
 
         return $covers;
+    }
+
+    /**
+     * Whether a list has every year from its first to its last in full. England and Wales have at least
+     * eight bank holidays a year, the first in January and the last in December.
+     *
+     * @param  list<string>  $dates  In order
+     */
+    private function areWholeYears(array $dates): bool
+    {
+        return $dates !== [] && array_all(
+            range((int) $dates[0], (int) $dates[count($dates) - 1]),
+            static function (int $year) use ($dates): bool {
+                $found = array_values(array_unique(array_filter($dates, static fn (string $date): bool => (int) $date === $year)));
+
+                return count($found) >= 8 && str_starts_with($found[0], "{$year}-01") && str_starts_with($found[count($found) - 1], "{$year}-12");
+            },
+        );
     }
 
     private function path(): string

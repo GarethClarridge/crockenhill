@@ -270,17 +270,17 @@ class RotaSchoolTermsTest extends TestCase
     {
         $this->storeBankHolidays(['2026-01-01', '2026-12-25']);
         Http::fake(['www.gov.uk/bank-holidays.json' => Http::response([
-            'england-and-wales' => ['division' => 'england-and-wales', 'events' => [
-                ['title' => 'Christmas Day', 'date' => '2028-12-25', 'notes' => '', 'bunting' => true],
-                ['title' => 'New Year’s Day', 'date' => '2027-01-01', 'notes' => '', 'bunting' => true],
-            ]],
+            'england-and-wales' => ['division' => 'england-and-wales', 'events' => array_map(
+                static fn (string $date): array => ['title' => 'A holiday', 'date' => $date, 'notes' => '', 'bunting' => true],
+                [...self::wholeYear(2028), ...self::wholeYear(2027)],
+            )],
             'scotland' => ['division' => 'scotland', 'events' => [['title' => '2nd January', 'date' => '2027-01-04', 'notes' => 'Substitute day', 'bunting' => true]]],
         ])]);
 
         $this->artisan('rota:refresh-bank-holidays')->expectsOutputToContain('Bank holidays stored for 2027 to 2028')->assertSuccessful();
 
         $stored = File::json($this->file);
-        $this->assertSame(['2027-01-01', '2028-12-25'], array_column($stored['events'], 'date'));
+        $this->assertSame([...self::wholeYear(2027), ...self::wholeYear(2028)], array_column($stored['events'], 'date'));
         $this->assertSame(['https://www.gov.uk/bank-holidays.json', '2026-12-31', '2027 to 2028'], [$stored['source'], $stored['confirmed'], $stored['covers']]);
     }
 
@@ -305,9 +305,12 @@ class RotaSchoolTermsTest extends TestCase
             'the site is down' => ['', 503],
             'not JSON' => ['<html></html>', 200],
             'no dates' => [$events([]), 200],
-            'a date that makes no sense' => [$events(['2028-01-03', '2028-02-31', '2028-12-26']), 200],
-            'cut short' => [$events(['2028-01-03', '2028-08-28']), 200],
-            'older than what is stored' => [$events(['2026-01-01', '2027-12-28']), 200],
+            'a date that makes no sense' => [$events([...self::wholeYear(2028), '2028-02-31']), 200],
+            'cut short' => [$events(array_slice(self::wholeYear(2028), 0, -2)), 200],
+            'older than what is stored' => [$events([...self::wholeYear(2026), ...self::wholeYear(2027)]), 200],
+            'a year left out' => [$events([...self::wholeYear(2027), ...self::wholeYear(2029)]), 200],
+            'a holiday left out' => [$events([...self::wholeYear(2027), ...array_diff(self::wholeYear(2028), ['2028-05-29'])]), 200],
+            'a date given twice' => [$events([...array_diff(self::wholeYear(2028), ['2028-05-29']), '2028-05-01']), 200],
         ];
     }
 
@@ -318,6 +321,12 @@ class RotaSchoolTermsTest extends TestCase
 
         $this->artisan('rota:refresh-bank-holidays')->expectsOutputToContain('Run this in a local checkout')->assertFailed();
         Http::assertNothingSent();
+    }
+
+    /** @return list<string> Eight dates, as in an ordinary year */
+    private static function wholeYear(int $year): array
+    {
+        return array_map(static fn (string $day): string => "{$year}-{$day}", ['01-03', '04-14', '04-17', '05-01', '05-29', '08-28', '12-25', '12-26']);
     }
 
     private function signIn(): void
