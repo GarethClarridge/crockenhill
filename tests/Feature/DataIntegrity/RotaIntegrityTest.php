@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature\DataIntegrity;
 
-use App\Actions\AddRotaYear;
+use App\Data\RotaDateRange;
 use App\Enums\SermonService;
 use App\Models\RotaChange;
 use App\Models\RotaServicePlan;
@@ -46,7 +46,7 @@ class RotaIntegrityTest extends TestCase
         $migration->up();
         $migration->up();
 
-        $this->assertSame(AddRotaYear::sundaysIn(2027), RotaSunday::query()->orderBy('date')->get()->map(fn (RotaSunday $sunday): string => $sunday->date->toDateString())->all());
+        $this->assertSame(RotaDateRange::year(2027)->sundays(), RotaSunday::query()->orderBy('date')->get()->map(fn (RotaSunday $sunday): string => $sunday->date->toDateString())->all());
         $this->assertSame(104, RotaServicePlan::query()->count());
         $this->assertSame('Already here', RotaServicePlan::forService('2027-01-10', SermonService::Morning)?->leader);
         $this->assertSame('No service at Crockenhill · 5 Churches', RotaServicePlan::forService('2027-02-28', SermonService::Evening)?->notHeldLabel());

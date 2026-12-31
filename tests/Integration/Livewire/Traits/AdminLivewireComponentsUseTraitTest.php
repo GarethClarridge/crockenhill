@@ -159,8 +159,8 @@ class AdminLivewireComponentsUseTraitTest extends TestCase
         ],
         ListPreachers::class => ['changes' => ['delete']],
         ManageRota::class => [
-            'changes' => ['saveService', 'saveSunday', 'addYear'],
-            'display' => ['editService', 'editSunday', 'closeEditor', 'reopen', 'revealSunday', 'updatedGaps', 'updatedYear'],
+            'changes' => ['saveService', 'saveSunday', 'addSundays'],
+            'display' => ['editService', 'editSunday', 'closeEditor', 'reopen', 'revealSunday', 'thisSunday', 'previousDates', 'nextDates', 'showChosenDates', 'updated'],
         ],
         SermonSegmentReview::class => ['changes' => ['confirmSegment', 'replaceSermon', 'keepSermon']],
         EditSermon::class => [

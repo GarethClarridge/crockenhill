@@ -1,0 +1,191 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Data;
+
+use Carbon\CarbonImmutable;
+use InvalidArgumentException;
+
+/**
+ * A run of days on the rota, both ends included.
+ *
+ * These are dates in the UK, never moments: each is held as midnight UTC, so the clocks changing
+ * can't move one.
+ */
+final readonly class RotaDateRange
+{
+    private const string EARLIEST = '2000-01-01';
+
+    private const int YEARS_AHEAD = 5;
+
+    private const int MOST_DAYS = 366;
+
+    private function __construct(public CarbonImmutable $from, public CarbonImmutable $to) {}
+
+    /** The usual view: the Sunday before the coming one, until six months after the coming one. */
+    public static function upcoming(): self
+    {
+        $coming = self::comingSunday();
+
+        return new self($coming->subWeek(), $coming->addMonthsNoOverflow(6));
+    }
+
+    /** What the rota always has a row for: the usual view and all of next year, with nothing left out between. */
+    public static function keptReady(): self
+    {
+        return new self(self::upcoming()->from, self::endOfYear(1));
+    }
+
+    /**
+     * The range for the rota page's address: a year, two dates, or nothing for the usual view, which
+     * goes on following the coming Sunday. {@see self::key()} writes it.
+     *
+     * @throws InvalidArgumentException With the reason, when these dates can't be shown
+     */
+    public static function fromKey(string $key): self
+    {
+        return match (true) {
+            $key === '' => self::upcoming(),
+            ctype_digit($key) => self::year((int) $key),
+            default => self::between(...array_pad(explode('_', $key, 2), 2, '')),
+        };
+    }
+
+    /** @throws InvalidArgumentException With the reason, when these dates can't be shown */
+    public static function year(int $year): self
+    {
+        return self::between("{$year}-01-01", "{$year}-12-31");
+    }
+
+    /**
+     * @param  string  $from  Y-m-d, as is $to
+     *
+     * @throws InvalidArgumentException With the reason, when these dates can't be shown
+     */
+    public static function between(string $from, string $to): self
+    {
+        $first = self::date($from);
+        $last = self::date($to);
+        $earliest = CarbonImmutable::parse(self::EARLIEST, 'UTC');
+        $latest = self::endOfYear(self::YEARS_AHEAD);
+
+        return match (true) {
+            $last->lt($first) => throw new InvalidArgumentException('The last date is before the first.'),
+            $first->lt($earliest), $last->gt($latest) => throw new InvalidArgumentException("Choose dates from {$earliest->year} to {$latest->year}."),
+            $first->diffInDays($last) >= self::MOST_DAYS => throw new InvalidArgumentException('Choose a year or less at a time.'),
+            default => new self($first, $last),
+        };
+    }
+
+    /** Today, if it is a Sunday in the UK, or the next one. */
+    public static function comingSunday(): CarbonImmutable
+    {
+        $today = self::today();
+
+        return $today->isSunday() ? $today : $today->next(CarbonImmutable::SUNDAY);
+    }
+
+    public static function today(): CarbonImmutable
+    {
+        return CarbonImmutable::parse(CarbonImmutable::now('Europe/London')->toDateString(), 'UTC');
+    }
+
+    /** @return list<string> Every Sunday in the range, as Y-m-d */
+    public function sundays(): array
+    {
+        $dates = [];
+
+        for ($date = $this->from->subDay()->next(CarbonImmutable::SUNDAY); $date->lte($this->to); $date = $date->addWeek()) {
+            $dates[] = $date->toDateString();
+        }
+
+        return $dates;
+    }
+
+    /** The part from today on, or null when the range is over. */
+    public function fromToday(): ?self
+    {
+        $today = self::today();
+
+        return $this->to->lt($today) ? null : new self($this->from->max($today), $this->to);
+    }
+
+    /** The range that starts the day after this one ends, or null when it is too far ahead. */
+    public function next(): ?self
+    {
+        return $this->adjacent(1);
+    }
+
+    /** The range that ends the day before this one starts, or null when it is too long ago. */
+    public function previous(): ?self
+    {
+        return $this->adjacent(-1);
+    }
+
+    public function wholeYear(): ?int
+    {
+        return $this->wholeMonths() === 12 && $this->from->month === 1 ? $this->from->year : null;
+    }
+
+    public function equals(self $other): bool
+    {
+        return $this->from->equalTo($other->from) && $this->to->equalTo($other->to);
+    }
+
+    /** The shortest form of the range for an address, such as “2027” or “2026-12-01_2027-01-31”. */
+    public function key(): string
+    {
+        return $this->equals(self::upcoming())
+            ? ''
+            : (string) ($this->wholeYear() ?? "{$this->from->toDateString()}_{$this->to->toDateString()}");
+    }
+
+    /** Both dates in words, such as “27 December 2026 to 3 July 2027”. */
+    public function inWords(): string
+    {
+        $last = $this->to->format('j F Y');
+
+        return match (true) {
+            $this->from->equalTo($this->to) => $last,
+            $this->from->year === $this->to->year => "{$this->from->format('j F')} to {$last}",
+            default => "{$this->from->format('j F Y')} to {$last}",
+        };
+    }
+
+    /** As long as this one: as many months when it is made of whole months, or else as many days. */
+    private function adjacent(int $direction): ?self
+    {
+        $months = $this->wholeMonths();
+        $days = (int) $this->from->diffInDays($this->to) + 1;
+        $from = $months === null ? $this->from->addDays($direction * $days) : $this->from->addMonths($direction * $months);
+        $to = ($months === null ? $from->addDays($days) : $from->addMonths($months))->subDay();
+
+        try {
+            return self::between($from->toDateString(), $to->toDateString());
+        } catch (InvalidArgumentException) {
+            return null;
+        }
+    }
+
+    private function wholeMonths(): ?int
+    {
+        return $this->from->day === 1 && $this->to->isLastOfMonth()
+            ? ($this->to->year - $this->from->year) * 12 + $this->to->month - $this->from->month + 1
+            : null;
+    }
+
+    private static function endOfYear(int $yearsAhead): CarbonImmutable
+    {
+        return CarbonImmutable::parse((self::today()->year + $yearsAhead).'-12-31', 'UTC');
+    }
+
+    private static function date(string $date): CarbonImmutable
+    {
+        if (preg_match('/\A(\d{4})-(\d{2})-(\d{2})\z/', $date, $parts) !== 1 || ! checkdate((int) $parts[2], (int) $parts[3], (int) $parts[1])) {
+            throw new InvalidArgumentException('Enter both dates.');
+        }
+
+        return CarbonImmutable::parse($date, 'UTC');
+    }
+}
