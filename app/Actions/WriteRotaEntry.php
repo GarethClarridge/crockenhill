@@ -6,6 +6,7 @@ namespace App\Actions;
 
 use App\Contracts\RotaEntry;
 use App\Models\RotaChange;
+use App\Models\RotaServiceOrder;
 use App\Models\RotaServicePlan;
 use App\Models\RotaSunday;
 use App\Models\User;
@@ -20,7 +21,7 @@ class WriteRotaEntry
      * @param  array<string, mixed>  $attributes
      * @return RotaChange|null Null when nothing changed
      */
-    public function execute(RotaServicePlan|RotaSunday $locked, array $attributes, User $user): ?RotaChange
+    public function execute(RotaServicePlan|RotaSunday|RotaServiceOrder $locked, array $attributes, User $user): ?RotaChange
     {
         $before = $locked->summary();
         $blankBefore = $locked->meaningsOfBlank();

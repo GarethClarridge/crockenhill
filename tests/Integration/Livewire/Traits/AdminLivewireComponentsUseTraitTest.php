@@ -28,9 +28,11 @@ use App\Livewire\Admin\Preachers\ListPreachers;
 use App\Livewire\Admin\Rota\Concerns\EditsRotaEntries;
 use App\Livewire\Admin\Rota\Concerns\MovesRotaSeries;
 use App\Livewire\Admin\Rota\Concerns\OpensRotaSeries;
+use App\Livewire\Admin\Rota\EditRotaNotices;
 use App\Livewire\Admin\Rota\ManageRota;
 use App\Livewire\Admin\Rota\MoveSeries;
 use App\Livewire\Admin\Rota\PlanSeries;
+use App\Livewire\Admin\Rota\PlanService;
 use App\Livewire\Admin\Rota\ShowRotaSunday;
 use App\Livewire\Admin\Rota\UndoMove;
 use App\Livewire\Admin\Sermons\EditSermon;
@@ -49,6 +51,7 @@ use App\Livewire\Traits\WithNotifications;
 use App\Livewire\Traits\WithSchoolTerms;
 use App\Livewire\Traits\WithSortableListing;
 use App\Models\MediaProcessingLog;
+use App\Models\RotaSunday;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -170,6 +173,10 @@ class AdminLivewireComponentsUseTraitTest extends TestCase
             'changes' => ['saveService', 'saveSunday'],
             'display' => ['editService', 'editSunday', 'closeEditor', 'reopen'],
         ],
+        EditRotaNotices::class => [
+            'changes' => ['saveNotice', 'removeNotice', 'putBackNotice', 'useCalendarWords'],
+            'display' => ['addNotice', 'editNotice', 'closeNotice'],
+        ],
         ManageRota::class => [
             'changes' => ['addSundays'],
             'display' => ['revealSunday', 'thisSunday', 'previousDates', 'nextDates', 'showChosenDates', 'updated'],
@@ -182,6 +189,10 @@ class AdminLivewireComponentsUseTraitTest extends TestCase
             'display' => ['updatedForm', 'fillBooks', 'preview', 'backToForm', 'toggleSunday'],
         ],
         UndoMove::class => ['changes' => ['save']],
+        PlanService::class => [
+            'changes' => ['save'],
+            'display' => ['reopen', 'addItem', 'removeItem', 'moveItem', 'updated', 'chooseSong', 'changeSong'],
+        ],
         SermonSegmentReview::class => ['changes' => ['confirmSegment', 'replaceSermon', 'keepSermon']],
         EditSermon::class => [
             'changes' => [
@@ -317,6 +328,7 @@ class AdminLivewireComponentsUseTraitTest extends TestCase
             ->test($component, match ($component) {
                 SermonSegmentReview::class => ['processingLog' => MediaProcessingLog::factory()->livestream()->manualReviewRequired()->create()],
                 ShowRotaSunday::class => ['date' => '2027-01-03'],
+                EditRotaNotices::class => ['sundayId' => RotaSunday::factory()->create()->id],
                 default => $this->argumentsFor($component, 'mount'),
             });
         $arguments = $this->argumentsFor($component, $action);

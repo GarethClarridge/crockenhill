@@ -47,6 +47,8 @@
         @endif
     @endpush
 
+    <x-meeting-change-notice :meeting="$meeting->slug" class="mt-6" />
+
     @if (isset($content))
         <div class="mt-6 prose lg:prose-xl">
             {!! $content !!}

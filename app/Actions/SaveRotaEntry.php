@@ -6,6 +6,7 @@ namespace App\Actions;
 
 use App\Exceptions\RotaEntryChangedElsewhere;
 use App\Models\RotaSeriesItem;
+use App\Models\RotaServiceOrder;
 use App\Models\RotaServicePlan;
 use App\Models\RotaSunday;
 use App\Models\User;
@@ -22,7 +23,7 @@ class SaveRotaEntry
     public function __construct(private readonly WriteRotaEntry $write) {}
 
     /**
-     * @template TEntry of RotaServicePlan|RotaSunday
+     * @template TEntry of RotaServicePlan|RotaSunday|RotaServiceOrder
      *
      * @param  TEntry  $entry
      * @param  array<string, mixed>  $attributes
@@ -30,10 +31,10 @@ class SaveRotaEntry
      *
      * @throws RotaEntryChangedElsewhere
      */
-    public function execute(RotaServicePlan|RotaSunday $entry, int $openedVersion, array $attributes, User $user): bool
+    public function execute(RotaServicePlan|RotaSunday|RotaServiceOrder $entry, int $openedVersion, array $attributes, User $user): bool
     {
         return DB::transaction(function () use ($entry, $openedVersion, $attributes, $user): bool {
-            /** @var RotaServicePlan|RotaSunday $current */
+            /** @var RotaServicePlan|RotaSunday|RotaServiceOrder $current */
             $current = $entry->newQuery()->whereKey($entry->getKey())->lockForUpdate()->firstOrFail();
 
             if ($current->version !== $openedVersion) {
