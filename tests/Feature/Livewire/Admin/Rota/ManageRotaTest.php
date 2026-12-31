@@ -347,9 +347,8 @@ class ManageRotaTest extends TestCase
         Livewire::withQueryParams(['year' => '2027', 'gaps' => 'true'])->test(ManageRota::class)
             ->assertRedirect(route('admin.rota.index', ['dates' => '2027', 'gaps' => 'true']));
         Livewire::withQueryParams(['year' => ['2027']])->test(ManageRota::class)->assertOk()->assertNoRedirect();
-        Livewire::withQueryParams(['dates' => '2027'])->test(ManageRota::class)
-            ->assertSee('1 January to 31 December 2027')
-            ->assertDontSee('27 December 2026');
+        $linked = Livewire::withQueryParams(['dates' => '2027'])->test(ManageRota::class)->assertSee('1 January to 31 December 2027');
+        $this->assertSame(['2027-01-03', '2027-06-27', '2027-07-04', '2027-12-26'], $this->shown($linked));
         $year = Livewire::test(ManageRota::class)->set('chosenYear', '2026');
         $this->assertSame(['2026-01-04', '2026-12-20', '2026-12-27'], $this->shown($year));
     }
@@ -592,7 +591,7 @@ class ManageRotaTest extends TestCase
         $page->call('$refresh')
             ->assertSee('No gaps, 1 January to 31 December 2027')
             ->assertSee('Every coming service at Crockenhill has a leader and a preacher, and nobody needs cover.')
-            ->assertDontSee('26 December 2027');
+            ->assertViewHas('sundays', fn ($sundays): bool => $sundays->isEmpty());
 
         // The service that is not held here is left out, and the other still counts.
         $evening->update(['not_held_here' => true, 'preacher_name' => null]);

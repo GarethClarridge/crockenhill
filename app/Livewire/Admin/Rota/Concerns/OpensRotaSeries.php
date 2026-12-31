@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Livewire\Admin\Rota\Concerns;
 
-use App\Livewire\Admin\Rota\ManageRota;
 use App\Livewire\Admin\Rota\PlanSeries;
 use App\Models\RotaSeries;
 use App\Models\RotaServicePlan;
@@ -13,12 +12,12 @@ use Livewire\Attributes\Locked;
 use Livewire\Attributes\On;
 
 /**
- * Opens a series from the rota (#1603): {@see PlanSeries} to plan a new one, or the items of a saved one.
- *
- * @phpstan-require-extends ManageRota
+ * Opens a series from the rota or a Sunday's own page (#1603): {@see PlanSeries} to plan a new one, or the items of a saved one.
  */
 trait OpensRotaSeries
 {
+    use EditsRotaEntries;
+
     /** The service a new series is being planned from, and whether for its talk or its sermon. */
     #[Locked]
     public ?int $planningPlanId = null;
