@@ -213,12 +213,6 @@ class MediaUpload extends Component
         }
     }
 
-    public function uploadMedia(): void
-    {
-        $this->authorizeAdmin();
-        $this->uploadComplete();
-    }
-
     public function cancelUpload(): void
     {
         $this->authorizeAdmin();

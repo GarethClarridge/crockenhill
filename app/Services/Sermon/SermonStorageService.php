@@ -425,17 +425,6 @@ class SermonStorageService
     }
 
     /**
-     * Get the file's last modified time.
-     *
-     * Performance Optimization: Avoids redundant exists() check before lastModified() call
-     * to reduce remote storage network round-trips.
-     */
-    public function getLastModified(Sermon $sermon): ?int
-    {
-        return $this->fileMetadata($sermon)['last_modified'];
-    }
-
-    /**
      * Clear cached file metadata and request-level memoization for a sermon.
      *
      * @param  Sermon|null  $sermon  The sermon to clear; if null, broad caches could be cleared (none currently)
