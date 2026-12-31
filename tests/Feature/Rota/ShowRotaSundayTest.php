@@ -277,6 +277,16 @@ class ShowRotaSundayTest extends TestCase
     }
 
     #[Test]
+    public function school_holidays_are_named_as_on_the_rota(): void
+    {
+        RotaServicePlan::factory()->on(self::COMING)->create();
+        RotaServicePlan::factory()->on('2027-01-10')->create();
+
+        $this->page()->assertSeeHtml('data-rota-date-label')->assertSee('School holidays');
+        $this->page('2027-01-10')->assertDontSeeHtml('data-rota-date-label');
+    }
+
+    #[Test]
     public function a_service_held_elsewhere_waits_for_nothing(): void
     {
         RotaServicePlan::factory()->on(self::COMING)->create(['not_held_here' => true, 'leader' => 'Not Needed']);

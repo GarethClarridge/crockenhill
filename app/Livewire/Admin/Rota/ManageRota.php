@@ -10,8 +10,10 @@ use App\Data\RotaDateRange;
 use App\Livewire\Admin\Rota\Concerns\EditsRotaEntries;
 use App\Livewire\Traits\WithAdminAuthorization;
 use App\Livewire\Traits\WithNotifications;
+use App\Livewire\Traits\WithSchoolTerms;
 use App\Models\RotaSunday;
 use App\Queries\RotaCalendarDisagreements;
+use App\Services\Rota\RotaDateLabels;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Str;
 use Illuminate\View\View;
@@ -25,7 +27,7 @@ use Livewire\Component;
  */
 class ManageRota extends Component
 {
-    use EditsRotaEntries, WithAdminAuthorization, WithNotifications;
+    use EditsRotaEntries, WithAdminAuthorization, WithNotifications, WithSchoolTerms;
 
     /**
      * The dates shown, as a {@see RotaDateRange} key. It is one value because the browser's history
@@ -157,10 +159,15 @@ class ManageRota extends Component
             : $all;
         $coverage = RotaCoverage::of($all, $expected, $today);
         $comingSunday = RotaDateRange::comingSunday()->toDateString();
+        $dateLabels = app(RotaDateLabels::class);
 
         return view('livewire.admin.rota.manage-rota', [
             'sundays' => $sundays,
             'datesInWords' => $range->inWords(),
+            'datesTitle' => $range->title(),
+            'dateLabels' => $dateLabels,
+            'dateLabelLimits' => $dateLabels->limits($range),
+            ...$this->termControls(),
             'hasPrevious' => $range->previous() !== null,
             'hasNext' => $range->next() !== null,
             'hasDates' => $expected !== [],
@@ -193,10 +200,11 @@ class ManageRota extends Component
     {
         $this->dates = $range->key();
         $this->chosenYear = (string) $range->wholeYear();
+        $this->chosenTerm = $range->term->key ?? '';
         $this->chosenFrom = $range->from->toDateString();
         $this->chosenTo = $range->to->toDateString();
         $this->revealedSundays = [];
-        $this->resetErrorBag('chosenTo');
+        $this->resetErrorBag(['chosenTo', 'chosenTerm']);
     }
 
     /** @return list<int> The years on the rota, with this year, next year and the one shown */
