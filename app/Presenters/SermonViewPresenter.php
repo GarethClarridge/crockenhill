@@ -13,6 +13,31 @@ use App\Support\SermonContentFormatter;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
 
+/**
+ * @phpstan-type ListSermonView array{
+ *     audio_duration_iso8601: ?string,
+ *     audio_url: ?string,
+ *     canonical_url: string,
+ *     card_thumbnail_url: ?string,
+ *     date_iso: string,
+ *     date_string: string,
+ *     display_reference: ?string,
+ *     duration_iso8601: ?string,
+ *     formatted_duration: ?string,
+ *     has_transcript: bool,
+ *     human_date: string,
+ *     plain_thumbnail_url: ?string,
+ *     preacher_image_url: ?string,
+ *     preacher_name: ?string,
+ *     preacher_url: ?string,
+ *     public_url: string,
+ *     series_url: ?string,
+ *     service_label: ?string,
+ *     thumbnail_url: ?string,
+ *     transcript_url: ?string,
+ *     video_url: ?string
+ * }
+ */
 class SermonViewPresenter
 {
     private readonly SermonUrlBuilder $urlBuilder;
@@ -159,29 +184,7 @@ class SermonViewPresenter
     }
 
     /**
-     * @return array{
-     *     audio_duration_iso8601: ?string,
-     *     audio_url: ?string,
-     *     canonical_url: string,
-     *     card_thumbnail_url: ?string,
-     *     date_iso: string,
-     *     date_string: string,
-     *     display_reference: ?string,
-     *     duration_iso8601: ?string,
-     *     formatted_duration: ?string,
-     *     has_transcript: bool,
-     *     human_date: string,
-     *     plain_thumbnail_url: ?string,
-     *     preacher_image_url: ?string,
-     *     preacher_name: ?string,
-     *     preacher_url: ?string,
-     *     public_url: string,
-     *     series_url: ?string,
-     *     service_label: ?string,
-     *     thumbnail_url: ?string,
-     *     transcript_url: ?string,
-     *     video_url: ?string
-     * }
+     * @return ListSermonView
      */
     public function presentForList(Sermon $sermon): array
     {
@@ -313,10 +316,10 @@ class SermonViewPresenter
 
     public function metaDescription(Sermon $sermon): string
     {
-        $attributes = $sermon->getAttributes();
+        $ownDescription = $sermon->getAttributes()['meta_description'] ?? null;
 
-        if (filled($attributes['meta_description'] ?? null)) {
-            return (string) $attributes['meta_description'];
+        if (is_string($ownDescription) && filled($ownDescription)) {
+            return $ownDescription;
         }
 
         $summary = ($sermon->show_summary && filled($sermon->summary))
