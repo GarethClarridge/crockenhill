@@ -21,7 +21,8 @@ final readonly class RotaDateRange
 
     private const int MOST_DAYS = 366;
 
-    private function __construct(public CarbonImmutable $from, public CarbonImmutable $to) {}
+    /** @param  int|null  $wholeYear  Only when a year was asked for, never when two dates happen to span one */
+    private function __construct(public CarbonImmutable $from, public CarbonImmutable $to, private ?int $wholeYear = null) {}
 
     /** The usual view: the Sunday before the coming one, until six months after the coming one. */
     public static function upcoming(): self
@@ -55,7 +56,9 @@ final readonly class RotaDateRange
     /** @throws InvalidArgumentException With the reason, when these dates can't be shown */
     public static function year(int $year): self
     {
-        return self::between("{$year}-01-01", "{$year}-12-31");
+        $range = self::between("{$year}-01-01", "{$year}-12-31");
+
+        return new self($range->from, $range->to, $year);
     }
 
     /**
@@ -125,7 +128,7 @@ final readonly class RotaDateRange
 
     public function wholeYear(): ?int
     {
-        return $this->wholeMonths() === 12 && $this->from->month === 1 ? $this->from->year : null;
+        return $this->wholeYear;
     }
 
     public function equals(self $other): bool
@@ -153,26 +156,18 @@ final readonly class RotaDateRange
         };
     }
 
-    /** As long as this one: as many months when it is made of whole months, or else as many days. */
+    /** The year beside a year, and otherwise as many days as this one, so that going back undoes going on. */
     private function adjacent(int $direction): ?self
     {
-        $months = $this->wholeMonths();
-        $days = (int) $this->from->diffInDays($this->to) + 1;
-        $from = $months === null ? $this->from->addDays($direction * $days) : $this->from->addMonths($direction * $months);
-        $to = ($months === null ? $from->addDays($days) : $from->addMonths($months))->subDay();
+        $days = $direction * ((int) $this->from->diffInDays($this->to) + 1);
 
         try {
-            return self::between($from->toDateString(), $to->toDateString());
+            return $this->wholeYear !== null
+                ? self::year($this->wholeYear + $direction)
+                : self::between($this->from->addDays($days)->toDateString(), $this->to->addDays($days)->toDateString());
         } catch (InvalidArgumentException) {
             return null;
         }
-    }
-
-    private function wholeMonths(): ?int
-    {
-        return $this->from->day === 1 && $this->to->isLastOfMonth()
-            ? ($this->to->year - $this->from->year) * 12 + $this->to->month - $this->from->month + 1
-            : null;
     }
 
     private static function endOfYear(int $yearsAhead): CarbonImmutable
