@@ -160,6 +160,12 @@ class CalendarNoticeEvents
                     CalendarServiceStatus::Unknown => $states[$id] === NoticeEventState::Tentative ? NoticeEventState::Tentative : NoticeEventState::Unclear,
                     CalendarServiceStatus::AtChurch, CalendarServiceStatus::Elsewhere => NoticeEventState::On,
                 };
+
+                foreach ($reading->inDoubt as $event) {
+                    if (($states[$event->id] ?? null) === NoticeEventState::On) {
+                        $states[$event->id] = NoticeEventState::Unclear;
+                    }
+                }
             }
         }
 

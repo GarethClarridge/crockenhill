@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Data;
 
 use App\Enums\RotaOperationKind;
+use App\Enums\SermonService;
 use App\Exceptions\RotaEntryChangedElsewhere;
 use App\Models\Preacher;
 use App\Models\RotaOperation;
@@ -61,6 +62,8 @@ final readonly class RotaUndo
             ->sortBy(RotaMoveServices::dateOf(...))->keyBy('id');
         $items = RotaSeriesItem::query()->whereKey($operation->changes->pluck('rota_series_item_id')->filter())->with('plan')->get()->keyBy('id');
         $versions = self::undoneVersions($plans->modelKeys());
+        $recorded = $plans->map(static fn (RotaServicePlan $plan): SermonService => $plan->service)->unique()
+            ->mapWithKeys(static fn (SermonService $service): array => [$service->value => app(RecordedRotaDates::class)->for($service)])->all();
         $preachers = null;
         $problems = $putBackPlans = $putBackItems = $services = [];
 
@@ -70,7 +73,7 @@ final readonly class RotaUndo
 
             if (RotaMoveServices::dateOf($plan) < RotaDateRange::today()->toDateString()) {
                 $problems[] = "{$day} has passed.";
-            } elseif (in_array(RotaMoveServices::dateOf($plan), app(RecordedRotaDates::class)->for($plan->service), true)) {
+            } elseif (in_array(RotaMoveServices::dateOf($plan), $recorded[$plan->service->value], true)) {
                 $problems[] = "{$day} is already recorded.";
             } elseif ($change !== null && self::versionBeforeUndos($plan, $versions) !== $change->version_after) {
                 $problems[] = "{$day} was changed since".($plan->latestChange === null ? '.' : ", by {$plan->latestChange->byline()}.");
@@ -92,9 +95,18 @@ final readonly class RotaUndo
             }
         }
 
+        // An item put on a service since, without changing its words, leaves no room for the one that was there.
+        $taken = RotaSeriesItem::query()->whereIn('rota_service_plan_id', $plans->modelKeys())->whereKeyNot($items->modelKeys())->get();
+
         foreach ($operation->changes->whereNotNull('rota_series_item_id') as $change) {
             $item = $items->get($change->rota_series_item_id);
             $target = $change->before['rota_service_plan_id'] ?? null;
+            $occupant = $target === null || $item === null ? null
+                : $taken->first(static fn (RotaSeriesItem $other): bool => $other->rota_service_plan_id === $target && $other->material === $item->material);
+
+            if ($occupant !== null) {
+                $problems[] = $plans->get($target)?->sunday->date->format('j F Y')." now has “{$occupant->label()}” from another series.";
+            }
 
             if ($item === null || Arr::only($item->getAttributes(), array_keys($change->after)) != $change->after || ($target !== null && ! $plans->has($target))) {
                 $problems[] = $item === null ? 'Part of the series is gone.' : "“{$item->label()}” was moved since.";
