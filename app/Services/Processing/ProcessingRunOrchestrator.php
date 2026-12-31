@@ -757,6 +757,14 @@ class ProcessingRunOrchestrator
             );
         }
 
+        if (ProcessingRunAttempt::isStepRunning($processingLog)) {
+            return ProcessingResult::failure(
+                processingId: $processingLog->processing_id,
+                message: 'Nothing has been started: a step of the earlier attempt is still finishing. Try again when it has.',
+                errorCode: 'STEP_STILL_RUNNING'
+            );
+        }
+
         // A retry never answers whether a public sermon is replaced: a script can ask for one.
         $protection = app(PublicSermonProtection::class);
         $held = PublicSermonProtection::isHeldForChoice($processingLog);
@@ -1047,7 +1055,7 @@ class ProcessingRunOrchestrator
             $chain->onQueue($queueName);
         }
 
-        $chain->dispatch();
+        ProcessingRunAttempt::dispatching($processingLog, static fn () => $chain->dispatch());
 
         $this->recordHistoricQueueDispatch($processingId, $mainChainId, mainChainDispatched: true);
 
@@ -1064,7 +1072,7 @@ class ProcessingRunOrchestrator
         $processingId = $processingLog->processing_id;
         $mainChainId = $this->historicMainChainId($processingLog);
 
-        $batch = Bus::batch($parallelJobs)
+        $pending = Bus::batch($parallelJobs)
             ->then(function (Batch $batch) use ($chainJobs, $queueName, $processingId): void {
                 $processingLog = MediaProcessingLog::query()->where('processing_id', $processingId)->first();
 
@@ -1086,8 +1094,8 @@ class ProcessingRunOrchestrator
                     ProcessingRunFailureHandler::PROFILE_LIVESTREAM
                 );
             })
-            ->onQueue($mainChainId === null ? $queueName : $this->historicProcessingThroughput->fanOutQueue())
-            ->dispatch();
+            ->onQueue($mainChainId === null ? $queueName : $this->historicProcessingThroughput->fanOutQueue());
+        $batch = ProcessingRunAttempt::dispatching($processingLog, static fn (): Batch => $pending->dispatch());
 
         if ($mainChainId !== null) {
             $this->recordHistoricQueueDispatch($processingId, $mainChainId, $batch->id);

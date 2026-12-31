@@ -96,6 +96,7 @@ use InvalidArgumentException;
  * @property string|null $queue_name
  * @property string|null $job_id
  * @property int|null $attempt_count
+ * @property int $chain_attempt
  * @property Carbon|null $started_at
  * @property Carbon|null $completed_at
  * @property bool $is_degraded_completion
