@@ -1,6 +1,7 @@
 {
     "source": "https://www.gov.uk/bank-holidays.json",
-    "confirmed": "2026-12-31",
+    "confirmed": null,
+    "note": "Typed in on 31 December 2026, as GOV.UK could not be opened: 2026 from the list on its Threads account, 2027 and 2028 from other sites that quote it. A refresh replaces this note.",
     "covers": "2026 to 2028",
     "events": [
         {
