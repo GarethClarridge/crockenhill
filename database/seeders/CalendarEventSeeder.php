@@ -22,7 +22,6 @@ class CalendarEventSeeder extends Seeder
             'prayer-meeting',
             'bible-study',
             'coffee-cup',
-            'adventurers',
         ];
 
         foreach ($recurringMeetingSlugs as $slug) {
@@ -40,32 +39,6 @@ class CalendarEventSeeder extends Seeder
 
             CalendarEvent::factory()
                 ->count(2)
-                ->past()
-                ->forMeeting($meeting)
-                ->create(['title' => $meeting->slug]);
-        }
-
-        // Occasional events — a couple upcoming, a couple past
-        $occasionalMeetingSlugs = [
-            'messy-church',
-            'family-talk',
-        ];
-
-        foreach ($occasionalMeetingSlugs as $slug) {
-            $meeting = Meeting::where('slug', $slug)->first();
-
-            if (! $meeting) {
-                continue;
-            }
-
-            CalendarEvent::factory()
-                ->count(2)
-                ->upcoming()
-                ->forMeeting($meeting)
-                ->create(['title' => $meeting->slug]);
-
-            CalendarEvent::factory()
-                ->count(1)
                 ->past()
                 ->forMeeting($meeting)
                 ->create(['title' => $meeting->slug]);

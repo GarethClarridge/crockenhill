@@ -121,8 +121,6 @@ class PageCardServiceTest extends TestCase
             'coffee-cup',
             'baby-talk',
             'sunday-mornings',
-            'family-talk',
-            'buzz-club',
             'christianity-explored',
             'bible-study',
             'carols-in-the-chequers',
@@ -130,8 +128,13 @@ class PageCardServiceTest extends TestCase
 
         $this->deletePagesForSlugs([
             ...$slugs,
+            'family-talk',
+            'buzz-club',
             'unrelated-community',
         ]);
+
+        Page::factory()->create(['area' => PageArea::Community, 'slug' => 'family-talk', 'admin' => 'no']);
+        Page::factory()->create(['area' => PageArea::Community, 'slug' => 'buzz-club', 'admin' => 'no']);
 
         /** @var array<int, Page> $pages */
         $pages = [];
@@ -157,6 +160,8 @@ class PageCardServiceTest extends TestCase
         }
 
         $this->assertFalse($results->contains('slug', 'unrelated-community'));
+        $this->assertFalse($results->contains('slug', 'family-talk'));
+        $this->assertFalse($results->contains('slug', 'buzz-club'));
     }
 
     #[Test]
