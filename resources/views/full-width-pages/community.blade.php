@@ -39,7 +39,7 @@
     ],
     [
         'question' => 'What activities are available for children?',
-        'answer' => 'Baby Talk is our group for babies, toddlers and their adults on Wednesday mornings during term time. At our Sunday morning service, children go out halfway through for Bible teaching and activities for their age.',
+        'answer' => 'Baby Talk is our group for babies, toddlers and their adults'.$when('baby-talk').', during term time. At our Sunday morning service, children go out halfway through for Bible teaching and activities for their age.',
     ],
     [
         'question' => 'How can I find out more about Jesus?',
