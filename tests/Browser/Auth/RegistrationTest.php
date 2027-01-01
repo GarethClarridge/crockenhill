@@ -39,7 +39,7 @@ class RegistrationTest extends DuskTestCase
                 ->type('#email', 'newuser@example.com')
                 ->type('#password', 'StrongPass123!@#Unique')
                 ->type('#password_confirmation', 'StrongPass123!@#Unique')
-                ->press('Register')
+                ->press('Sign up')
                 ->waitForLocation('/verify-email')
                 ->assertPathIs('/verify-email');
         });
@@ -53,7 +53,7 @@ class RegistrationTest extends DuskTestCase
                 ->type('#email', 'mismatch@example.com')
                 ->type('#password', 'password123')
                 ->type('#password_confirmation', 'differentpassword')
-                ->press('Register')
+                ->press('Sign up')
                 ->waitForText('The password field confirmation does not match')
                 ->assertSee('The password field confirmation does not match');
         });

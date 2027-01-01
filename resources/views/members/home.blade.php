@@ -35,6 +35,19 @@
         </x-alert>
         @endif
 
+        {{-- For every member --}}
+        <x-card heading="For members">
+          <div class="grid gap-2 sm:grid-cols-2">
+            <x-button link="{{ route('church.services.index') }}" icon="queue-list" iconStyle="solid">
+              Past services
+            </x-button>
+
+            <x-button link="{{ route('church.songs.index') }}" icon="musical-note" iconStyle="solid">
+              Songs we sing
+            </x-button>
+          </div>
+        </x-card>
+
         {{-- Sermons Section --}}
         @if (auth()->user()?->canAccessAdmin())
         <div class="rounded-lg shadow bg-white border border-gray-300 overflow-hidden">
@@ -93,6 +106,30 @@
 
             <x-button link="{{ route('admin.calendar-events.index') }}" icon="tag" iconStyle="solid">
               Categorise events
+            </x-button>
+          </div>
+        </div>
+        @endif
+
+        {{-- Members Section --}}
+        @if (auth()->user()?->canAccessAdmin())
+        <div class="rounded-lg shadow bg-white border border-gray-300 overflow-hidden">
+          <div class="bg-gray-50 border-b border-gray-200 px-4 py-3">
+            <h2 class="font-display text-lg text-gray-900 flex items-center gap-2">
+              <x-heroicon-o-users class="h-5 w-5 text-gray-500" aria-hidden="true" />
+              Members and accounts
+            </h2>
+          </div>
+          <div class="p-4 grid grid-cols-2 gap-2">
+            <x-button link="{{ route('admin.member-list') }}" icon="user-plus" iconStyle="solid">
+              Members' list
+              @if($approvalRequestCount > 0)
+              <span class="rounded-full bg-white/20 px-2 py-0.5 text-xs font-semibold">{{ $approvalRequestCount }}<span class="sr-only"> waiting for approval</span></span>
+              @endif
+            </x-button>
+
+            <x-button link="{{ route('admin.users.index') }}" icon="users" iconStyle="solid">
+              Website accounts
             </x-button>
           </div>
         </div>

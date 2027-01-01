@@ -58,6 +58,7 @@ in the pull request that finishes an issue.
 - **Page** — Static content with `PageArea` enum (christ, church, community, members, sermons).
 - **Meeting** — Events with `MeetingFrequency` enum (daily, weekly, monthly, annually).
 - **User** — Authentication for members area.
+- **MemberEmail** — The members' list: addresses allowed into the members' area (`/admin/member-list`).
 - **Preacher**, **PreacherAlias**, **SpeakerEmbedding** — preacher identity and voice-fingerprinting.
 - **MediaProcessingLog**, **LivestreamSegment** — pipeline state.
 - **CalendarEvent** — Google-synced calendar entries.
@@ -294,6 +295,14 @@ Add a focused upgrade test to the PR when the migration changes existing rows, t
 
 ### Activate the `frontend-design` skill for any UI work
 It encodes the project-specific design system (brand tokens, component selection, legacy anti-patterns) and overrides generic design advice from the bundled Tailwind/Livewire skills.
+
+## Members' access
+
+- Ask `User::canAccessMembersArea()`, or `canAccessAdmin()` for admins, and put the `member` middleware
+  after `auth` and `verified` on members' routes. Never treat `hasVerifiedEmail()` as membership.
+- `App\Services\Members\MemberAccess` holds the rule. Until `MEMBERS_LIST_REQUIRED` is true, any
+  confirmed address is let in. `App\Actions\UpdateMemberList` is the only writer of the list.
+- `artisan members:recover-admin <email>` is the way back in when no admin can log in.
 
 ## Admin Livewire Authorisation (deliberate safety net)
 

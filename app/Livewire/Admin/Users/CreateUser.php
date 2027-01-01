@@ -7,6 +7,7 @@ namespace App\Livewire\Admin\Users;
 use App\Livewire\Traits\WithAdminSave;
 use App\Livewire\Traits\WithNotifications;
 use App\Models\User;
+use App\Services\Members\MemberAccess;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\Rules\Password;
 use Illuminate\View\View;
@@ -60,6 +61,12 @@ class CreateUser extends Component
         $this->authorizeAdmin();
 
         $validated = $this->validate();
+
+        if ($validated['isAdmin'] && ! app(MemberAccess::class)->mayBeAdmin($validated['email'])) {
+            $this->addError('isAdmin', 'Only somebody on the members\' list can be an admin. Add their address there first.');
+
+            return;
+        }
 
         $sendVerification = $this->sendVerification;
         $user = null;

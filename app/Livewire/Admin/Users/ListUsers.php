@@ -11,6 +11,7 @@ use App\Livewire\Traits\WithFilterableListing;
 use App\Livewire\Traits\WithNotifications;
 use App\Livewire\Traits\WithSortableListing;
 use App\Models\User;
+use App\Services\Members\MemberAccess;
 use App\Traits\EscapesLikeWildcards;
 use Illuminate\View\View;
 use Livewire\Attributes\Url;
@@ -97,6 +98,12 @@ class ListUsers extends Component
 
         if ($user->id === auth()->id()) {
             $this->error('Cannot modify your own admin status');
+
+            return;
+        }
+
+        if (! $user->is_admin && ! app(MemberAccess::class)->mayBeAdmin($user->email)) {
+            $this->error('Only somebody on the members\' list can be an admin. Add their address there first.');
 
             return;
         }

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers;
 
+use App\Models\User;
 use App\Queries\AdminAttentionCounts;
 use App\Services\Monitoring\Checks\UnfinishedRecordingsCheck;
 use Illuminate\Contracts\View\View;
@@ -20,6 +21,7 @@ class MemberController extends Controller
         return view('members.home', [
             'heading' => 'Members',
             'reviewInboxCount' => $isAdmin ? $attentionCounts->total($attentionCounts->cached()) : 0,
+            'approvalRequestCount' => $isAdmin ? User::query()->whereNotNull('member_approval_requested_at')->count() : 0,
             'websiteProblems' => $isAdmin ? $this->websiteProblems($healthResults) : [],
         ]);
     }

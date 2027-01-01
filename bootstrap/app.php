@@ -5,6 +5,7 @@ use App\Exceptions\HistoricImportFrozen;
 use App\Http\Middleware\EnsureMediaProcessingAccess;
 use App\Http\Middleware\EnsureServiceTrackingAccess;
 use App\Http\Middleware\EnsureUserIsAdmin;
+use App\Http\Middleware\EnsureUserIsMember;
 use App\Http\Middleware\EnsureValidMailgunWebhookSignature;
 use App\Http\Middleware\RefuseBlockedImportIngress;
 use App\Http\Middleware\SecurityHeaders;
@@ -172,6 +173,7 @@ return Application::configure(basePath: dirname(__DIR__))
 
         $middleware->alias([
             'admin' => EnsureUserIsAdmin::class,
+            'member' => EnsureUserIsMember::class,
             'abilities' => CheckAbilities::class,
             'ability' => CheckForAnyAbility::class,
             'import-ingress' => RefuseBlockedImportIngress::class,

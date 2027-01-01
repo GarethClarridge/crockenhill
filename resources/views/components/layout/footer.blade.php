@@ -78,5 +78,8 @@ $linkClasses = 'rounded-sm text-cbc-teal-dark underline decoration-cbc-teal-dark
       {{ config('church.name') }} is a <a class="{{ $linkClasses }}" href="https://www.gov.uk/setting-up-charity/structures" rel="noopener">charitable incorporated organisation</a>,
       charity number <a class="{{ $linkClasses }}" href="https://register-of-charities.charitycommission.gov.uk/charity-search/-/charity-details/{{ config('church.charity_number') }}" rel="noopener">{{ config('church.charity_number') }}</a>.
     </p>
+    <p class="mt-2">
+      <a class="{{ $linkClasses }} inline-block py-2" href="{{ auth()->check() ? route('members.home') : route('login') }}" wire:navigate>{{ auth()->check() ? "Members' area" : "Members' log in" }}</a>
+    </p>
   </div>
 </div>

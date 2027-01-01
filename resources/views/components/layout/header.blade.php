@@ -5,6 +5,9 @@
   $isChurchSection = request()->is('church') || request()->is('church/*');
   $isCommunitySection = request()->is('community') || request()->is('community/*');
   $isSearch = request()->routeIs('search');
+  $isMembersSection = request()->is('church/members', 'church/members/*', 'login', 'register', 'member-approval');
+  $membersLink = $user ? route('members.home') : route('login');
+  $membersLabel = $user ? "Members' area" : "Members' log in";
 @endphp
 
 <div
@@ -183,7 +186,7 @@
         </li>
         @endif
         @endforeach
-        @auth
+        @if ($user?->canAccessMembersArea())
         @php $isActive = request()->is('church/services*'); @endphp
         <li class="leading-none">
           <a class="inline-flex rounded-md px-3 py-1.5 text-base no-underline transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/90 focus-visible:ring-offset-2 focus-visible:ring-offset-cbc-teal-dark {{ $isActive ? 'bg-white/20 text-white font-bold shadow-sm' : 'text-white/85 font-medium hover:text-white hover:bg-white/5' }}"
@@ -198,7 +201,7 @@
             Songs
           </a>
         </li>
-        @endauth
+        @endif
       </ul>
     </li>
 
@@ -225,17 +228,23 @@
       </ul>
     </li>
 
-    @if ($user)
-    @php $isActive = request()->is('church/members*'); @endphp
     <li class="md:col-span-3">
-      <div class="flex justify-center border-t border-white/10 pt-2">
-        <a class="inline-flex rounded-md px-3 py-1.5 text-base no-underline transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/90 focus-visible:ring-offset-2 focus-visible:ring-offset-cbc-teal-dark {{ $isActive ? 'bg-white/20 text-white font-bold shadow-sm' : 'text-white/85 font-medium hover:text-white hover:bg-white/5' }}"
-           href="/church/members" wire:navigate @if($isActive) aria-current="page" @endif>
-          Members
+      <div class="flex flex-wrap items-center justify-center gap-4 border-t border-white/15 pt-4">
+        <a class="inline-flex min-h-11 items-center gap-2 rounded-md px-3 text-base no-underline transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/90 focus-visible:ring-offset-2 focus-visible:ring-offset-cbc-teal-dark {{ $isMembersSection ? 'bg-white/20 text-white font-bold shadow-sm' : 'text-white/85 font-medium hover:text-white hover:bg-white/5' }}"
+           href="{{ $membersLink }}" wire:navigate @if($isMembersSection) aria-current="page" @endif>
+          <x-heroicon-s-user-circle class="h-5 w-5 shrink-0" aria-hidden="true" />
+          {{ $membersLabel }}
         </a>
+        @if ($user)
+        <form action="{{ route('logout') }}" method="post">
+          @csrf
+          <button type="submit" class="inline-flex min-h-11 items-center rounded-md px-3 text-base font-medium text-white/85 transition-all duration-150 hover:bg-white/5 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/90 focus-visible:ring-offset-2 focus-visible:ring-offset-cbc-teal-dark">
+            Log out
+          </button>
+        </form>
+        @endif
       </div>
     </li>
-    @endif
     </ul>
   </nav>
 </div>

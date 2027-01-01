@@ -19,6 +19,7 @@ use App\Livewire\Admin\MediaUpload;
 use App\Livewire\Admin\Meetings\CreateMeeting;
 use App\Livewire\Admin\Meetings\EditMeeting;
 use App\Livewire\Admin\Meetings\ListMeetings;
+use App\Livewire\Admin\Members\ManageMemberList;
 use App\Livewire\Admin\Pages\CreatePage;
 use App\Livewire\Admin\Pages\EditPage;
 use App\Livewire\Admin\Pages\ListPages;
@@ -160,6 +161,10 @@ class AdminLivewireComponentsUseTraitTest extends TestCase
         CreateMeeting::class => ['changes' => ['save']],
         EditMeeting::class => ['changes' => ['save']],
         ListMeetings::class => ['changes' => ['delete']],
+        ManageMemberList::class => [
+            'changes' => ['approveChanges', 'approveAccount', 'addEmail', 'removeEmail'],
+            'display' => ['checkChanges', 'updatedPasted'],
+        ],
         CreatePage::class => ['changes' => ['save']],
         EditPage::class => ['changes' => ['save']],
         ListPages::class => ['changes' => ['delete', 'deleteSelected']],

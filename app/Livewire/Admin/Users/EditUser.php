@@ -7,6 +7,7 @@ namespace App\Livewire\Admin\Users;
 use App\Livewire\Traits\WithAdminSave;
 use App\Livewire\Traits\WithNotifications;
 use App\Models\User;
+use App\Services\Members\MemberAccess;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\Rules\Password;
 use Illuminate\View\View;
@@ -82,6 +83,14 @@ class EditUser extends Component
         $validated = $this->validate();
         $changePassword = $this->changePassword;
 
+        if ($validated['isAdmin'] && ! app(MemberAccess::class)->mayBeAdmin($validated['email'])) {
+            $this->addError('isAdmin', 'Only somebody on the members\' list can be an admin. Add their address there first.');
+
+            return;
+        }
+
+        $emailChanged = $this->user->email !== $validated['email'];
+
         $this->adminSave(
             save: function () use ($validated, $changePassword): array {
                 $this->user->name = $validated['name'];
@@ -113,7 +122,11 @@ class EditUser extends Component
             logAction: 'User admin status changed via edit form',
         );
 
-        $this->success('User updated');
+        if ($emailChanged) {
+            $this->user->sendEmailVerificationNotification();
+        }
+
+        $this->success($emailChanged ? 'User updated. They must confirm the new address before they can use the members\' area.' : 'User updated');
         $this->changePassword = false;
         $this->password = '';
         $this->passwordConfirmation = '';

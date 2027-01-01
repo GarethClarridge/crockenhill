@@ -34,6 +34,7 @@ use App\Livewire\Admin\MediaUpload;
 use App\Livewire\Admin\Meetings\CreateMeeting;
 use App\Livewire\Admin\Meetings\EditMeeting;
 use App\Livewire\Admin\Meetings\ListMeetings;
+use App\Livewire\Admin\Members\ManageMemberList;
 use App\Livewire\Admin\Pages\CreatePage;
 use App\Livewire\Admin\Pages\EditPage;
 use App\Livewire\Admin\Pages\ListPages;
@@ -92,7 +93,7 @@ Route::get('/christ/sermons/{path?}', [LegacyTalkRedirectController::class, 'ser
 Route::get('/church', [LandingPageController::class, 'church'])->name('pages.church');
 Route::get('/community', [LandingPageController::class, 'community'])->name('pages.community');
 
-Route::middleware(['auth', 'verified'])->prefix('church/services')->name('church.services.')->group(function () {
+Route::middleware(['auth', 'verified', 'member'])->prefix('church/services')->name('church.services.')->group(function () {
     Route::get('', [PublicChurchServiceController::class, 'index'])->name('index');
     Route::get('{date}/{service}', [PublicChurchServiceController::class, 'show'])
         ->where([
@@ -181,8 +182,8 @@ Route::group(['prefix' => 'christ/talks', 'middleware' => [RedirectAbsorbedSermo
 
 // Add Livewire authentication routes
 Route::middleware('guest')->group(function () {
-    Route::view('login', 'auth.login', ['heading' => 'Login'])->name('login');
-    Route::view('register', 'auth.register', ['heading' => 'Register'])->name('register');
+    Route::view('login', 'auth.login', ['heading' => 'Members\' log in'])->name('login');
+    Route::view('register', 'auth.register', ['heading' => 'Members\' sign-up'])->name('register');
     Route::view('forgot-password', 'auth.forgot-password', ['heading' => 'Forgot Password'])->name('password.request');
     Route::get('reset-password/{token}', function ($token) {
         return view('auth.reset-password', ['token' => $token, 'heading' => 'Reset Password']);
@@ -190,6 +191,8 @@ Route::middleware('guest')->group(function () {
 });
 Route::view('verify-email', 'auth.verify-email', ['heading' => 'Verify Email'])
     ->middleware('auth')->name('verification.notice');
+Route::view('member-approval', 'auth.member-approval', ['heading' => 'Members only'])
+    ->middleware(['auth', 'verified'])->name('member-approval');
 
 // Health dashboard (spatie/laravel-health) — admin-only monitoring surface.
 // `/up` stays the unauthenticated boot-only probe for the load balancer.
@@ -257,22 +260,25 @@ Route::middleware(['auth', 'verified', 'admin'])->prefix('admin')->name('admin.'
     Route::get('/calendar-events', ListCalendarEvents::class)->name('calendar-events.index');
     Route::get('/calendar-events/{calendarEvent}/edit', EditCalendarEvent::class)->name('calendar-events.edit');
 
+    // Members' list
+    Route::get('/member-list', ManageMemberList::class)->name('member-list');
+
     // Users
     Route::get('/users', ListUsers::class)->name('users.index');
     Route::get('/users/create', CreateUser::class)->name('users.create');
     Route::get('/users/{user}/edit', EditUser::class)->name('users.edit');
 });
 
-// "Members only" = authenticated + verified email.
-Route::middleware(['auth', 'verified'])->prefix('church/members')->group(function () {
+// "Members only" = logged in, with a confirmed address that is on the members' list (MemberAccess).
+Route::middleware(['auth', 'verified', 'member'])->prefix('church/members')->group(function () {
     Route::get('', MemberController::class)->name('members.home');
 });
 
 Route::get('church/song-videos/{songVideo}', SongVideoController::class)
-    ->middleware(['auth', 'verified'])
+    ->middleware(['auth', 'verified', 'member'])
     ->name('church.song-videos.show');
 
-Route::middleware(['auth', 'verified'])->prefix('church/songs')->name('church.songs.')->group(function () {
+Route::middleware(['auth', 'verified', 'member'])->prefix('church/songs')->name('church.songs.')->group(function () {
     Route::get('', [PublicSongListController::class, 'index'])->name('index');
     Route::get('{song:slug}', [PublicSongListController::class, 'show'])->name('show');
 });

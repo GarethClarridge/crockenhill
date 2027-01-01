@@ -706,6 +706,32 @@ missing Sundays.
 
 ---
 
+## 21. Turn on the members' list ([#1606](https://github.com/GarethClarridge/crockenhill/issues/1606))
+
+**Status:** waits for the release · **Urgency:** now. Until this is done, anyone who signs up and confirms
+an email address can use the members' area, and the site does not show a sign-up link
+
+1. Open `/admin/member-list`. Paste the email column from the members' contact list, check the changes and
+   save them.
+2. Look at "Accounts that would lose access". Approve your own address if it is there, and any account the
+   church uses to upload recordings: it stops working otherwise. Leave anybody who is not a member.
+3. Add this to `/srv/crockenhill/.env.production`:
+
+   ```
+   MEMBERS_LIST_REQUIRED=true
+   ```
+
+4. Recreate the app container and rebuild the cached settings, as in steps 2 and 3 of
+   [action 15](#15-get-the-live-site-sending-email-again-1437).
+
+**Verify:** you can still open `/admin/member-list`, and it says the list is in use. The login page offers
+"Sign up". An account that is not on the list sees "Members only". The next upload through the API works.
+
+**If you are locked out:** `dc exec -u www app php artisan members:recover-admin <your address>`. To switch the
+list off, remove the line and repeat step 4.
+
+---
+
 ## Not on this list
 
 The old Resemblyzer profiles are not re-enrolled: the ECAPA library (item 9) replaced them. Item 2, which retired the empty ones,

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Services\Members\MemberAccess;
 use Database\Factories\UserFactory;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Database\Eloquent\Casts\Attribute;
@@ -28,6 +29,7 @@ use Laravel\Sanctum\PersonalAccessToken;
  * @property ?Carbon $email_verified_at
  * @property string $password
  * @property bool $is_admin
+ * @property ?Carbon $member_approval_requested_at
  * @property ?string $remember_token
  * @property ?Carbon $created_at
  * @property ?Carbon $updated_at
@@ -47,6 +49,22 @@ class User extends Authenticatable implements MustVerifyEmail
 {
     /** @use HasFactory<UserFactory> */
     use HasApiTokens, HasFactory, Notifiable;
+
+    /**
+     * A new address has to be confirmed again: members' and admin access follow the confirmed address.
+     */
+    protected static function booted(): void
+    {
+        static::updating(static function (self $user): void {
+            if ($user->isDirty('email')) {
+                $user->member_approval_requested_at = null;
+
+                if (! $user->isDirty('email_verified_at')) {
+                    $user->email_verified_at = null;
+                }
+            }
+        });
+    }
 
     /**
      * The attributes that are mass assignable.
@@ -96,6 +114,7 @@ class User extends Authenticatable implements MustVerifyEmail
     {
         return [
             'email_verified_at' => 'datetime',
+            'member_approval_requested_at' => 'datetime',
             'is_admin' => 'boolean',
             'password' => 'hashed',
         ];
@@ -121,8 +140,13 @@ class User extends Authenticatable implements MustVerifyEmail
         ];
     }
 
+    public function canAccessMembersArea(): bool
+    {
+        return app(MemberAccess::class)->allows($this);
+    }
+
     public function canAccessAdmin(): bool
     {
-        return $this->is_admin && $this->hasVerifiedEmail();
+        return $this->is_admin && $this->canAccessMembersArea();
     }
 }
