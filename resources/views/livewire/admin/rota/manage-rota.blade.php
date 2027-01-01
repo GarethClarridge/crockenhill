@@ -21,24 +21,16 @@
 
     <x-slot:actions>
         <div class="flex flex-wrap gap-2" data-print-hide>
-            @if($missingServices)
-                <x-form-button type="button" variant="primary" icon="plus" wire:click="addYear" loading-label="Adding...">
-                    Add the {{ $missingSundays ? 'Sundays' : 'missing services' }} in {{ $year }}
+            @if($missingDates)
+                <x-form-button type="button" variant="primary" icon="plus" wire:click="addSundays" loading-label="Adding...">
+                    Add the missing {{ $missingSundays ? 'Sundays' : 'services' }}, {{ $missingDates }}
                 </x-form-button>
             @endif
             <x-form-button type="button" variant="outline" icon="printer" x-on:click="window.print()">Print</x-form-button>
         </div>
     </x-slot:actions>
 
-    <div class="flex flex-wrap items-end gap-x-6 gap-y-4" data-print-hide>
-        <div class="w-32">
-            <x-select label="Year" wire:model.live="year" :options="$yearOptions" />
-        </div>
-        <div class="pb-2">
-            <x-checkbox label="Only show gaps" wire:model.live="gaps"
-                hint="Coming services marked “needs cover”, or with no leader or preacher" />
-        </div>
-    </div>
+    @include('livewire.admin.rota.partials.choose-dates')
 
     @if($calendarWarnings !== [])
         <x-alert type="warning" title="The rota and the church calendar disagree" data-print-hide>
@@ -62,10 +54,18 @@
     @endif
 
     <div data-rota-print>
-        <h2 class="hidden font-display text-2xl print:block">Sunday rota {{ $year }}</h2>
+        <h2 class="hidden font-display text-2xl print:block">Sunday rota, {{ $datesInWords }}</h2>
+        <p class="hidden text-[8pt] print:block">
+            @if($gaps) Only coming Sundays with a gap. @endif
+            {{-- The page may have been open since yesterday, so the date is set again as it prints. --}}
+            Printed <span wire:ignore x-data x-on:beforeprint.window="$el.textContent = new Date().toLocaleDateString('en-GB', { timeZone: 'Europe/London', day: 'numeric', month: 'long', year: 'numeric' })">{{ now('Europe/London')->format('j F Y') }}</span>
+        </p>
 
-        @if(! $hasSundays)
-            <x-empty-state :title="'No Sundays in '.$year.' yet'" description="Add the year’s Sundays, then fill in each service." />
+        @if(! $hasDates)
+            <x-empty-state title="No Sundays in these dates" :description="'There is no Sunday from '.$datesInWords.'.'" />
+        @elseif(! $hasSundays)
+            <x-empty-state :title="'Nothing on the rota, '.$datesInWords"
+                :description="$missingDates ? 'Add the missing Sundays, then fill in each service.' : 'These Sundays have passed, and nothing was planned here for them.'" />
         @elseif($gaps)
             @include('livewire.admin.rota.partials.coverage')
         @endif
@@ -73,20 +73,6 @@
         @if($sundays->isNotEmpty())
             {{-- Only one of the two layouts is on screen. A Sunday opened from a calendar warning takes the focus. --}}
             <div>
-                @if($earlierCount > 0)
-                    <div class="mb-3" data-print-hide>
-                        <x-form-button
-                            type="button"
-                            variant="outline"
-                            :icon="$showEarlier ? 'chevron-up' : 'chevron-down'"
-                            wire:click="$toggle('showEarlier')"
-                            aria-expanded="{{ $showEarlier ? 'true' : 'false' }}"
-                        >
-                            {{ $showEarlier ? 'Hide' : 'Show' }} {{ $earlierCount }} earlier {{ Str::plural('Sunday', $earlierCount) }}
-                        </x-form-button>
-                    </div>
-                @endif
-
                 <div class="hidden rounded-lg border border-gray-300 bg-white shadow lg:block print:block print:rounded-none" data-rota-table>
                     <table class="w-full table-fixed text-left text-sm wrap-break-word print:text-[8pt]">
                         <colgroup>
@@ -95,7 +81,7 @@
                             <col class="w-[8.5%]"><col class="w-[9%]"><col>
                             <col class="w-[8.5%]"><col class="w-[9%]"><col class="w-[22.5%]">
                         </colgroup>
-                        {{-- The headings stay in view, as a year is longer than the screen. --}}
+                        {{-- The headings stay in view, as the list is longer than the screen. --}}
                         <thead class="sticky top-0 z-10 bg-gray-50 text-gray-700 shadow-sm print:static print:shadow-none">
                             <tr>
                                 <th scope="col" rowspan="2" class="rounded-tl-lg px-3 py-1 align-bottom font-semibold print:px-1">Sunday</th>
@@ -119,7 +105,8 @@
                                     @class(['break-inside-avoid border-t border-gray-300 align-top', 'bg-cbc-teal/5' => $sunday->id === $comingId])
                                 >
                                     <th scope="row" class="px-3 py-1.5 font-normal print:px-1 print:py-0.5">
-                                        <span class="mr-2 whitespace-nowrap font-semibold text-gray-900">{{ $sunday->date->format('j M') }}</span>
+                                        <span class="mr-2 whitespace-nowrap font-semibold text-gray-900">{{ $sunday->date->format($loop->first || $sunday->date->isSameYear($shownBefore) ? 'j M' : 'j M Y') }}</span>
+                                        @php($shownBefore = $sunday->date)
                                         @include('livewire.admin.rota.partials.note-button')
                                         @if($sunday->notes)<p class="text-gray-700">{{ $sunday->notes }}</p>@endif
                                     </th>
