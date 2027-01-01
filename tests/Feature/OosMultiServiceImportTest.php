@@ -163,7 +163,6 @@ class OosMultiServiceImportTest extends TestCase
 
         $restored = $importService->storedParseResult($email);
         $this->assertNotNull($restored);
-        $this->assertFalse($restored->isLegacyFlattened);
         $this->assertCount(2, $restored->servicePlans);
         $this->assertEqualsCanonicalizing(
             [SermonService::Morning, SermonService::Evening],
@@ -172,11 +171,11 @@ class OosMultiServiceImportTest extends TestCase
     }
 
     #[Test]
-    public function a_legacy_flattened_parse_cannot_be_approved_without_reparsing(): void
+    public function a_stored_parse_without_service_plans_is_refused_and_stays_in_the_inbox(): void
     {
         $admin = User::factory()->create(['is_admin' => true, 'email_verified_at' => now()]);
 
-        // A parse stored before multi-service support: a flat item list, no service_plans key.
+        // The old stored format: a flat item list, no service_plans key.
         $email = InboundEmail::factory()->create([
             'status' => InboundEmailStatus::Pending->value,
             'processing_metadata' => [
@@ -195,9 +194,10 @@ class OosMultiServiceImportTest extends TestCase
 
         $result = app(ApproveInboundEmailImport::class)->execute($email, $admin->id);
 
-        $this->assertIsString($result);
-        $this->assertStringContainsString('multi-service', $result);
+        $this->assertSame('This email still needs manual editing before it can be approved.', $result);
         $this->assertSame(0, ChurchService::query()->count());
+        $this->assertSame(InboundEmailStatus::Pending, $email->fresh()->status);
+        $this->assertSame('Welcome', $email->fresh()->processing_metadata['parsing']['items'][0]['title']);
     }
 
     #[Test]

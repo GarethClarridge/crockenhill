@@ -128,18 +128,6 @@ class InboundEmailImportService
         $items = $this->storedItems($storedParseData['items']);
 
         $storedPlans = Arr::get($storedParseData, 'service_plans');
-        $isLegacyFlattened = ! is_array($storedPlans);
-
-        $servicePlans = $isLegacyFlattened
-            ? $this->legacyServicePlan(
-                is_string($resolvedDate) && $resolvedDate !== '' ? $resolvedDate : null,
-                is_string($resolvedService) ? SermonService::tryFrom($resolvedService) : null,
-                $items,
-                is_numeric($confidenceScore) ? round((float) $confidenceScore, 2) : 0.0,
-                (bool) Arr::get($storedParseData, 'needs_review', false),
-                (bool) Arr::get($storedParseData, 'should_import', false),
-            )
-            : $this->servicePlansFromStored($storedPlans);
 
         return new OosEmailParseResult(
             date: is_string($resolvedDate) && $resolvedDate !== '' ? $resolvedDate : null,
@@ -156,8 +144,8 @@ class InboundEmailImportService
                 'should_import',
                 'ignored_lines',
             ]),
-            servicePlans: $servicePlans,
-            isLegacyFlattened: $isLegacyFlattened,
+            // No plans leaves nothing to approve, so ApproveInboundEmailImport refuses the email.
+            servicePlans: $this->servicePlansFromStored(is_array($storedPlans) ? $storedPlans : []),
             disposition: $this->storedDisposition(Arr::get($storedParseData, 'disposition')),
             validationReasons: $this->storedStrings(Arr::get($storedParseData, 'validation_reasons')),
             extractionAttempts: $this->storedAttempts(Arr::get($storedParseData, 'extraction_attempts')),
@@ -165,34 +153,6 @@ class InboundEmailImportService
             adjudicated: (bool) Arr::get($storedParseData, 'adjudicated', false),
             ignoredLines: $this->storedIgnoredLines(Arr::get($storedParseData, 'ignored_lines')),
         );
-    }
-
-    /**
-     * @param  array<int, array{position:int,type:string,title:string,source_title:?string,openlp_search_title:?string,metadata:?array<string,mixed>}>  $items
-     * @return list<OosEmailServicePlan>
-     */
-    private function legacyServicePlan(
-        ?string $date,
-        ?SermonService $service,
-        array $items,
-        float $confidence,
-        bool $needsReview,
-        bool $shouldImport,
-    ): array {
-        return [new OosEmailServicePlan(
-            service: $service,
-            date: $date,
-            items: $items,
-            confidence: $confidence,
-            needsReview: $needsReview,
-            shouldImport: $shouldImport,
-            // A flattened payload predates per-plan dispositions entirely, so it can never be
-            // auto-imported unattended; ApproveInboundEmailImport re-parses it for an admin.
-            disposition: OosEmailParseDisposition::ReviewRequired,
-            // Stated rather than left to the default: this disposition is precisely the fallback
-            // that must not be mistaken for a recorded decision, so it is refused the evidence tier.
-            dispositionRecorded: false,
-        )];
     }
 
     /**
@@ -970,8 +930,8 @@ class InboundEmailImportService
     }
 
     /**
-     * Legacy single-service parses (no stored service_plans) resolve as soon as any plan is
-     * completed. Multi-plan parses require every importable plan key to be resolved.
+     * An email with no importable plan resolves as soon as any service is saved from it.
+     * Otherwise every importable plan key must be resolved.
      *
      * @param  array<string, mixed>  $metadata
      * @param  list<string>  $resolvedKeys
@@ -979,14 +939,9 @@ class InboundEmailImportService
     private function allImportablePlansResolved(array $metadata, array $resolvedKeys): bool
     {
         $storedPlans = Arr::get($metadata, 'parsing.service_plans');
-
-        if (! is_array($storedPlans)) {
-            return true;
-        }
-
         $importableKeys = [];
 
-        foreach ($storedPlans as $storedPlan) {
+        foreach (is_array($storedPlans) ? $storedPlans : [] as $storedPlan) {
             if (! is_array($storedPlan)) {
                 continue;
             }

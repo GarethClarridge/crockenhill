@@ -44,7 +44,6 @@ readonly class OosEmailParseResult
         public bool $shouldImport,
         public array $importMetadata,
         public array $servicePlans = [],
-        public bool $isLegacyFlattened = false,
         public OosEmailParseDisposition $disposition = OosEmailParseDisposition::AutoImportable,
         public array $validationReasons = [],
         public array $extractionAttempts = [],

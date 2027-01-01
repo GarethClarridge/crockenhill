@@ -5,9 +5,7 @@ declare(strict_types=1);
 namespace Tests\Feature;
 
 use App\Enums\InboundEmailStatus;
-use App\Enums\ProcessingStatus;
 use App\Models\InboundEmail;
-use App\Models\MediaProcessingLog;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use PHPUnit\Framework\Attributes\Test;
@@ -99,28 +97,6 @@ class MemberControllerTest extends TestCase
         $response->assertSee(route('admin.services.index'));
         $response->assertSeeText('Needs attention');
         $response->assertSeeText('2');
-    }
-
-    #[Test]
-    public function review_inbox_badge_counts_legacy_livestream_manual_review_runs(): void
-    {
-        $admin = User::factory()->admin()->create([
-            'email_verified_at' => now(),
-        ]);
-
-        MediaProcessingLog::factory()->livestream()->create([
-            'status' => ProcessingStatus::Failed,
-            'current_step' => 'manual_review_required',
-            'error_message' => 'Manual Review Note: Multiple speech blocks met the 20-minute sermon threshold.',
-            'processing_metadata' => null,
-        ]);
-
-        $this->actingAs($admin);
-        $response = $this->get(route('members.home'));
-
-        $response->assertOk();
-        $response->assertSeeText('Needs attention');
-        $response->assertSeeText('1');
     }
 
     #[Test]

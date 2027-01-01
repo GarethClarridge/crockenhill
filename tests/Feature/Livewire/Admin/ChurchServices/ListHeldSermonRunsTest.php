@@ -137,6 +137,22 @@ class ListHeldSermonRunsTest extends TestCase
     }
 
     #[Test]
+    public function a_held_run_whose_reason_is_only_in_its_error_text_is_still_listed(): void
+    {
+        $run = $this->heldRun('2025-03-09', 'no_qualifying_speech_block', 'unused');
+        $run->update([
+            'processing_metadata' => null,
+            'error_message' => 'Manual Review Note: No speech block met the 20-minute sermon threshold.',
+        ]);
+
+        Livewire::test(ListHeldSermonRuns::class)
+            ->assertSee("Run {$run->id}")
+            ->assertSee('Held (older run)')
+            ->assertSee('No speech block met the 20-minute sermon threshold.')
+            ->assertDontSee('Choose the sermon segment');
+    }
+
+    #[Test]
     public function the_page_requires_an_admin(): void
     {
         $this->actingAs(User::factory()->create(['is_admin' => false, 'email_verified_at' => now()]));

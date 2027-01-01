@@ -42,7 +42,7 @@
         @endif
         @unless($hasMultipleServicePlans || $singleResolved)
             {{-- The plan-less editor prefills the primary plan only, so it is offered for single-order
-                 emails and legacy flattened parses; multi-order emails get a button per plan below. --}}
+                 emails; multi-order emails get a button per plan below. --}}
             <x-form-button size="xs" variant="outline" icon="pencil-square" wire:click="editAndApproveEmail({{ $item['email']->id }})" loading-label="Loading editor...">Edit &amp; approve</x-form-button>
         @endunless
         <x-form-button size="xs" variant="outline" icon="arrow-path" wire:click="reparseEmail({{ $item['email']->id }})" loading-label="Re-parsing...">Re-parse</x-form-button>
@@ -50,9 +50,7 @@
     </div>
 </div>
 
-@if($preview['is_legacy_flattened'])
-    <p class="mt-2 text-xs text-amber-700">Parsed before multi-service support was added — re-parse this email before approving.</p>
-@elseif($hasMultipleServicePlans)
+@if($hasMultipleServicePlans)
     <div class="mt-3 space-y-2" wire:key="attention-email-plans-{{ $item['email']->id }}">
         <p class="text-xs font-medium text-gray-500">This email contains {{ count($preview['service_plans']) }} service orders — edit each order separately:</p>
         @foreach($preview['service_plans'] as $plan)

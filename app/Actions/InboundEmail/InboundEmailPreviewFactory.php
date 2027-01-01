@@ -36,8 +36,7 @@ class InboundEmailPreviewFactory
      *     has_html_body: bool,
      *     raw_parsing_json: ?string,
      *     reparsed_at: ?string,
-     *     service_plans: array<int, array<string, mixed>>,
-     *     is_legacy_flattened: bool
+     *     service_plans: array<int, array<string, mixed>>
      * }
      */
     public function build(InboundEmail $inboundEmail): array
@@ -56,15 +55,13 @@ class InboundEmailPreviewFactory
         $plainBody = $this->normalisePlainBody($inboundEmail->body_plain);
         $rawWarningsJson = $this->encodeJson($warnings !== [] ? $warnings : null);
 
-        $storedPlans = is_array($parsing['service_plans'] ?? null) ? $parsing['service_plans'] : null;
-        $servicePlans = $storedPlans !== null ? $this->buildServicePlanPreviews($storedPlans) : [];
+        $servicePlans = $this->buildServicePlanPreviews(
+            is_array($parsing['service_plans'] ?? null) ? $parsing['service_plans'] : [],
+        );
         $resolvedPlanKeys = array_values(array_filter(
             is_array($metadata['resolved_plan_keys'] ?? null) ? $metadata['resolved_plan_keys'] : [],
             static fn (mixed $key): bool => is_string($key),
         ));
-        // A stored parse with a flattened item list but no service_plans predates multi-service
-        // support and cannot be approved directly — the UI must offer a re-parse instead.
-        $isLegacyFlattened = $storedPlans === null && is_array($parsing['items'] ?? null) && $parsing['items'] !== [];
 
         return [
             'preview_items' => $previewItems,
@@ -86,7 +83,6 @@ class InboundEmailPreviewFactory
             'raw_parsing_json' => $this->encodeJson($parsing !== [] ? $parsing : null),
             'reparsed_at' => is_string($metadata['reparsed_at'] ?? null) ? $metadata['reparsed_at'] : null,
             'service_plans' => $this->markResolvedPlans($servicePlans, $resolvedPlanKeys),
-            'is_legacy_flattened' => $isLegacyFlattened,
         ];
     }
 
