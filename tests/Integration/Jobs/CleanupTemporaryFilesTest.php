@@ -490,7 +490,7 @@ class CleanupTemporaryFilesTest extends TestCase
     }
 
     #[Test]
-    public function it_does_not_defer_cleanup_for_an_ordinary_livestream_run(): void
+    public function an_ordinary_run_keeps_its_files_while_a_step_is_still_using_them(): void
     {
         $log = MediaProcessingLog::factory()->livestream()->processing()->create([
             'source_file_path' => 'temp/source-video.mp4',
@@ -504,13 +504,12 @@ class CleanupTemporaryFilesTest extends TestCase
         Queue::fake();
 
         $mockStorage = $this->createMock(VideoStorageService::class);
-        $mockStorage->expects($this->once())->method('cleanupTemporaryFiles');
+        $mockStorage->expects($this->never())->method('cleanupTemporaryFiles');
 
         (new CleanupTemporaryFiles($log))->handle($mockStorage);
 
-        $log->refresh();
-        $this->assertSame('completed', $log->status->value);
-        Queue::assertNotPushed(CleanupTemporaryFiles::class);
+        $this->assertSame('processing', $log->refresh()->status->value);
+        Queue::assertPushed(CleanupTemporaryFiles::class);
     }
 
     #[Test]

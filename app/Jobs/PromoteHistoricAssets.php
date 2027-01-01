@@ -11,7 +11,6 @@ use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
 /**
@@ -135,19 +134,8 @@ class PromoteHistoricAssets extends ProcessingJob implements ShouldQueue
      */
     private function recordMeasures(MediaProcessingLog $processingLog, array $totals): void
     {
-        DB::transaction(static function () use ($processingLog, $totals): void {
-            $stored = MediaProcessingLog::query()->whereKey($processingLog->getKey())->lockForUpdate()->first();
-
-            if (! $stored instanceof MediaProcessingLog) {
-                return;
-            }
-
-            $stored->update([
-                'processing_metadata' => [
-                    ...($stored->processing_metadata?->toArray() ?? []),
-                    'historic_promotion' => $totals,
-                ],
-            ]);
-        });
+        $processingLog->fresh()?->writeProcessingMetadata(
+            static fn (array $metadata): array => [...$metadata, 'historic_promotion' => $totals],
+        );
     }
 }

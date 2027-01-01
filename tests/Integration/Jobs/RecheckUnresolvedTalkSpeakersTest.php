@@ -8,8 +8,11 @@ use App\Enums\PreacherSource;
 use App\Enums\ServiceSectionPublicationStatus;
 use App\Enums\ServiceSectionType;
 use App\Jobs\RecheckUnresolvedTalkSpeakers;
+use App\Models\ChurchService;
+use App\Models\ChurchServiceItem;
 use App\Models\MediaProcessingLog;
 use App\Models\Preacher;
+use App\Models\RotaServicePlan;
 use App\Models\Sermon;
 use App\Models\ServiceSection;
 use App\Models\SpeakerEmbedding;
@@ -103,6 +106,24 @@ class RecheckUnresolvedTalkSpeakersTest extends TestCase
         RecheckUnresolvedTalkSpeakers::dispatchSync();
         $this->assertNull($subject->fresh()->reviewedTalkSpeaker());
         $this->assertContains('talk_speaker_review', $subject->fresh()->metadata->reviewFlags);
+    }
+
+    #[Test]
+    public function a_childrens_speaker_on_the_rota_counts_only_while_the_talk_is_on(): void
+    {
+        $speaker = Preacher::factory()->create();
+        $this->commonSpeaker($speaker, recordings: 1);
+        $service = ChurchService::factory()->create(['date' => '2024-05-12', 'service' => 'morning']);
+        $subject = $this->talk(['talk_type' => ['reviewed' => ['value' => 'childrens_talk']]]);
+        $subject->update(['church_service_item_id' => ChurchServiceItem::factory()->create(['church_service_id' => $service->id])->id]);
+        $plan = RotaServicePlan::factory()->on('2024-05-12')->create(['childrens_talk_preacher_id' => $speaker->id, 'has_childrens_talk' => false]);
+
+        RecheckUnresolvedTalkSpeakers::dispatchSync();
+        $this->assertNull($subject->fresh()->reviewedTalkSpeaker());
+
+        $plan->update(['has_childrens_talk' => true]);
+        RecheckUnresolvedTalkSpeakers::dispatchSync();
+        $this->assertSame($speaker->id, $subject->fresh()->reviewedTalkSpeaker()['preacher_id'] ?? null);
     }
 
     /** @param array<string, mixed> $metadata */

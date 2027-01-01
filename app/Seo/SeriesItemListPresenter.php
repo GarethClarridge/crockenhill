@@ -17,9 +17,9 @@ class SeriesItemListPresenter
      */
     public function toItemList(Collection $series): array
     {
-        $appUrl = (string) config('app.url');
+        $appUrl = config()->string('app.url');
         $orgId = $appUrl.'/#organization';
-        $orgName = (string) config('church.name');
+        $orgName = config()->string('church.name');
         $logoUrl = asset('images/Primary.png');
 
         return [

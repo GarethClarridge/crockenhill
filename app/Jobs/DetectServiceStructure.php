@@ -717,19 +717,17 @@ class DetectServiceStructure extends ProcessingJob implements ShouldQueue
             return;
         }
 
-        $metadata = $this->processingLog->processing_metadata?->toArray() ?? [];
-        $metadata['sermon_bounds'] = [
+        $bounds = [
             'source' => 'llm_structure',
             'written_at' => now()->toIso8601String(),
             'previous_start' => $this->processingLog->sermon_start_time,
             'previous_end' => $this->processingLog->sermon_end_time,
         ];
 
-        $this->processingLog->forceFill([
-            'sermon_start_time' => $sermon['start_time'],
-            'sermon_end_time' => $sermon['end_time'],
-            'processing_metadata' => $metadata,
-        ])->save();
+        $this->processingLog->writeProcessingMetadata(
+            static fn (array $metadata): array => [...$metadata, 'sermon_bounds' => $bounds],
+            ['sermon_start_time' => $sermon['start_time'], 'sermon_end_time' => $sermon['end_time']],
+        );
     }
 
     /**
@@ -1308,9 +1306,8 @@ class DetectServiceStructure extends ProcessingJob implements ShouldQueue
      */
     private function putStructureMetadata(string $key, array $payload): void
     {
-        $metadata = $this->processingLog->processing_metadata?->toArray() ?? [];
-        $metadata[$key] = $payload;
-
-        $this->processingLog->forceFill(['processing_metadata' => $metadata])->save();
+        $this->processingLog->writeProcessingMetadata(
+            static fn (array $metadata): array => [...$metadata, $key => $payload],
+        );
     }
 }

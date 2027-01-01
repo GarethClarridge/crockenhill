@@ -39,11 +39,7 @@ class ExtractedMediaDurationProbe
      */
     public function durationOf(string $absolutePath): float
     {
-        $ffprobe = $this->ffprobe ?? $this->storageHelper->createFFMpeg()?->getFFProbe();
-
-        if (! $ffprobe instanceof FFProbe) {
-            throw new RuntimeException("FFprobe is unavailable to measure the extracted media: {$absolutePath}");
-        }
+        $ffprobe = $this->ffprobe ?? $this->storageHelper->createFFMpeg()->getFFProbe();
 
         try {
             $durationValue = $ffprobe->format($absolutePath)->get('duration');

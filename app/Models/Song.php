@@ -184,6 +184,20 @@ class Song extends Model
         return null;
     }
 
+    /** Its title with its Praise! number first, when it has one: "Praise! 772 Amazing Grace". */
+    public function nameWithPraiseNumber(): string
+    {
+        $number = $this->praise_number ?: self::praiseNumberFromTitle($this->title);
+
+        if ($number === null) {
+            return $this->title;
+        }
+
+        $title = trim((string) preg_replace('/\s*#0*'.preg_quote(self::normalisePraiseNumber($number), '/').'\b/i', '', $this->title));
+
+        return 'Praise! '.self::normalisePraiseNumber($number)." {$title}";
+    }
+
     /**
      * Comparison form of a Praise! number: leading zeros and case never distinguish hymns
      * ("046A" and "46a" are the same entry).
