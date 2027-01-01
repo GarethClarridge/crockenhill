@@ -4,12 +4,16 @@ declare(strict_types=1);
 
 namespace App\Services\Scripture;
 
+use App\Data\ScriptureSpan;
+use App\Data\VerseRange;
 use TechWilk\BibleVerseParser\BiblePassage;
 use TechWilk\BibleVerseParser\BiblePassageParser;
 use TechWilk\BibleVerseParser\BibleReference;
 
 class ScriptureReferenceResolver
 {
+    private const int MAX_TYPED_LENGTH = 200;
+
     public function __construct(
         private readonly BiblePassageParser $parser,
     ) {}
@@ -63,6 +67,54 @@ class ScriptureReferenceResolver
         }
 
         return implode(', ', array_map(static fn (BiblePassage $passage): string => (string) $passage, $passages));
+    }
+
+    /**
+     * The passages a person plainly typed, or [] when the text is not wholly Bible references.
+     *
+     * Stricter than the parser, because this decides whether typed words are a reference at all.
+     * Each book needs a chapter after it ("Acts" and "1 John" are ordinary search words), and a
+     * passage stays in one book. The parser also reads any long number as a packed verse, so
+     * "1001001", a song's licence number, would be Genesis 1:1.
+     *
+     * @return list<ScriptureSpan>
+     */
+    public function spans(string $text): array
+    {
+        if (mb_strlen($text) > self::MAX_TYPED_LENGTH || preg_match('/\d{4}/', $text) === 1) {
+            return [];
+        }
+
+        foreach (preg_split('/[&,;]|\band\b/i', $text) ?: [] as $section) {
+            if (preg_match('/[a-z]{2}/i', $section) === 1 && preg_match('/[a-z].*\d/i', $section) !== 1) {
+                return [];
+            }
+        }
+
+        $spans = [];
+
+        foreach ($this->parse($text) as $passage) {
+            $from = $passage->from();
+            $to = $passage->to();
+            $book = $from->book();
+
+            if ($book->positionInCanon() !== $to->book()->positionInCanon() || $from->verse() < 1 || $to->verse() < 1) {
+                return [];
+            }
+
+            $reference = (string) $passage;
+
+            // A whole book is written as its name alone, which would not read back as a reference.
+            if ($from->chapter() === 1 && $from->verse() === 1 && $to->chapter() === $book->lastChapter()
+                && $to->verse() === $book->versesInChapter($to->chapter())) {
+                $reference = $book->name().($to->chapter() === 1 ? ' 1:1-'.$to->verse() : ' 1-'.$to->chapter());
+            }
+
+            $span = new ScriptureSpan($reference, $from->integerNotationCanonOrder(), $to->integerNotationCanonOrder());
+            $spans[$span->key()] ??= $span;
+        }
+
+        return array_values($spans);
     }
 
     /**
@@ -323,6 +375,28 @@ class ScriptureReferenceResolver
     }
 
     /**
+     * The verses of a reference that names one unbroken run in one book, or null for anything less
+     * certain: several parts, part of a verse ("8a"), "ff", a whole book by name alone, or "Jude 1",
+     * which could be a verse or a chapter.
+     */
+    public function continuousRange(string $reference): ?VerseRange
+    {
+        $reference = trim($reference);
+        $passages = $this->parse($reference);
+        // The parser drops what it can't read after a verse number. The first digit may be a book's ("1Jn").
+        $isPlain = preg_match('/\/|(?<!^)\d(?!v)[a-z]{1,2}\b/i', $reference) === 0;
+        $hasNumbers = preg_match('/^\d?\D+\d/', $reference) === 1;
+
+        if (count($passages) !== 1 || ! $isPlain || ! $hasNumbers) {
+            return null;
+        }
+
+        $isVerseOrChapter = $passages[0]->from()->book()->chaptersInBook() === 1 && preg_match('/^\d?\D+1$/', $reference) === 1;
+
+        return $isVerseOrChapter ? null : VerseRange::of($passages[0]);
+    }
+
+    /**
      * Each passage as an inclusive span of verses counted through its book, so the last verse of
      * one chapter and the first of the next are consecutive.
      *
@@ -330,15 +404,7 @@ class ScriptureReferenceResolver
      */
     private function verseOrdinals(string $reference): array
     {
-        $ordinal = static function (BibleReference $verse): int {
-            $before = 0;
-
-            for ($chapter = 1; $chapter < $verse->chapter(); $chapter++) {
-                $before += $verse->book()->versesInChapter($chapter);
-            }
-
-            return $verse->book()->positionInCanon() * 100_000 + $before + $verse->verse();
-        };
+        $ordinal = static fn (BibleReference $verse): int => $verse->book()->positionInCanon() * 100_000 + VerseRange::count($verse);
 
         return array_values(array_map(static fn (BiblePassage $passage): array => [$ordinal($passage->from()), $ordinal($passage->to())], $this->parse($reference)));
     }

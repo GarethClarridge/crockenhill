@@ -62,14 +62,20 @@ class RotaSunday extends Model implements RotaEntry
         return $this->servicePlans->firstWhere('service', $service);
     }
 
+    /** Whether somebody still has to be found for either service. */
+    public function hasGap(): bool
+    {
+        return $this->servicePlans->contains(fn (RotaServicePlan $plan): bool => $plan->hasGap());
+    }
+
     /**
-     * The last change to the Sunday's own details, not to its services.
+     * The last change to the Sunday's own details, not to its services or notices.
      *
      * @return HasOne<RotaChange, $this>
      */
     public function latestChange(): HasOne
     {
-        return $this->hasOne(RotaChange::class)->ofMany(['id' => 'max'], fn ($query) => $query->whereNull('rota_service_plan_id'));
+        return $this->hasOne(RotaChange::class)->ofMany(['id' => 'max'], fn ($query) => $query->whereNull('rota_service_plan_id')->where('is_notice', false));
     }
 
     public function summary(): array
@@ -79,8 +85,13 @@ class RotaSunday extends Model implements RotaEntry
         ];
     }
 
+    public function meaningsOfBlank(): array
+    {
+        return [];
+    }
+
     public function changeKeys(): array
     {
-        return ['rota_sunday_id' => $this->id, 'rota_service_plan_id' => null];
+        return ['rota_sunday_id' => $this->id, 'rota_service_plan_id' => null, 'is_notice' => false];
     }
 }

@@ -24,7 +24,7 @@ class CleanupTemporaryFiles implements ShouldQueue
     public int $timeout = 300;
 
     /**
-     * How many times a historic cleanup may stand itself back down while work it
+     * How many times a cleanup may stand itself back down while work it
      * would orphan is still in flight. Twelve deferrals of
      * {@see self::HISTORIC_DEFERRAL_DELAY_SECONDS} give an hour, comfortably past
      * a retrying speaker or storage job, after which the run is failed rather
@@ -36,7 +36,7 @@ class CleanupTemporaryFiles implements ShouldQueue
 
     /**
      * @param  int  $historicDeferrals  How many times this cleanup has already
-     *                                  stood down for unsettled historic work.
+     *                                  stood down for unsettled work.
      *                                  Only a deferred successor sets this.
      */
     public function __construct(
@@ -87,12 +87,13 @@ class CleanupTemporaryFiles implements ShouldQueue
             $sourcePath = $this->processingLog->source_file_path;
 
             if ($retentionReasons !== [] && is_string($sourcePath) && $sourcePath !== '') {
-                $tempFiles = array_values(array_filter(
+                // The files a recording was uploaded in are its originals, so they stay as long as it does.
+                $tempFiles = array_values(array_diff(
                     $tempFiles,
-                    static fn (string $path): bool => $path !== $sourcePath,
+                    [$sourcePath, ...($this->processingLog->recordedParts()?->paths() ?? [])],
                 ));
 
-                Log::info('Retaining historic review source until its review obligations resolve', [
+                Log::info('Retaining review source until its review obligations resolve', [
                     'processing_id' => $this->processingLog->processing_id,
                     'source_file_path' => $sourcePath,
                     'reasons' => $retentionReasons,
@@ -188,7 +189,7 @@ class CleanupTemporaryFiles implements ShouldQueue
         $canDefer = ! $unsettledWork['terminal']
             && $this->historicDeferrals < self::MAX_HISTORIC_DEFERRALS;
 
-        Log::warning('Refusing temporary file cleanup while historic media work is unsettled', [
+        Log::warning('Refusing temporary file cleanup while media work is unsettled', [
             'processing_id' => $this->processingLog->processing_id,
             'work' => $unsettledWork['description'],
             'deferrals' => $this->historicDeferrals,
@@ -204,7 +205,7 @@ class CleanupTemporaryFiles implements ShouldQueue
 
         $processingRunTransitions->markAsFailed(
             $this->processingLog,
-            'Refused to clean up temporary files: historic media work never settled ('
+            'Refused to clean up temporary files: media work never settled ('
             .$unsettledWork['description'].').',
             ProcessingStep::SermonSubmitted->value,
         );

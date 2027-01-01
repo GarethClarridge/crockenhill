@@ -649,6 +649,23 @@
     </section>
 
     {{-- ─────────────────────────────────────── --}}
+    {{-- RADIO GROUP — x-radio-group --}}
+    {{-- ─────────────────────────────────────── --}}
+    <section>
+        <h2 class="mb-6 font-display text-2xl text-gray-700 border-b border-gray-200 pb-2">Radio group — <code class="text-lg font-mono">x-radio-group</code></h2>
+
+        <div class="bg-white rounded-lg p-8 shadow-sm border border-gray-200">
+            <div class="space-y-4">
+                <p class="text-xs uppercase tracking-widest text-gray-400">Props: label, options (id, name, hint). Needs wire:model. For a choice from a few that should all be in view; otherwise x-select.</p>
+                <x-radio-group label="What should happen to it?" wire:model="example" :options="[
+                    ['id' => 'move', 'name' => 'Move it on', 'hint' => 'The rest follow.'],
+                    ['id' => 'keep', 'name' => 'Keep it here'],
+                ]" />
+            </div>
+        </div>
+    </section>
+
+    {{-- ─────────────────────────────────────── --}}
     {{-- TOGGLE — x-toggle (updated) --}}
     {{-- ─────────────────────────────────────── --}}
     <section>

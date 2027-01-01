@@ -4,7 +4,11 @@ declare(strict_types=1);
 
 namespace App\Services\Public;
 
+use App\Data\ScriptureSpan;
+use App\Enums\SongScriptureSource;
 use App\Models\Song;
+use App\Models\SongScriptureReference;
+use App\Services\Scripture\ScriptureReferenceResolver;
 use App\Services\Song\SongUsageQuery;
 use App\Traits\EscapesLikeWildcards;
 use Illuminate\Database\Eloquent\Builder;
@@ -21,6 +25,7 @@ class PublicSongCatalogService
 
     public function __construct(
         private SongUsageQuery $usageQuery,
+        private ScriptureReferenceResolver $scriptureResolver,
     ) {}
 
     /**
@@ -32,6 +37,8 @@ class PublicSongCatalogService
      * When search is active: all tokens must match somewhere across title, alternate title,
      * authors, CCLI, or lyrics. Results are ordered in two buckets — title/alternate-title
      * matches first, then everything else — each bucket sorted by usage then date then title.
+     *
+     * When the search is a Bible passage, songs linked to it come first and the word matches follow.
      *
      * @return Builder<Song>
      */
@@ -59,17 +66,19 @@ class PublicSongCatalogService
             ->selectSub($this->qualifyingUsageSubquery($normalizedRange)->selectRaw('COUNT(*)'), 'usage_count')
             ->selectSub($this->qualifyingUsageSubquery($normalizedRange)->selectRaw('MAX(used_on)'), 'last_sung_date');
 
-        if ($normalizedRange === self::RANGE_RECENT) {
-            $query->whereExists($this->qualifyingUsageSubquery($normalizedRange)->selectRaw('1'));
-        }
+        $this->applyFilters($query, $normalizedRange, $notInPraise);
 
-        if ($notInPraise) {
-            $query->where(fn (Builder $query) => $query
-                ->whereNull('songs.praise_number')
-                ->orWhere('songs.praise_number', ''));
-        }
+        $passages = $this->passages($search);
 
-        if ($tokens->isNotEmpty()) {
+        if ($passages !== []) {
+            $query
+                ->with(['scriptureReferences' => fn ($q) => $q->shownToMembers()->inChaptersOf($passages)])
+                ->where(fn (Builder $q) => $q
+                    ->whereHas('scriptureReferences', fn (Builder $links) => $links->shownToMembers()->inChaptersOf($passages))
+                    ->orWhere(fn (Builder $words) => $this->applyTokenFilters($words, $tokens)));
+            $this->applyPassageOrdering($query, $passages);
+            $this->applySearchOrdering($query, $tokens);
+        } elseif ($tokens->isNotEmpty()) {
             $this->applyTokenFilters($query, $tokens);
             $this->applySearchOrdering($query, $tokens);
         } else {
@@ -80,6 +89,72 @@ class PublicSongCatalogService
         }
 
         return $query;
+    }
+
+    /**
+     * The Bible passages a search names, or [] when it is an ordinary word search.
+     *
+     * @return list<ScriptureSpan>
+     */
+    public function passages(string $search): array
+    {
+        return config('songs.scripture.enabled') ? $this->scriptureResolver->spans($search) : [];
+    }
+
+    /**
+     * How many songs the same filters leave that are linked to the passages.
+     *
+     * @param  list<ScriptureSpan>  $passages
+     */
+    public function countLinkedTo(array $passages, string $range, bool $notInPraise): int
+    {
+        $query = Song::query()
+            ->whereHas('scriptureReferences', fn (Builder $links) => $links->shownToMembers()->inChaptersOf($passages));
+        $this->applyFilters($query, $this->normalizeRange($range), $notInPraise);
+
+        return $query->count();
+    }
+
+    /**
+     * @param  Builder<Song>  $query
+     */
+    private function applyFilters(Builder $query, string $normalizedRange, bool $notInPraise): void
+    {
+        if ($normalizedRange === self::RANGE_RECENT) {
+            $query->whereExists($this->qualifyingUsageSubquery($normalizedRange)->selectRaw('1'));
+        }
+
+        if ($notInPraise) {
+            $query->where(fn (Builder $query) => $query
+                ->whereNull('songs.praise_number')
+                ->orWhere('songs.praise_number', ''));
+        }
+    }
+
+    /**
+     * Links added by hand before suggestions, then links sharing a verse with the search before
+     * those only in the same chapter, then the surer suggestion. Songs with no link come last.
+     *
+     * @param  Builder<Song>  $query
+     * @param  list<ScriptureSpan>  $passages
+     */
+    private function applyPassageOrdering(Builder $query, array $passages): void
+    {
+        $overlap = implode(' OR ', array_fill(0, count($passages), '(start_verse <= ? AND end_verse >= ?)'));
+        $bindings = [SongScriptureSource::Curated->value];
+        foreach ($passages as $passage) {
+            array_push($bindings, $passage->endVerse, $passage->startVerse);
+        }
+
+        // $overlap is a fixed fragment repeated once per passage; every value goes through $bindings.
+        $query->selectSub(
+            SongScriptureReference::query()
+                ->shownToMembers()
+                ->inChaptersOf($passages)
+                ->whereColumn('song_scripture_references.song_id', 'songs.id')
+                ->selectRaw("MIN(IF(source = ?, 0, 20) + IF({$overlap}, 0, 10) - COALESCE(confidence, 0))", $bindings),
+            'passage_rank',
+        )->orderByRaw('passage_rank IS NULL')->orderBy('passage_rank');
     }
 
     public function normalizeRange(?string $range): string

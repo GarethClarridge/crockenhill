@@ -11,6 +11,6 @@ enum CalendarServiceStatus
     case Elsewhere;
     case NotHeld;
 
-    /** The synced calendar is missing, incomplete or tentative, so it says nothing either way. */
+    /** The synced calendar is missing, incomplete, tentative or unclear, so it says nothing either way. */
     case Unknown;
 }

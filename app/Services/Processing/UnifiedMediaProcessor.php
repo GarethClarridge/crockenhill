@@ -7,6 +7,8 @@ namespace App\Services\Processing;
 use App\Actions\GetMediaProcessingStatus;
 use App\Contracts\ProvidesSafeMessage;
 use App\Data\ProcessingResult;
+use App\Data\RecordedPart;
+use App\Data\RecordedParts;
 use App\Data\SermonMetadata;
 use App\Data\StandardProcessingResponse;
 use App\Data\VideoProcessingOptions;
@@ -211,6 +213,54 @@ class UnifiedMediaProcessor
                 $serviceOverride,
                 $serviceDateOverride,
                 $processingMetadata,
+            );
+        } catch (UniqueConstraintViolationException) {
+            return $this->reuseRacedDuplicate($dedupKey);
+        }
+    }
+
+    /**
+     * Start a service whose recording was uploaded in parts, already inspected and in the order they were
+     * recorded. Its identity is that ordered membership, as in {@see self::processServiceParts()}, which joins
+     * inside the request; here joining is the run's first queued step.
+     *
+     * @param  array{processing_intent?: string, process_again?: bool, replace_sermon?: bool}  $options
+     *
+     * @throws \Exception For underlying storage or dispatch failures
+     */
+    public function processRecordedParts(
+        MediaType $type,
+        RecordedParts $parts,
+        ?string $clientFileDate = null,
+        array $options = [],
+        ?SermonService $serviceOverride = null,
+        ?string $serviceDateOverride = null,
+    ): ProcessingResult {
+        $membershipHash = MediaProcessingLog::serviceMembershipHash(array_map(static fn (RecordedPart $part): string => $part->sha256, $parts->parts));
+        $dedupKey = $this->buildDedupKey(
+            $membershipHash,
+            $type,
+            VideoProcessingOptions::resolveMode($options),
+            $this->authenticatedOwnerUserId(),
+            ProcessingIntent::WholeService,
+        );
+
+        $duplicate = $this->findActiveDuplicate($dedupKey) ?? $this->findEarlierRun($membershipHash, $options);
+
+        if ($duplicate !== null) {
+            return $duplicate;
+        }
+
+        try {
+            return $this->livestreamService()->startRecordedParts(
+                $parts,
+                $membershipHash,
+                $type,
+                $clientFileDate,
+                $dedupKey,
+                $serviceOverride,
+                $serviceDateOverride,
+                $this->replacementQuestion($options),
             );
         } catch (UniqueConstraintViolationException) {
             return $this->reuseRacedDuplicate($dedupKey);

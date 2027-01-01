@@ -4,10 +4,15 @@ declare(strict_types=1);
 
 namespace App\Livewire\Admin\ChurchServices;
 
+use App\Data\ScriptureSpan;
 use App\Enums\MediaOutputKind;
+use App\Enums\SongScriptureSource;
 use App\Livewire\Traits\WithAdminAuthorization;
+use App\Livewire\Traits\WithNotifications;
 use App\Models\Song;
+use App\Models\SongScriptureReference;
 use App\Models\SongVideo;
+use App\Services\Scripture\ScriptureReferenceResolver;
 use App\Services\Song\SongFamiliarityQuery;
 use App\Services\Song\SongUsageQuery;
 use App\Services\Song\SongVideoService;
@@ -20,9 +25,11 @@ use Livewire\Component;
 
 class ShowSong extends Component
 {
-    use SanitizesLogData, WithAdminAuthorization;
+    use SanitizesLogData, WithAdminAuthorization, WithNotifications;
 
     public Song $song;
+
+    public string $newPassages = '';
 
     public function mount(Song $song): void
     {
@@ -65,7 +72,11 @@ class ShowSong extends Component
             ])
             ->all();
 
+        $passages = SongScriptureReference::uniquePassages($this->song->scriptureReferences()->get());
+
         return view('livewire.admin.church-services.show-song', [
+            'curatedPassages' => $passages->where('source', SongScriptureSource::Curated),
+            'suggestedPassages' => $passages->where('source', SongScriptureSource::Ai),
             'importMetadata' => $importMetadata,
             'parseWarnings' => $parseWarnings,
             'usageCount' => $usageCount,
@@ -77,6 +88,73 @@ class ShowSong extends Component
             'title' => $this->song->title,
             'heading' => $this->song->title,
         ]);
+    }
+
+    /** Link the typed Bible passages to this song by hand. */
+    public function addPassages(ScriptureReferenceResolver $resolver): void
+    {
+        $this->authorizeAdmin();
+        $this->validate(['newPassages' => ['required', 'string', 'max:200']], attributes: ['newPassages' => 'passage']);
+
+        $spans = $resolver->spans($this->newPassages);
+
+        if ($spans === []) {
+            $this->addError('newPassages', 'That is not a Bible passage we recognise. Include the chapter, such as "Psalm 23" or "John 10:11-18".');
+
+            return;
+        }
+
+        foreach ($spans as $span) {
+            $this->linkByHand($span);
+        }
+
+        $this->newPassages = '';
+        $this->success('Linked to '.implode(', ', array_map(fn (ScriptureSpan $span): string => $span->reference, $spans)).'.');
+    }
+
+    /** Turn a suggested passage into one added by hand. */
+    public function acceptPassage(int $referenceId): void
+    {
+        $this->authorizeAdmin();
+
+        $suggestion = $this->song->scriptureReferences()->find($referenceId);
+
+        if ($suggestion === null) {
+            $this->error('That suggestion has gone. The list now shows the latest.');
+
+            return;
+        }
+
+        $this->linkByHand(new ScriptureSpan($suggestion->reference, $suggestion->start_verse, $suggestion->end_verse));
+        $this->success("Linked to {$suggestion->reference}.");
+    }
+
+    /** Unlink a passage, whether added by hand or suggested. */
+    public function removePassage(int $referenceId): void
+    {
+        $this->authorizeAdmin();
+
+        $reference = $this->song->scriptureReferences()->find($referenceId);
+
+        if ($reference === null) {
+            return;
+        }
+
+        // A suggestion of the same passage goes too, or it would take the removed link's place.
+        $this->song->scriptureReferences()
+            ->where('start_verse', $reference->start_verse)
+            ->where('end_verse', $reference->end_verse)
+            ->delete();
+        $this->success("Removed {$reference->reference}.");
+    }
+
+    private function linkByHand(ScriptureSpan $span): void
+    {
+        $this->song->scriptureReferences()->firstOrCreate([
+            'source' => SongScriptureSource::Curated,
+            'start_verse' => $span->startVerse,
+            'end_verse' => $span->endVerse,
+        ], ['reference' => $span->reference]);
     }
 
     /**
