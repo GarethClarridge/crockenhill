@@ -55,6 +55,24 @@
         </div>
     @endif
 
+    {{-- The course runs from time to time, so visitors can ask to be told (#1401). The page's words live in the database; this does not. --}}
+    @if ($meeting->slug === 'christianity-explored')
+        <section aria-labelledby="interested-in-the-next-course" class="mt-8">
+            <x-h2>Interested in the next course?</x-h2>
+            <p class="my-3">
+                Email us at {{ config('church.email_public') }}. We will send you an invitation once we know the dates.
+            </p>
+            <x-button
+                link="mailto:{{ config('church.email_public') }}?subject={{ rawurlencode('Christianity Explored') }}"
+                :navigate="false"
+                inline
+                icon="envelope"
+            >
+                Register interest
+            </x-button>
+        </section>
+    @endif
+
     {{-- Meeting Details --}}
     <div class="bg-cbc-pattern bg-size-cover my-12 px-6 md:px-16 py-12 text-white text-3xl font-display">
         <dl>
