@@ -994,7 +994,7 @@ class SaveServiceSectionTest extends TestCase
             answering: SectionReviewQuestion::Speaker,
         );
 
-        Bus::assertDispatched(AutoPublishServiceSection::class, fn (AutoPublishServiceSection $job): bool => $job->serviceSectionId === $section->id && ! $job->publishWithinChain);
+        Bus::assertDispatched(AutoPublishServiceSection::class, fn (AutoPublishServiceSection $job): bool => $job->serviceSectionId === $section->id && $job->chained === []);
     }
 
     #[Test]

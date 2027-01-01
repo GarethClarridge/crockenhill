@@ -7,6 +7,7 @@ namespace App\Services\Processing;
 use App\Enums\TalkType;
 use App\Models\MediaProcessingLog;
 use App\Models\Sermon;
+use Illuminate\Support\Arr;
 
 /**
  * @phpstan-import-type RetryPlan from ProcessingPhaseRegistry
@@ -30,10 +31,7 @@ class ProcessingPhaseResetService
 
     private function resetServiceStructureValidation(MediaProcessingLog $processingLog): void
     {
-        $metadata = $processingLog->processing_metadata?->toArray() ?? [];
-        unset($metadata['manual_review']);
-
-        $processingLog->update(['processing_metadata' => $metadata]);
+        $processingLog->writeProcessingMetadata(static fn (array $metadata): array => Arr::except($metadata, 'manual_review'));
     }
 
     private function resetAnalyzeSegments(MediaProcessingLog $processingLog): void
@@ -51,9 +49,6 @@ class ProcessingPhaseResetService
 
     private function resetSubmitToProcessing(MediaProcessingLog $processingLog): void
     {
-        $metadata = $processingLog->processing_metadata?->toArray() ?? [];
-        unset($metadata['final_video_path'], $metadata['sermon_creation_completed_at']);
-
         $existingSermon = $processingLog->sermon;
 
         if (! $existingSermon instanceof Sermon) {
@@ -65,14 +60,9 @@ class ProcessingPhaseResetService
                 ->first();
         }
 
-        $attributes = [
-            'processing_metadata' => $metadata,
-        ];
-
-        if ($existingSermon instanceof Sermon) {
-            $attributes['sermon_id'] = $existingSermon->id;
-        }
-
-        $processingLog->update($attributes);
+        $processingLog->writeProcessingMetadata(
+            static fn (array $metadata): array => Arr::except($metadata, ['final_video_path', 'sermon_creation_completed_at']),
+            $existingSermon instanceof Sermon ? ['sermon_id' => $existingSermon->id] : [],
+        );
     }
 }

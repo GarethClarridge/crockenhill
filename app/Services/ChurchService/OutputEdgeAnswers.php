@@ -29,7 +29,6 @@ final readonly class OutputEdgeAnswers
      */
     private function __construct(
         public int $ownerSectionId,
-        public string $ownerTitle,
         public array $answers,
         public array $outputSectionIds,
     ) {}
@@ -39,7 +38,6 @@ final readonly class OutputEdgeAnswers
     {
         return new self(
             $owner->id,
-            (string) $owner->title,
             self::recordsOf($owner),
             array_values(array_unique([$owner->id, ...array_map(static fn (ServiceSection $section): int => $section->id, $outputSections)])),
         );

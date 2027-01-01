@@ -6,7 +6,6 @@ namespace App\Jobs;
 
 use App\Enums\ProcessingStep;
 use App\Models\MediaProcessingLog;
-use App\Models\Sermon;
 use App\Services\Processing\MediaProcessingRunTransitionService;
 use App\Services\Processing\SermonProcessingStepTransitions;
 use App\Support\CancellationChecker;
@@ -221,22 +220,6 @@ abstract class ProcessingJob
         }
 
         return $this->isCancelled();
-    }
-
-    /**
-     * Get the processing ID from a sermon's processing log
-     */
-    protected function getProcessingIdFromSermon(int $sermonId): ?string
-    {
-        $sermon = Sermon::query()->find($sermonId);
-        if (! $sermon) {
-            return null;
-        }
-
-        /** @var MediaProcessingLog|null $processingLog */
-        $processingLog = $sermon->processingLogs()->latest()->first();
-
-        return $processingLog?->processing_id;
     }
 
     protected function processingRunTransitions(): MediaProcessingRunTransitionService

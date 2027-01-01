@@ -5,12 +5,14 @@ declare(strict_types=1);
 namespace Tests\Feature;
 
 use App\Enums\ProcessingStatus;
+use App\Jobs\CleanupTemporaryFiles;
 use App\Models\MediaProcessingLog;
 use App\Models\User;
 use App\Services\Processing\UnifiedMediaProcessor;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use PHPUnit\Framework\Attributes\Test;
@@ -311,6 +313,10 @@ class AutomatedSermonApiTest extends TestCase
             'status' => ProcessingStatus::Processing,
             'current_step' => 'transcribing_audio',
         ]);
+
+        // Work still queued means the run has not stopped.
+        Queue::fake();
+        dispatch(new CleanupTemporaryFiles(MediaProcessingLog::factory()->create()))->onQueue('livestream-processing');
 
         $response = $this->actingAs($this->user)
             ->postJson("/api/media/processing/{$processingId}/retry");

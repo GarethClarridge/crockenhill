@@ -104,21 +104,16 @@ class ChurchServiceReconciliationDispatcher
             return;
         }
 
-        $processingMetadata = $processingLog->processing_metadata?->toArray() ?? [];
-        $history = $processingMetadata['reconciliation_triggers'] ?? [];
+        MediaProcessingLog::withoutEvents(static fn () => $processingLog->writeProcessingMetadata(
+            static function (array $metadata) use ($triggerContext): array {
+                $history = $metadata['reconciliation_triggers'] ?? [];
+                $metadata['reconciliation_triggers'] = [
+                    ...(is_array($history) ? $history : []),
+                    ['triggered_at' => now()->toIso8601String(), ...$triggerContext],
+                ];
 
-        if (! is_array($history)) {
-            $history = [];
-        }
-
-        $history[] = array_merge([
-            'triggered_at' => now()->toIso8601String(),
-        ], $triggerContext);
-
-        $processingMetadata['reconciliation_triggers'] = $history;
-
-        $processingLog->forceFill([
-            'processing_metadata' => $processingMetadata,
-        ])->saveQuietly();
+                return $metadata;
+            },
+        ));
     }
 }

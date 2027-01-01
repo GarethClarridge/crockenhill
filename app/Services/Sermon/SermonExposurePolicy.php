@@ -137,17 +137,6 @@ class SermonExposurePolicy
     }
 
     /**
-     * Determine if the video thumbnail should be visible.
-     *
-     * Aligned with video exposure to prevent "ghost" thumbnails for
-     * rejected or hidden videos.
-     */
-    public function shouldExposeVideoThumbnail(Sermon $sermon): bool
-    {
-        return $this->shouldExposeThumbnail($sermon);
-    }
-
-    /**
      * Determine if a sermon thumbnail should be visible.
      *
      * If a video is present, the thumbnail visibility follows the video

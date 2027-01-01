@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Browser;
 
 use App\Models\Song;
+use App\Models\SongScriptureReference;
 use App\Models\User;
 use Illuminate\Foundation\Testing\DatabaseTruncation;
 use Laravel\Dusk\Browser;
@@ -84,6 +85,46 @@ class BrowseSongsTest extends DuskTestCase
                 'Lyrics and recent usage for Abba\'s "love" & mercy at Crockenhill Baptist Church.',
                 (string) parse_url(route('church.songs.show', $song), PHP_URL_PATH),
             );
+        });
+    }
+
+    #[Test]
+    public function a_passage_added_by_hand_can_be_searched_and_followed_from_the_song(): void
+    {
+        $song = Song::factory()->create(['title' => 'The Shepherd Song']);
+        SongScriptureReference::factory()->passage('Romans 8:31-39')->create(['song_id' => $song->id]);
+        Song::factory()->create(['title' => 'Unlinked Song']);
+        $admin = User::factory()->crockenhillAdmin()->create();
+
+        $this->browse(function (Browser $browser) use ($song, $admin): void {
+            $browser->loginAs($admin)
+                ->resize(1280, 1000)
+                ->visit(route('admin.services.songs.show', $song, false))
+                ->type('#newPassages', 'Psalm 151')
+                ->keys('#newPassages', '{ENTER}')
+                ->waitForText('not a Bible passage we recognise')
+                ->clear('#newPassages')
+                ->type('#newPassages', 'Psalm 23')
+                ->keys('#newPassages', '{ENTER}')
+                ->waitFor('[aria-label="Remove Psalm 23"]')
+                ->assertInputValue('#newPassages', '')
+                ->screenshot('song-passages-admin')
+                ->resize(390, 844)
+                ->visit('/church/songs?range=all')
+                ->type('[aria-label="Search songs"]', 'ps 23')
+                ->waitForText('1 song linked to Psalm 23.')
+                ->assertDontSee('Unlinked Song')
+                ->assertQueryStringHas('q', 'ps 23')
+                ->screenshot('song-passage-search-mobile')
+                ->refresh()
+                ->assertSee('1 song linked to Psalm 23.')
+                ->click('#song-results a[aria-label="The Shepherd Song"]')
+                ->waitFor('[aria-label="Find songs for Romans 8:31-39"]')
+                ->screenshot('song-passages-mobile')
+                ->keys('[aria-label="Find songs for Romans 8:31-39"]', '{ENTER}')
+                ->waitForText('1 song linked to Romans 8:31-39.')
+                ->assertQueryStringHas('q', 'Romans 8:31-39')
+                ->assertSee('The Shepherd Song');
         });
     }
 }

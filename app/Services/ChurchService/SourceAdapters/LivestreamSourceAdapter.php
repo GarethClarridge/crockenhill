@@ -45,7 +45,7 @@ class LivestreamSourceAdapter
                 'format' => 'livestream-projection',
                 'version' => self::FORMAT_VERSION,
                 'processing_id' => $processingLog->processing_id,
-                ...$this->historicCorroborationFingerprint($processingLog),
+                ...$this->corroborationFingerprint($processingLog),
                 ...$this->corpusRoundFingerprint($processingLog),
             ],
             serviceContent: $serviceContent,
@@ -77,17 +77,16 @@ class LivestreamSourceAdapter
     }
 
     /**
-     * The historic completeness facts {@see ChurchServiceProjector}
-     * needs to decide what this recording may corroborate (plan §2.5, §0.1 slice 3).
+     * The completeness facts {@see ChurchServiceProjector} needs to decide what this recording may
+     * corroborate (plan §2.5, §0.1 slice 3).
      *
-     * Two keys, and both matter:
-     *
+     * - `transcript_unobservable_windows` is where the transcript could not be heard, on any recording.
+     *   A weekly recording that was heard throughout leaves the key out, so its revision is unchanged.
      * - `historic_import` marks the revision as coming from the archive rather than the weekly
-     *   upload. It is derived here from the processing log itself, not accepted from a caller, so a
-     *   historic recording cannot reach the projector looking ordinary. An ordinary weekly
-     *   livestream gets neither key and is unaffected by any of this.
+     *   upload. It is derived here from the processing log itself, not accepted from a caller, so an
+     *   archive recording cannot reach the projector looking ordinary.
      * - `corroboration_grade` is the operator-approved grade carried down from the manifest. It is
-     *   deliberately allowed to be null: a historic recording whose grade never arrived must be
+     *   deliberately allowed to be null: an archive recording whose grade never arrived must be
      *   treated as unproven, and a null the projector fails closed on is safer than a default.
      *
      * These are provenance fields. The revision's `inputHash` is computed from assertions and
@@ -96,13 +95,13 @@ class LivestreamSourceAdapter
      *
      * @return array<string, mixed>
      */
-    private function historicCorroborationFingerprint(MediaProcessingLog $processingLog): array
+    private function corroborationFingerprint(MediaProcessingLog $processingLog): array
     {
-        $metadata = $processingLog->processing_metadata?->toArray() ?? [];
-        $historic = $metadata['historic_import'] ?? null;
+        $windows = $processingLog->serviceTranscriptUnobservableWindows();
+        $historic = ($processingLog->processing_metadata?->toArray() ?? [])['historic_import'] ?? null;
 
         if (! is_array($historic)) {
-            return [];
+            return $windows === [] ? [] : ['transcript_unobservable_windows' => $windows];
         }
 
         $grade = $historic['corroboration_grade'] ?? null;
@@ -110,7 +109,7 @@ class LivestreamSourceAdapter
         return [
             'historic_import' => true,
             'corroboration_grade' => is_string($grade) ? $grade : null,
-            'transcript_unobservable_windows' => $processingLog->serviceTranscriptUnobservableWindows(),
+            'transcript_unobservable_windows' => $windows,
         ];
     }
 

@@ -845,6 +845,7 @@ CREATE TABLE `media_processing_logs` (
   `queue_name` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `job_id` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `attempt_count` smallint unsigned DEFAULT NULL,
+  `chain_attempt` int unsigned NOT NULL DEFAULT '0',
   `threshold_method` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `adaptive_threshold` double DEFAULT NULL,
   `rms_stats` json DEFAULT NULL,
@@ -1674,6 +1675,44 @@ CREATE TABLE `song_books` (
   CONSTRAINT `song_books_publisher_format_check` CHECK (((`publisher` is null) or ((cast(`publisher` as char charset binary) = trim(`publisher`)) and (`publisher` <> _utf8mb4''))))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `song_scripture_references`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `song_scripture_references` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT,
+  `song_id` int unsigned NOT NULL,
+  `reference` varchar(100) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `start_verse` int unsigned NOT NULL,
+  `end_verse` int unsigned NOT NULL,
+  `source` varchar(10) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `confidence` decimal(4,3) DEFAULT NULL,
+  `created_at` timestamp NULL DEFAULT NULL,
+  `updated_at` timestamp NULL DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `song_scripture_references_unique` (`song_id`,`source`,`start_verse`,`end_verse`),
+  KEY `song_scripture_references_start_verse_end_verse_index` (`start_verse`,`end_verse`),
+  CONSTRAINT `song_scripture_references_song_id_foreign` FOREIGN KEY (`song_id`) REFERENCES `songs` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `song_scripture_suggestion_runs`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `song_scripture_suggestion_runs` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT,
+  `song_id` int unsigned NOT NULL,
+  `batch_id` char(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `lyrics_hash` char(64) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `model` varchar(100) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `prompt_version` varchar(50) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `accepted` smallint unsigned NOT NULL,
+  `rejected` smallint unsigned NOT NULL,
+  `created_at` timestamp NULL DEFAULT NULL,
+  `updated_at` timestamp NULL DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `song_scripture_suggestion_runs_song_id_unique` (`song_id`),
+  CONSTRAINT `song_scripture_suggestion_runs_song_id_foreign` FOREIGN KEY (`song_id`) REFERENCES `songs` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `song_usage_reports`;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!50503 SET character_set_client = utf8mb4 */;
@@ -2210,3 +2249,8 @@ INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_12_31_120000_add_m
 INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_12_31_160000_add_notices_to_the_rota',130);
 INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_12_31_160000_create_rota_series_tables',130);
 INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_12_31_170000_create_rota_service_orders_table',131);
+INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_12_31_100000_create_song_scripture_tables',128);
+INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_12_31_120000_add_morning_slot_switches_to_the_rota',128);
+INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_12_31_160000_create_rota_series_tables',129);
+INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_12_31_170000_create_rota_service_orders_table',130);
+INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_12_31_100000_add_chain_attempt_to_media_processing_logs_table',128);

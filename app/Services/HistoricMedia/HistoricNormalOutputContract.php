@@ -276,6 +276,7 @@ class HistoricNormalOutputContract
                 'queue_name' => $this->field('nullable', 'ephemeral', 'none'),
                 'job_id' => $this->field('nullable', 'ephemeral', 'none'),
                 'attempt_count' => $this->field('nullable', 'ephemeral', 'none'),
+                'chain_attempt' => $this->field('nullable', 'ephemeral', 'none'),
                 'owner_user_id' => $this->field('nullable', 'ephemeral', 'none'),
             ],
         ];
@@ -561,7 +562,7 @@ class HistoricNormalOutputContract
                 ],
                 excluded: [
                     'id', 'superseded_at', 'superseded_by_processing_log_id', 'source_file_path',
-                    'enhanced_audio_file_path', 'dedup_key', 'queue_name', 'job_id', 'attempt_count',
+                    'enhanced_audio_file_path', 'dedup_key', 'queue_name', 'job_id', 'attempt_count', 'chain_attempt',
                     'ai_analysis', 'visual_samples', 'song_clusters', 'visual_sample_count',
                     'visual_processing_time', 'owner_user_id', 'created_at', 'updated_at',
                     // Destination-owned: names the operation that applied this run.
