@@ -1,4 +1,6 @@
 {{-- The name and the call to action are one button, so either can be pressed. In the table the column gives the name. --}}
+{{-- In the table, the plan's link goes beside the button unless the details need that width. --}}
+<div @class(['flex items-start gap-x-1 print:hidden', 'flex-col' => ($nameShown ?? true) || $plan->hasDetails()])>
 <button
     type="button"
     wire:click="editService({{ $plan->id }})"
@@ -15,3 +17,7 @@
         @endif
     </span>
 </button>
+@unless($plan->not_held_here)
+    @include('livewire.admin.rota.partials.plan-service-link')
+@endunless
+</div>

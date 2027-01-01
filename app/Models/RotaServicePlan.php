@@ -285,6 +285,17 @@ class RotaServicePlan extends Model implements RotaEntry
         };
     }
 
+    /** What a talk or the sermon is about, without who gives it. */
+    public function subject(RotaRole $role): ?string
+    {
+        return ! $this->hasRole($role) ? null : (implode(' · ', array_filter(match ($role) {
+            RotaRole::ChildrensTalk => [$this->childrens_talk_series, $this->childrens_talk_subject],
+            RotaRole::Mission => [$this->mission_partner],
+            RotaRole::Preacher => [$this->sermon()],
+            default => [],
+        })) ?: null);
+    }
+
     public function notHeldLabel(): ?string
     {
         return $this->not_held_here ? implode(' · ', array_filter(['No service at Crockenhill', $this->not_held_reason])) : null;

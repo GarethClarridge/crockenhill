@@ -1171,6 +1171,22 @@ CREATE TABLE `rota_series_items` (
   CONSTRAINT `rota_series_items_words_in_one_place_check` CHECK (((`rota_service_plan_id` is null) = ((`title` is not null) or (`passage` is not null))))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `rota_service_orders`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `rota_service_orders` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT,
+  `rota_service_plan_id` bigint unsigned NOT NULL,
+  `items` json DEFAULT NULL,
+  `sermon_points` json DEFAULT NULL,
+  `version` int unsigned NOT NULL DEFAULT '0',
+  `created_at` timestamp NULL DEFAULT NULL,
+  `updated_at` timestamp NULL DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `rota_service_orders_rota_service_plan_id_unique` (`rota_service_plan_id`),
+  CONSTRAINT `rota_service_orders_rota_service_plan_id_foreign` FOREIGN KEY (`rota_service_plan_id`) REFERENCES `rota_service_plans` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `rota_service_plans`;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!50503 SET character_set_client = utf8mb4 */;
@@ -2150,4 +2166,5 @@ INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_12_30_140000_add_p
 INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_12_30_150000_plan_usual_communion_on_the_rota',127);
 INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_12_31_120000_add_morning_slot_switches_to_the_rota',128);
 INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_12_31_160000_create_rota_series_tables',129);
+INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_12_31_170000_create_rota_service_orders_table',130);
 INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_12_31_100000_add_chain_attempt_to_media_processing_logs_table',128);
