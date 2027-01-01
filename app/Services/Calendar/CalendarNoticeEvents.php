@@ -114,7 +114,8 @@ class CalendarNoticeEvents
 
         return match (true) {
             $event->status === CalendarEventStatus::Cancelled => NoticeEventState::Off,
-            CalendarTitle::saysItIsOff($event->title, $names) => NoticeEventState::Off,
+            // A cancellation that is itself not confirmed is only a doubt.
+            $event->status === CalendarEventStatus::Confirmed && CalendarTitle::saysItIsOff($event->title, $names) => NoticeEventState::Off,
             CalendarTitle::isUnclear($event->title) => NoticeEventState::Unclear,
             $event->status !== CalendarEventStatus::Confirmed => NoticeEventState::Tentative,
             default => NoticeEventState::On,

@@ -7,6 +7,7 @@ namespace Tests\Feature\Console;
 use App\Models\Song;
 use App\Models\SongAuthor;
 use App\Models\SongBook;
+use App\Models\SongScriptureReference;
 use App\Services\Song\SongCatalogSyncService;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -80,6 +81,19 @@ class SyncSongsCommandTest extends TestCase
             'song_book_id' => $modernBook->id,
             'entry' => '15',
         ]);
+    }
+
+    #[Test]
+    public function importing_again_keeps_the_passages_linked_to_each_song(): void
+    {
+        $path = $this->createSourceSqlite();
+        $this->artisan('service-tracking:sync-songs', ['--path' => $path])->assertExitCode(0);
+        $links = Song::query()->get()->map(fn (Song $song): SongScriptureReference => SongScriptureReference::factory()->create(['song_id' => $song->id]));
+
+        $this->artisan('service-tracking:sync-songs', ['--path' => $path])->assertExitCode(0);
+
+        $this->assertCount(3, $links);
+        $links->each(fn (SongScriptureReference $link) => $this->assertSame($link->song_id, $link->fresh()?->song_id));
     }
 
     #[Test]

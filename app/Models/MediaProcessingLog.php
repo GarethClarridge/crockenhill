@@ -14,6 +14,7 @@ use App\Data\HistoricStagingContext;
 use App\Data\ProcessingManualReviewMetadata;
 use App\Data\ProcessingMetadata;
 use App\Data\ProcessingMetadataCast;
+use App\Data\RecordedParts;
 use App\Data\SermonAnalysis;
 use App\Data\SermonAnalysisCast;
 use App\Data\ServiceSermonAbsence;
@@ -40,6 +41,7 @@ use App\Services\Processing\ProcessingRunOrchestrator;
 use App\Services\Processing\SermonMetadataIntegrationService;
 use App\Services\Sermon\BetterSermonRecording;
 use App\Services\Sermon\SermonCandidateConfidenceService;
+use App\Support\MediaAssetPath;
 use App\Support\MediaProcessingVersion;
 use App\Support\ServiceArtifactDisk;
 use Database\Factories\MediaProcessingLogFactory;
@@ -51,6 +53,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
@@ -95,6 +98,7 @@ use InvalidArgumentException;
  * @property string|null $queue_name
  * @property string|null $job_id
  * @property int|null $attempt_count
+ * @property int $chain_attempt
  * @property Carbon|null $started_at
  * @property Carbon|null $completed_at
  * @property bool $is_degraded_completion
@@ -113,6 +117,9 @@ class MediaProcessingLog extends Model
 {
     /** @use HasFactory<MediaProcessingLogFactory> */
     use HasFactory;
+
+    /** `processing_metadata` key: the files the recording was uploaded in, when there was more than one. */
+    public const RECORDED_PARTS_KEY = 'recorded_parts';
 
     public const VIDEO_PROCESSING_MODE_FULL_VIDEO = 'full_video';
 
@@ -646,6 +653,16 @@ class MediaProcessingLog extends Model
     public function isCancelled(): bool
     {
         return $this->status === ProcessingStatus::Cancelled;
+    }
+
+    /**
+     * Whether what this run makes stays private until it is released, rather than being published at
+     * the end of the run: every run of the import, and any run where the sermon disk only holds media
+     * ({@see MediaAssetPath::holdingDisk()}).
+     */
+    public function resultsAwaitRelease(): bool
+    {
+        return $this->historic_import_operation_id !== null || MediaAssetPath::holdingDisk() !== null;
     }
 
     public function historicImportJobKey(): ?string
@@ -1698,26 +1715,31 @@ class MediaProcessingLog extends Model
      *
      * The mutation receives the fresh array and returns the array to store, so a
      * writer that removes a key expresses that as plainly as one that sets it.
-     * The re-read narrows the window rather than closing it; these writes are
-     * infrequent and sequential within a step, and a genuinely concurrent writer
-     * still needs a column-level merge.
-     *
-     * Public because the writers that still need converting are not all on this
-     * model: roughly thirty job- and service-level sites still read
-     * `processing_metadata`, mutate the array and save a held instance, and each
-     * is the same lost update waiting to happen. They convert to this.
+     * The row stays locked from the read to the save, so two writers at once
+     * each keep the other's part. Every write to a stored run's metadata goes
+     * through here; `ProcessingMetadataWritersTest` refuses a new one that does
+     * not (#1506).
      *
      * @param  callable(array<string, mixed>): array<string, mixed>  $mutate
+     * @param  array<string, mixed>  $attributes  Other columns to save with it
      */
-    public function writeProcessingMetadata(callable $mutate): void
+    public function writeProcessingMetadata(callable $mutate, array $attributes = []): void
     {
-        $stored = $this->exists
-            ? static::query()->whereKey($this->getKey())->first()?->processing_metadata?->toArray()
-            : null;
+        DB::transaction(function () use ($mutate, $attributes): void {
+            $stored = $this->exists
+                ? static::query()->whereKey($this->getKey())->lockForUpdate()->first()
+                : null;
 
-        $metadata = $mutate($stored ?? $this->processing_metadata?->toArray() ?? []);
+            if ($stored !== null) {
+                // Compared with the row rather than with this copy, or a change that puts back what
+                // this copy last read would look like no change and never be saved.
+                $this->original['processing_metadata'] = $stored->getRawOriginal('processing_metadata');
+            }
 
-        $this->forceFill(['processing_metadata' => $metadata])->save();
+            $metadata = $mutate(($stored ?? $this)->processing_metadata?->toArray() ?? []);
+
+            $this->forceFill([...$attributes, 'processing_metadata' => $metadata])->save();
+        });
     }
 
     /**
@@ -2316,6 +2338,19 @@ class MediaProcessingLog extends Model
         });
     }
 
+    /**
+     * The files this run's recording was uploaded in, when there was more than one, in playing order.
+     */
+    public function recordedParts(): ?RecordedParts
+    {
+        return RecordedParts::fromArray(data_get($this->processing_metadata?->toArray(), self::RECORDED_PARTS_KEY));
+    }
+
+    public function awaitsJoiningOfParts(): bool
+    {
+        return $this->recordedParts()?->joined === false;
+    }
+
     public function canUseManualSermonReview(): bool
     {
         return $this->usesSegmentationPipeline();
@@ -2463,6 +2498,8 @@ class MediaProcessingLog extends Model
         if (filled($this->source_file_path)) {
             $tempFiles[] = (string) $this->source_file_path;
         }
+
+        array_push($tempFiles, ...($this->recordedParts()?->paths() ?? []));
 
         if (filled($this->enhanced_audio_file_path)) {
             $tempFiles[] = (string) $this->enhanced_audio_file_path;

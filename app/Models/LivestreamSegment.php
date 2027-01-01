@@ -247,14 +247,6 @@ class LivestreamSegment extends Model
         );
     }
 
-    public static function getLongestSpeechSegment(int $processingLogId): ?self
-    {
-        return static::query()->where('media_processing_log_id', $processingLogId)
-            ->speech()
-            ->orderByRaw('(end_time - start_time) DESC')
-            ->first();
-    }
-
     /**
      * @return array<string, list<string|ValidationRule|\Stringable>>
      */

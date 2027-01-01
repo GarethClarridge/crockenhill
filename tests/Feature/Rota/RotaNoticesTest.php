@@ -179,6 +179,7 @@ class RotaNoticesTest extends TestCase
             'cancelled in Google' => [['status' => 'cancelled'], 'Not on: Prayer meeting, Wednesday 13 January at 7:30pm'],
             'perhaps cancelled' => [['title' => 'Prayer meeting cancelled?'], 'Check first: the calendar says “Prayer meeting cancelled?”, Wednesday 13 January at 7:30pm, at the church'],
             'not cancelled' => [['title' => 'Prayer meeting not cancelled'], 'Check first: the calendar says “Prayer meeting not cancelled”, Wednesday 13 January at 7:30pm, at the church'],
+            'tentatively off' => [['title' => 'No prayer meeting', 'status' => 'tentative'], 'Check first: the calendar says “No prayer meeting”, Wednesday 13 January at 7:30pm, at the church'],
             'tentative' => [['status' => 'tentative'], 'To be confirmed: Prayer meeting, Wednesday 13 January at 7:30pm, at the church'],
         ];
     }
@@ -464,6 +465,16 @@ class RotaNoticesTest extends TestCase
         $this->travel(25)->hours();
         $this->page()->assertSeeHtml('data-notices-warning')->assertSee('last copied in full on 30 December at 12:00pm')->assertSee(self::PRAYERS);
         $this->assertSame([self::PRAYERS], $this->texts());
+    }
+
+    /** A sync that left out an event without knowing its day keeps no record of what it copied. */
+    #[Test]
+    public function a_sync_with_no_record_of_what_it_left_out_warns(): void
+    {
+        $this->sync($this->prayerMeetings());
+        CalendarSync::query()->delete();
+
+        $this->page()->assertSee('could not all be copied')->assertSee(self::PRAYERS);
     }
 
     #[Test]

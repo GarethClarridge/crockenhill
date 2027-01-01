@@ -29,6 +29,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Log;
 use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\Attributes\TestWith;
 use Tests\TestCase;
 
 class LivestreamChurchServiceProjectionServiceTest extends TestCase
@@ -1296,16 +1297,15 @@ class LivestreamChurchServiceProjectionServiceTest extends TestCase
     }
 
     #[Test]
-    public function test_a_historic_livestream_carries_transcript_observability_into_the_source_revision(): void
+    #[TestWith([[]])]
+    #[TestWith([['historic_import' => ['tag' => 'livestream', 'corroboration_grade' => 'full']]])]
+    public function test_a_livestream_carries_transcript_observability_into_the_source_revision(array $lane): void
     {
         $windows = [['start' => 0.0, 'end' => 1200.0, 'reason' => 'retranscription_failed']];
         $log = $this->createProcessingLog('2026-03-23', SermonService::Morning);
         $log->forceFill([
             'processing_metadata' => [
-                'historic_import' => [
-                    'tag' => 'livestream',
-                    'corroboration_grade' => 'full',
-                ],
+                ...$lane,
                 'service_transcript_unobservable_windows' => $windows,
             ],
         ])->saveQuietly();
@@ -1353,7 +1353,7 @@ class LivestreamChurchServiceProjectionServiceTest extends TestCase
         $this->assertNull($record->processing_fingerprint['corroboration_grade']);
     }
 
-    /** An ordinary weekly upload gains neither key, so nothing about weekly processing changes. */
+    /** An ordinary weekly upload heard throughout gains no key, so its revision is unchanged. */
     #[Test]
     public function test_an_ordinary_livestream_revision_carries_no_historic_corroboration_keys(): void
     {
@@ -1372,6 +1372,7 @@ class LivestreamChurchServiceProjectionServiceTest extends TestCase
 
         $this->assertArrayNotHasKey('historic_import', $record->processing_fingerprint);
         $this->assertArrayNotHasKey('corroboration_grade', $record->processing_fingerprint);
+        $this->assertArrayNotHasKey('transcript_unobservable_windows', $record->processing_fingerprint);
     }
 
     /**

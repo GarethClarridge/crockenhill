@@ -73,6 +73,27 @@
                             </div>
                         @endif
                     </dl>
+
+                    @if ($passages->isNotEmpty())
+                        <div class="space-y-2">
+                            <h2 class="text-sm font-semibold text-gray-700">Bible passages</h2>
+                            <ul class="flex flex-wrap gap-2">
+                                @foreach ($passages as $passage)
+                                    <li>
+                                        <x-button
+                                            :link="route('church.songs.index', ['q' => $passage->reference, 'range' => 'all'])"
+                                            variant="outline"
+                                            size="sm"
+                                            inline
+                                            :aria-label="'Find songs for '.$passage->reference"
+                                        >
+                                            {{ $passage->reference }}
+                                        </x-button>
+                                    </li>
+                                @endforeach
+                            </ul>
+                        </div>
+                    @endif
                 </div>
 
                 <div class="w-full max-w-sm">

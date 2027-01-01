@@ -509,19 +509,22 @@ class UnifiedMediaProcessorTest extends TestCase
     }
 
     #[Test]
-    public function it_marks_unknown_audio_retry_steps_for_manual_review(): void
+    public function it_retries_an_audio_run_whose_sermon_record_could_not_be_made(): void
     {
+        Bus::fake();
         $log = MediaProcessingLog::factory()->audio()->failed()->create([
             'current_step' => 'creating_sermon_record_failed',
         ]);
 
+        $this->pipelineBuilder
+            ->method('buildAudioPipeline')
+            ->willReturn([new AudioStubJob, new AudioStubJob, new AudioStubJob]);
+
         $result = $this->processor->retry($log->processing_id);
 
         $this->assertTrue($result->success);
-
-        $log->refresh();
-        $this->assertSame(ProcessingStatus::Failed, $log->status);
-        $this->assertSame('manual_review_required', $log->current_step);
+        $this->assertSame(ProcessingStatus::Pending, $log->refresh()->status);
+        Bus::assertDispatched(AudioStubJob::class, 1);
     }
 
     #[Test]

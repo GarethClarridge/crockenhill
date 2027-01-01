@@ -189,7 +189,9 @@ class EditRotaNotices extends Component
             return 'The church calendar has not been copied in full yet, so check these against it.';
         }
 
-        if (CalendarSync::query()->first()?->failedBetween($sunday->date->toDateString(), SundayNotices::lastDay($sunday)->toDateString())) {
+        // No record at all means the last sync could not tell which days it left something out on.
+        $sync = CalendarSync::query()->first();
+        if ($sync === null || $sync->failedBetween($sunday->date->toDateString(), SundayNotices::lastDay($sunday)->toDateString())) {
             return 'This month’s events could not all be copied from the church calendar, so check these against it.';
         }
 

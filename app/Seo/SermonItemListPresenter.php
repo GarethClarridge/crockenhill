@@ -10,6 +10,9 @@ use App\Services\Sermon\SermonExposurePolicy;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 
+/**
+ * @phpstan-import-type ListSermonView from SermonViewPresenter
+ */
 class SermonItemListPresenter
 {
     public function __construct(
@@ -30,12 +33,12 @@ class SermonItemListPresenter
     {
         /** @var Collection<int, Sermon> $flatSermons */
         $flatSermons = $sermons->flatten(1)->filter(
-            fn (Sermon $sermon): bool => app(SermonExposurePolicy::class)->isTypePublic($sermon->content_type),
+            fn (mixed $sermon): bool => $sermon instanceof Sermon && app(SermonExposurePolicy::class)->isTypePublic($sermon->content_type),
         );
 
-        $orgName = (string) config('church.name');
+        $orgName = config()->string('church.name');
         $logoUrl = asset('images/Primary.png');
-        $appUrl = (string) config('app.url');
+        $appUrl = config()->string('app.url');
         $orgId = $appUrl.'/#organization';
 
         $publisher = $this->buildPublisher($orgName, $logoUrl, $orgId);
@@ -100,7 +103,7 @@ class SermonItemListPresenter
     }
 
     /**
-     * @param  array<string, mixed>  $sermonView
+     * @param  ListSermonView  $sermonView
      * @param  array<string, mixed>  $worksFor
      * @return array<string, mixed>
      */
@@ -123,7 +126,7 @@ class SermonItemListPresenter
     }
 
     /**
-     * @param  array<string, mixed>  $sermonView
+     * @param  ListSermonView  $sermonView
      * @param  array<string, mixed>  $author
      * @param  array<string, mixed>  $publisher
      * @param  array<string, mixed>  $contentLocation
@@ -197,7 +200,7 @@ class SermonItemListPresenter
     }
 
     /**
-     * @param  array<string, mixed>  $sermonView
+     * @param  ListSermonView  $sermonView
      * @param  array<string, mixed>  $author
      * @param  array<string, mixed>  $publisher
      * @return array<string, mixed>
@@ -230,7 +233,7 @@ class SermonItemListPresenter
     }
 
     /**
-     * @param  array<string, mixed>  $sermonView
+     * @param  ListSermonView  $sermonView
      * @param  array<string, mixed>  $author
      * @param  array<string, mixed>  $publisher
      * @return array<string, mixed>

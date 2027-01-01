@@ -361,6 +361,10 @@ final class SongMusicEdges
             if ($window['speech'] >= self::TALKING) {
                 $last = $window['music'] < self::NO_MUSIC || $this->musicBetween($notes, $window['start'], $window['end']) < self::LEAST_MUSIC_TAKEN_IN ? $index : $last;
             } elseif ($index > $at && max($window['singing'], $window['choir'] ?? 1.0) >= self::NO_SINGING_YET) {
+                // Talking alone on both sides: it was still the talking (336017, a verse read aloud), not the song.
+                if ($this->isTalkingAlone($timeline, $index - 1) && $this->isTalkingAlone($timeline, $index + 1)) {
+                    continue;
+                }
                 break;
             } elseif ($index > $at && $this->holdsMusic($timeline, $index)) {
                 $settled++;
@@ -468,6 +472,15 @@ final class SongMusicEdges
     private function isMusicBeforeTalking(AudioTimeline $timeline, int $window): bool
     {
         return $this->holdsMusic($timeline, $window) && $timeline->windows[$window]['speech'] < self::TALKING;
+    }
+
+    /** Whether someone is plainly talking in a window that holds no music and no singing. */
+    private function isTalkingAlone(AudioTimeline $timeline, int $window): bool
+    {
+        $scores = $timeline->windows[$window] ?? null;
+
+        return $scores !== null && $scores['speech'] >= self::TALKING && $scores['music'] < self::NO_MUSIC
+            && max($scores['singing'], $scores['choir'] ?? 1.0) < self::NO_SINGING_YET;
     }
 
     private function isMusicAlone(AudioTimeline $timeline, int $window): bool

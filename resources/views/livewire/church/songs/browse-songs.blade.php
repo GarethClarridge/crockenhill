@@ -10,7 +10,7 @@
         <div class="mx-auto max-w-2xl">
             <x-input
                 wire:model.live.debounce.500ms="search"
-                placeholder="Search songs, authors, lyrics…"
+                placeholder="{{ config('songs.scripture.enabled') ? 'Search songs, authors, lyrics or a Bible passage…' : 'Search songs, authors, lyrics…' }}"
                 aria-label="Search songs"
                 icon="magnifying-glass"
                 clearable
@@ -77,10 +77,43 @@
     {{-- Results area --}}
     <div id="song-results" tabindex="-1" class="focus:outline-none" wire:loading.class="opacity-60 pointer-events-none" wire:target="search, range, notInPraise" aria-busy="false" wire:loading.attr="aria-busy">
 
+        @php
+            $recentOnly = $selectedRange === \App\Services\Public\PublicSongCatalogService::RANGE_RECENT;
+        @endphp
+
+        {{-- What a Bible passage search found --}}
+        @if ($passageLabel !== null && $songs->isNotEmpty())
+            <p class="pb-6 text-center text-gray-700" role="status">
+                @if ($linkedCount > 0)
+                    {{ $linkedCount }} {{ \Illuminate\Support\Str::plural('song', $linkedCount) }}{{ $recentOnly ? ' sung in the last 3 years' : '' }} linked to {{ $passageLabel }}{{ $songs->total() > $linkedCount ? ', then songs that match your words' : '' }}.
+                @else
+                    No songs{{ $recentOnly ? ' sung in the last 3 years' : '' }} are linked to {{ $passageLabel }}. These songs match your words.
+                @endif
+            </p>
+        @endif
+
         {{-- Empty state --}}
         @if ($songs->isEmpty())
             <section class="pt-2">
-                @if ($search !== '')
+                @if ($passageLabel !== null)
+                    <x-empty-state
+                        icon="book-open"
+                        :title="'No songs found for '.$passageLabel"
+                        :description="$recentOnly
+                            ? 'No songs sung in the last 3 years are linked to this passage. Try all time, or search for words from it.'
+                            : 'No songs are linked to this passage yet. Try searching for words from it.'"
+                    >
+                        @if ($recentOnly)
+                            <x-form-button type="button" variant="outline" size="sm" icon="clock" wire:click="$set('range', '{{ \App\Services\Public\PublicSongCatalogService::RANGE_ALL }}')">
+                                Show all time
+                            </x-form-button>
+                        @else
+                            <x-form-button type="button" variant="outline" size="sm" icon="x-mark" wire:click="$set('search', '')">
+                                Clear search
+                            </x-form-button>
+                        @endif
+                    </x-empty-state>
+                @elseif ($search !== '')
                     <x-empty-state
                         icon="magnifying-glass"
                         title="No songs match your search"
@@ -150,6 +183,13 @@
                                 <li class="flex items-center">
                                     <x-heroicon-o-book-open class="h-5 w-5 mr-2 text-gray-500 shrink-0" aria-hidden="true" />
                                     <span>{{ $bookEntries }}</span>
+                                </li>
+                                @endif
+
+                                @if ($passageLabel !== null && $song->scriptureReferences->isNotEmpty())
+                                <li class="flex items-center">
+                                    <x-heroicon-o-bookmark class="h-5 w-5 mr-2 text-gray-500 shrink-0" aria-hidden="true" />
+                                    <span>Linked to {{ \App\Models\SongScriptureReference::uniquePassages($song->scriptureReferences)->pluck('reference')->implode(', ') }}</span>
                                 </li>
                                 @endif
 

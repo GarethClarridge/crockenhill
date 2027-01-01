@@ -29,11 +29,14 @@ use App\Jobs\SubmitToProcessing;
 use App\Jobs\TranscribeOutputEdges;
 use App\Models\MediaProcessingLog;
 use App\Models\ServiceSection;
+use App\Services\Processing\ProcessingRunOrchestrator;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Storage;
 use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\Attributes\TestWith;
 use Tests\Concerns\CreatesHistoricImportOperations;
 use Tests\TestCase;
 
@@ -52,6 +55,30 @@ class RedetectRecoveredStructureCommandTest extends TestCase
         Config::set('media-processing.storage.temp_disk', 'local');
         Config::set('media-processing.storage.transcript_disk', 'local');
         Config::set('media-processing.storage.sermon_disk', 'local');
+    }
+
+    /** #1503: a weekly run's structure may be found again on the same grounds, and refused on the same ones. */
+    #[Test]
+    #[TestWith([true, 5_855, true, null])]
+    #[TestWith([false, 5_855, true, 'TRANSCRIPT_UNCHANGED'])]
+    #[TestWith([true, 0, true, 'RECOVERY_ADDED_NOTHING'])]
+    #[TestWith([true, 5_855, false, 'SOURCE_UNAVAILABLE'])]
+    public function weekly_and_historic_runs_are_redetected_on_the_same_grounds(bool $replayed, int $words, bool $source, ?string $refusal): void
+    {
+        foreach ([false, true] as $historic) {
+            $log = $this->replayedRun($replayed, wordsRecovered: $words);
+            if (! $historic) {
+                $log->forceFill([
+                    'historic_import_operation_id' => null,
+                    'processing_metadata' => Arr::except($log->processing_metadata->toArray(), 'historic_import'),
+                ])->save();
+            }
+            if (! $source) {
+                Storage::disk('local')->delete(self::SOURCE);
+            }
+
+            $this->assertSame($refusal, app(ProcessingRunOrchestrator::class)->structureRedetectionRefusal($log->fresh())['code'] ?? null);
+        }
     }
 
     #[Test]
