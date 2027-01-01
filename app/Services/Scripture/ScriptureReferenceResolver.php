@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace App\Services\Scripture;
 
-use App\Data\VerseRange;
 use App\Data\ScriptureSpan;
+use App\Data\VerseRange;
 use TechWilk\BibleVerseParser\BiblePassage;
 use TechWilk\BibleVerseParser\BiblePassageParser;
 use TechWilk\BibleVerseParser\BibleReference;
