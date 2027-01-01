@@ -159,6 +159,14 @@ class WeeklyMeetingCalendar
 
         [$weekday, $start] = explode(' ', $slot);
 
+        // The series is moving to another day, but not yet: which day this week's meeting is on is not certain.
+        $pastDays = $past->slice(-self::PAST_SAMPLE)->map(fn (CalendarEvent $event): int => $event->start_datetime->isoWeekday())->unique();
+        $firstAtSlot = $atSlot->first();
+        if ($pastDays->count() === 1 && $pastDays->first() !== (int) $weekday && $firstAtSlot !== null
+            && $firstAtSlot->start_datetime->toDateString() > CarbonImmutable::parse($today)->endOfWeek(CarbonInterface::SUNDAY)->toDateString()) {
+            return null;
+        }
+
         return new UsualMeetingSlot(
             $group,
             (int) $weekday,
@@ -184,9 +192,17 @@ class WeeklyMeetingCalendar
             && $this->isInSeriesOf($event, $slug, $usual->group)
             && $this->isRunning($event));
         // A date the sync left out an event on may have an old copy of it, so it is not given as the return.
-        $backOn = $next === null || $sync->skipped($next->start_datetime->toDateString()) ? null : $this->ukDay($next);
+        $isReturnInDoubt = $next !== null && ($sync->skipped($next->start_datetime->toDateString())
+            || $this->events->contains(fn (CalendarEvent $event): bool => $event->seriesId() === null
+                && $event->start_datetime->toDateString() === $next->start_datetime->toDateString()
+                && $this->mentions($event, $slug, $usual)
+                && $this->isCancelled($event, $slug)));
+        $backOn = $next === null || $isReturnInDoubt ? null : $this->ukDay($next);
+        // In the week of the return, the returning event itself is not a sign of anything else.
+        $returnWeek = $backOn?->startOfWeek(CarbonInterface::MONDAY);
         for ($between = $date->addWeek(); $backOn !== null && $between->lt($backOn); $between = $between->addWeek()) {
-            if ($sync->skippedBetween($between->startOfWeek(CarbonInterface::MONDAY)->toDateString(), $between->endOfWeek(CarbonInterface::SUNDAY)->toDateString()) || $this->mayBeOn($between, $slug, $usual)) {
+            if ($sync->skippedBetween($between->startOfWeek(CarbonInterface::MONDAY)->toDateString(), $between->endOfWeek(CarbonInterface::SUNDAY)->toDateString())
+                || ($between->startOfWeek(CarbonInterface::MONDAY)->lt($returnWeek) && $this->mayBeOn($between, $slug, $usual))) {
                 $backOn = null;
             }
         }
