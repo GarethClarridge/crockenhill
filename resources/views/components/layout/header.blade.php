@@ -6,7 +6,7 @@
   $isCommunitySection = request()->is('community') || request()->is('community/*');
   $isSearch = request()->routeIs('search');
   $isMembersSection = request()->is('church/members', 'church/members/*', 'login', 'register', 'member-approval');
-  $membersLink = $user ? route('members.home') : route('login');
+  $membersLink = $user ? route('members.home', absolute: false) : route('login', absolute: false);
   $membersLabel = $user ? "Members' area" : "Members' log in";
 @endphp
 
