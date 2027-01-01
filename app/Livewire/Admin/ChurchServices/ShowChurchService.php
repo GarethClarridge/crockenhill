@@ -6,6 +6,7 @@ namespace App\Livewire\Admin\ChurchServices;
 
 use App\Actions\ConfirmLivestreamSermonSegment;
 use App\Actions\DeleteLivestreamUpload;
+use App\Actions\RetryFailedRecording;
 use App\Actions\ServiceReview\AnswerServiceStructureEnsembleQuestion;
 use App\Actions\ServiceReview\ConfirmNoSermon;
 use App\Actions\ServiceReview\MergeInterruptedTalk;
@@ -1163,6 +1164,27 @@ class ShowChurchService extends Component
                 ? 'Selected evidence saved. Remaining proposals still need review.'
                 : 'Selected evidence reviewed. Source records and proposal history were preserved.',
         );
+    }
+
+    public function retryRecording(int $processingLogId, RetryFailedRecording $retryFailedRecording): void
+    {
+        $this->authorizeAdmin();
+
+        $processingLog = MediaProcessingLog::query()->find($processingLogId);
+
+        if (! $processingLog instanceof MediaProcessingLog || ! $this->processingLogMatchesService($processingLog)) {
+            $this->error('This recording does not belong to this service.');
+
+            return;
+        }
+
+        $result = $retryFailedRecording->execute($processingLog, (int) Auth::id());
+
+        if ($result->success) {
+            $this->success('Processing has started again.');
+        } else {
+            $this->error($result->message);
+        }
     }
 
     public function deleteUpload(int $processingLogId): Redirector|RedirectResponse|null

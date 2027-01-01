@@ -640,6 +640,18 @@ class MediaProcessingLog extends Model
         return $this->status === ProcessingStatus::Failed;
     }
 
+    /**
+     * Whether an admin page offers to retry this run: it failed, and a retry is what it needs. A run held
+     * for a person is stored as failed too, but waits for an answer; an excluded or retired one is finished with.
+     */
+    public function canBeRetriedByAdmin(): bool
+    {
+        return $this->isFailed()
+            && $this->current_step !== 'manual_review_required'
+            && ! $this->isExcluded()
+            && ! $this->isRetired();
+    }
+
     public function isProcessing(): bool
     {
         return $this->status === ProcessingStatus::Processing;

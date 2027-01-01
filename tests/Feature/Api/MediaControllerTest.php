@@ -267,6 +267,18 @@ class MediaControllerTest extends TestCase
         $this->assertEquals(ProcessingStatus::Pending, $log->fresh()->status);
     }
 
+    #[Test]
+    public function a_retry_that_did_not_start_is_not_reported_as_started(): void
+    {
+        $log = MediaProcessingLog::factory()->audio()->completed()->create();
+
+        $this->actingAs($this->admin)
+            ->postJson("/api/media/processing/{$log->processing_id}/retry")
+            ->assertStatus(422)
+            ->assertJsonPath('success', false)
+            ->assertJsonPath('error_code', 'PROCESSING_NOT_FAILED');
+    }
+
     // --- confirmSegment() ---
 
     #[Test]

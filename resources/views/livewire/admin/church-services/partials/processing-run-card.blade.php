@@ -18,6 +18,22 @@
         <p class="text-sm text-gray-500">We couldn’t identify any parts of this recording.</p>
     @endif
 
+    @if($run->canBeRetriedByAdmin())
+        <div class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3">
+            <p class="min-w-0 break-words text-sm text-rose-800">Processing stopped. {{ $run->operatorFailureMessage() }}</p>
+            <x-form-button
+                type="button"
+                variant="primary"
+                size="sm"
+                wire:click="retryRecording({{ $run->id }})"
+                wire:target="retryRecording({{ $run->id }})"
+                loading-label="Starting..."
+            >
+                Try again
+            </x-form-button>
+        </div>
+    @endif
+
     @include('livewire.admin.church-services.partials.service-flow', [
         'serviceFlow' => $processingRunView->serviceFlow,
     ])
