@@ -133,14 +133,15 @@ class RecordSermonWithoutRecording
                 ...($withdrawnVideo === null ? [] : ['video_file_path' => null]),
                 'recording_metadata' => [
                     ...($sermon->recording_metadata ?? []),
-                    'no_recording' => array_filter([
+                    // Another silent copy does not undo what a person confirmed about an earlier file.
+                    'no_recording' => [...($sermon->recording_metadata['no_recording'] ?? []), ...array_filter([
                         'reason' => $reason->value,
                         'recorded_at' => now()->toIso8601String(),
                         'fact_sources' => array_map(static fn (array $fact): string => $fact['source'], $facts),
                         'previous_audio_file_path' => $withdrawn,
                         'previous_video_file_path' => $withdrawnVideo,
                         'confirmed' => $confirmedUnplayable,
-                    ], static fn (mixed $value): bool => $value !== null),
+                    ], static fn (mixed $value): bool => $value !== null)],
                 ],
             ])->save();
 
