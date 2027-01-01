@@ -929,6 +929,7 @@ CREATE TABLE `member_emails` (
   `id` bigint unsigned NOT NULL AUTO_INCREMENT,
   `email` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
   `source` varchar(20) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `make_admin` tinyint(1) NOT NULL DEFAULT '0',
   `added_by_user_id` int unsigned DEFAULT NULL,
   `created_at` timestamp NULL DEFAULT NULL,
   `updated_at` timestamp NULL DEFAULT NULL,
@@ -2278,3 +2279,4 @@ INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_12_31_100000_creat
 INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_12_31_100000_add_chain_attempt_to_media_processing_logs_table',128);
 INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2027_01_01_200000_create_member_emails_table',133);
 INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2027_01_01_200100_add_member_approval_request_to_users_table',133);
+INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2027_01_01_210000_add_make_admin_to_member_emails_table',134);

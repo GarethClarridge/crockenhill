@@ -8,12 +8,15 @@ use App\Enums\MemberEmailSource;
 use App\Livewire\Admin\Members\ManageMemberList;
 use App\Livewire\Admin\Users\CreateUser;
 use App\Livewire\Admin\Users\EditUser;
-use App\Livewire\Admin\Users\ListUsers;
 use App\Models\MemberEmail;
 use App\Models\User;
+use Illuminate\Auth\Events\Verified;
 use Illuminate\Auth\Notifications\VerifyEmail;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\URL;
 use Livewire\Features\SupportTesting\Testable;
 use Livewire\Livewire;
 use PHPUnit\Framework\Attributes\Test;
@@ -216,7 +219,7 @@ class ManageMemberListTest extends TestCase
     {
         $user = User::factory()->create();
 
-        Livewire::test(ListUsers::class)->call('toggleAdmin', $user)->assertDispatched('notify', type: 'error');
+        Livewire::test(ManageMemberList::class)->call('setAdmin', $user->email, true)->assertDispatched('notify', type: 'error');
         Livewire::test(EditUser::class, ['user' => $user])->set('isAdmin', true)->call('save')->assertHasErrors('isAdmin');
         Livewire::test(CreateUser::class)
             ->set('name', 'New Admin')->set('email', 'new-admin@example.com')
@@ -225,8 +228,136 @@ class ManageMemberListTest extends TestCase
         $this->assertFalse($user->refresh()->is_admin);
 
         MemberEmail::factory()->create(['email' => $user->email]);
-        Livewire::test(ListUsers::class)->call('toggleAdmin', $user);
+        Livewire::test(ManageMemberList::class)->call('setAdmin', $user->email, true);
         $this->assertTrue($user->refresh()->is_admin);
+    }
+
+    #[Test]
+    public function somebody_can_be_made_an_admin_before_they_sign_up(): void
+    {
+        Livewire::test(ManageMemberList::class)
+            ->set('newEmail', 'Early@Example.com')->set('newIsAdmin', true)->call('addEmail')->assertHasNoErrors()
+            ->assertSet('newIsAdmin', false)
+            ->assertSee('Admin once they confirm their address');
+
+        $user = User::factory()->create(['email' => 'early@example.com', 'email_verified_at' => null]);
+        $this->assertFalse($user->is_admin, 'Signing up is not enough: anybody can type this address.');
+
+        $link = URL::temporarySignedRoute('verification.verify', now()->addHour(), ['id' => $user->id, 'hash' => sha1($user->email)]);
+        $this->actingAs($user)->get($link)->assertRedirect();
+        $this->assertTrue($user->refresh()->canAccessAdmin());
+
+        // The decision is used up, so confirming again cannot undo a later one.
+        $this->actingAs($this->admin);
+        Livewire::test(ManageMemberList::class)->call('setAdmin', $user->email, false);
+        $user->refresh()->forceFill(['email_verified_at' => null])->save();
+        $this->actingAs($user)->get($link)->assertRedirect();
+        $this->assertFalse($user->refresh()->is_admin);
+    }
+
+    #[Test]
+    public function an_advance_admin_can_be_taken_back_or_dropped_with_the_address(): void
+    {
+        $entry = MemberEmail::factory()->create(['email' => 'early@example.com']);
+        $page = Livewire::test(ManageMemberList::class)->call('setAdmin', 'early@example.com', true);
+        $this->assertTrue($entry->refresh()->make_admin);
+
+        $page->call('setAdmin', 'early@example.com', false);
+        $this->assertFalse($entry->refresh()->make_admin);
+
+        $page->call('setAdmin', 'early@example.com', true)->call('removeEmail', $entry)->call('approveAccount', $this->admin);
+        $page->set('newEmail', 'early@example.com')->call('addEmail');
+        $user = User::factory()->create(['email' => 'early@example.com']);
+        event(new Verified($user));
+        $this->assertFalse($user->refresh()->is_admin);
+
+        $page->call('setAdmin', 'stranger@example.com', true)->assertDispatched('notify', type: 'error');
+    }
+
+    #[Test]
+    public function an_advance_admin_is_read_under_the_lock_that_grants_it(): void
+    {
+        MemberEmail::factory()->create(['email' => 'early@example.com', 'make_admin' => true]);
+        $user = User::factory()->create(['email' => 'early@example.com']);
+        DB::enableQueryLog();
+
+        event(new Verified($user));
+
+        $reads = collect(DB::getQueryLog())->pluck('query')->filter(fn (string $sql): bool => str_starts_with($sql, 'select') && str_contains($sql, 'from `member_emails`'));
+        $this->assertTrue($user->refresh()->is_admin);
+        $this->assertNotEmpty($reads);
+        $this->assertSame([], $reads->reject(fn (string $sql): bool => str_ends_with($sql, 'for update'))->values()->all(), 'An unlocked read could restore admin rights that were just taken back.');
+    }
+
+    #[Test]
+    public function the_account_form_shows_and_settles_an_advance_admin(): void
+    {
+        Notification::fake();
+        $entry = MemberEmail::factory()->create(['email' => 'early@example.com', 'make_admin' => true]);
+        $user = User::factory()->create(['email' => 'early@example.com', 'email_verified_at' => null]);
+
+        Livewire::test(EditUser::class, ['user' => $user])->assertSet('isAdmin', true)
+            ->set('isAdmin', false)->call('save')->assertHasNoErrors();
+        $this->assertFalse($entry->refresh()->make_admin);
+        $user->refresh()->markEmailAsVerified();
+        event(new Verified($user));
+        $this->assertFalse($user->refresh()->is_admin);
+
+        $entry->update(['make_admin' => true]);
+        Livewire::test(EditUser::class, ['user' => $user])->set('email', 'moved@example.com')->set('isAdmin', false)->call('save')->assertHasNoErrors();
+        $this->assertFalse($entry->refresh()->make_admin, 'The old address must not keep the decision.');
+    }
+
+    #[Test]
+    public function an_account_created_already_confirmed_keeps_an_advance_decision(): void
+    {
+        MemberEmail::factory()->create(['email' => 'early@example.com', 'make_admin' => true]);
+
+        Livewire::test(CreateUser::class)
+            ->set('name', 'Early Admin')->set('email', 'early@example.com')
+            ->set('password', 'StrongPass123!@#Unique')->set('passwordConfirmation', 'StrongPass123!@#Unique')
+            ->set('sendVerification', false)->call('save')->assertHasNoErrors();
+
+        $this->assertTrue(User::query()->where('email', 'early@example.com')->firstOrFail()->canAccessAdmin());
+    }
+
+    #[Test]
+    public function everybody_is_in_one_list_that_can_be_searched_and_narrowed(): void
+    {
+        MemberEmail::factory()->create(['email' => 'later@example.com']);
+        User::factory()->create(['name' => 'Under_score', 'email' => 'guest@example.com', 'email_verified_at' => null]);
+
+        $shown = fn (string $search, string $group): array => array_column(
+            Livewire::withQueryParams(['search' => $search, 'group' => $group])->test(ManageMemberList::class)->viewData('people'),
+            'email',
+        );
+
+        $this->assertSame(['later@example.com', 'admin@example.com', 'guest@example.com'], $shown('', ''));
+        $this->assertSame(['admin@example.com'], $shown('THE admin', ''));
+        $this->assertSame(['guest@example.com'], $shown('_', ''));
+        $this->assertSame([], $shown('%', ''));
+        $this->assertSame(['admin@example.com'], $shown('', 'admins'));
+        $this->assertSame(['later@example.com'], $shown('', 'no-account'));
+        $this->assertSame(['guest@example.com'], $shown('', 'unconfirmed'));
+        $this->assertSame(['guest@example.com'], $shown('', 'unlisted'));
+        $this->get('/admin/users')->assertRedirect('/admin/member-list');
+    }
+
+    #[Test]
+    public function an_account_can_be_deleted_but_nobody_can_delete_or_demote_themselves(): void
+    {
+        Log::spy();
+        $user = User::factory()->create();
+
+        Livewire::test(ManageMemberList::class)
+            ->call('deleteAccount', $user)->assertDispatched('notify', type: 'success')
+            ->call('deleteAccount', $this->admin)->assertDispatched('notify', type: 'error', message: 'Cannot delete yourself')
+            ->call('setAdmin', ' ADMIN@example.com', false)->assertDispatched('notify', type: 'error');
+
+        $this->assertModelMissing($user);
+        $this->assertTrue($this->admin->refresh()->is_admin);
+        Log::shouldHaveReceived('warning')->once()->withArgs(fn (string $message, array $context): bool => $message === 'User deleted by admin'
+            && $context['admin_id'] === $this->admin->id && $context['deleted_user_id'] === $user->id);
     }
 
     #[Test]

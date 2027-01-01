@@ -48,6 +48,7 @@ class RecoverAdminAccess extends Command
         $user->is_admin = true;
         $user->email_verified_at ??= now();
         $user->save();
+        $updateMemberList->setAdmin($user->email, true);
 
         Log::warning('Admin access recovered from the command line', ['target_user_id' => $user->id]);
         $this->info('Done. This account can use the admin pages now.');

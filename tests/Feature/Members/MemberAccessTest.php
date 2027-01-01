@@ -151,13 +151,13 @@ class MemberAccessTest extends TestCase
     public function an_admin_must_be_on_the_list_too(): void
     {
         $admin = User::factory()->crockenhillAdmin()->create();
-        $this->actingAs($admin)->get(route('admin.users.index'))->assertForbidden();
+        $this->actingAs($admin)->get(route('admin.member-list'))->assertForbidden();
 
         $entry = MemberEmail::factory()->create(['email' => $admin->email]);
-        $this->get(route('admin.users.index'))->assertOk();
+        $this->get(route('admin.member-list'))->assertOk();
 
         $entry->delete();
-        $this->get(route('admin.users.index'))->assertForbidden();
+        $this->get(route('admin.member-list'))->assertForbidden();
     }
 
     #[Test]

@@ -63,7 +63,7 @@ class CreateUserTest extends TestCase
             ->set('sendVerification', false)
             ->call('save')
             ->assertHasNoErrors()
-            ->assertRedirect(route('admin.users.index'));
+            ->assertRedirect(route('admin.member-list'));
 
         $this->assertDatabaseHas('users', [
             'name' => 'New User',
@@ -91,7 +91,7 @@ class CreateUserTest extends TestCase
             ->set('sendVerification', true)
             ->call('save')
             ->assertHasNoErrors()
-            ->assertRedirect(route('admin.users.index'));
+            ->assertRedirect(route('admin.member-list'));
 
         $user = User::where('email', 'verify@example.com')->first();
         $this->assertNotNull($user);

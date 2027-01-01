@@ -18,7 +18,6 @@ use App\Livewire\Admin\Meetings\ListMeetings;
 use App\Livewire\Admin\Pages\ListPages;
 use App\Livewire\Admin\Preachers\ListPreachers;
 use App\Livewire\Admin\Sermons\ListSermons;
-use App\Livewire\Admin\Users\ListUsers;
 use App\Models\CalendarEvent;
 use App\Models\ChurchService;
 use App\Models\ChurchServiceItem;
@@ -176,48 +175,6 @@ class AdminUrlStateTest extends TestCase
             ->assertSet('typeFilter', MeetingType::Adults->value)
             ->assertSee('Prayer Gathering')
             ->assertDontSee('Prayer Guests');
-    }
-
-    #[Test]
-    public function user_list_hydrates_url_filters_and_sorting_from_the_url(): void
-    {
-        $this->actingAs($this->admin);
-
-        User::factory()->create([
-            'name' => 'Zoe Member',
-            'email' => 'zoe@example.com',
-            'email_verified_at' => null,
-            'is_admin' => false,
-        ]);
-
-        User::factory()->create([
-            'name' => 'Aaron Member',
-            'email' => 'aaron@example.com',
-            'email_verified_at' => null,
-            'is_admin' => false,
-        ]);
-
-        User::factory()->create([
-            'name' => 'Verified Admin',
-            'email' => 'admin@example.com',
-            'email_verified_at' => now(),
-            'is_admin' => true,
-        ]);
-
-        Livewire::withQueryParams([
-            'search' => 'example.com',
-            'verifiedFilter' => '0',
-            'adminFilter' => '0',
-            'sortBy' => 'name',
-            'sortDirection' => 'asc',
-        ])->test(ListUsers::class)
-            ->assertSet('search', 'example.com')
-            ->assertSet('verifiedFilter', false)
-            ->assertSet('adminFilter', false)
-            ->assertSet('sortBy', 'name')
-            ->assertSet('sortDirection', 'asc')
-            ->assertSeeInOrder(['Aaron Member', 'Zoe Member'])
-            ->assertDontSee('Verified Admin');
     }
 
     #[Test]

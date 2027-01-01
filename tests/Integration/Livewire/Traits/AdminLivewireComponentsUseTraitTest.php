@@ -42,7 +42,6 @@ use App\Livewire\Admin\Sermons\ListSermons;
 use App\Livewire\Admin\SermonSegmentReview;
 use App\Livewire\Admin\Users\CreateUser;
 use App\Livewire\Admin\Users\EditUser;
-use App\Livewire\Admin\Users\ListUsers;
 use App\Livewire\Forms\ChurchServiceFormData;
 use App\Livewire\Forms\PageFormData;
 use App\Livewire\Forms\SermonFormData;
@@ -162,7 +161,7 @@ class AdminLivewireComponentsUseTraitTest extends TestCase
         EditMeeting::class => ['changes' => ['save']],
         ListMeetings::class => ['changes' => ['delete']],
         ManageMemberList::class => [
-            'changes' => ['approveChanges', 'approveAccount', 'addEmail', 'removeEmail'],
+            'changes' => ['approveChanges', 'approveAccount', 'addEmail', 'removeEmail', 'setAdmin', 'deleteAccount'],
             'display' => ['checkChanges', 'updatedPasted'],
         ],
         CreatePage::class => ['changes' => ['save']],
@@ -212,7 +211,6 @@ class AdminLivewireComponentsUseTraitTest extends TestCase
         ListSermons::class => ['changes' => ['delete']],
         CreateUser::class => ['changes' => ['save']],
         EditUser::class => ['changes' => ['save']],
-        ListUsers::class => ['changes' => ['delete', 'toggleAdmin']],
 
         ChurchServiceFormData::class => ['display' => ['updatedItems']],
         PageFormData::class => ['display' => ['updatedHeading']],

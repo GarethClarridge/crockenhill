@@ -49,7 +49,6 @@ use App\Livewire\Admin\Sermons\ListSermons;
 use App\Livewire\Admin\SermonSegmentReview;
 use App\Livewire\Admin\Users\CreateUser;
 use App\Livewire\Admin\Users\EditUser;
-use App\Livewire\Admin\Users\ListUsers;
 use App\Models\MediaProcessingLog;
 use App\Support\ChristmasEvents;
 use Illuminate\Support\Facades\Route;
@@ -260,11 +259,9 @@ Route::middleware(['auth', 'verified', 'admin'])->prefix('admin')->name('admin.'
     Route::get('/calendar-events', ListCalendarEvents::class)->name('calendar-events.index');
     Route::get('/calendar-events/{calendarEvent}/edit', EditCalendarEvent::class)->name('calendar-events.edit');
 
-    // Members' list
+    // Members and accounts
     Route::get('/member-list', ManageMemberList::class)->name('member-list');
-
-    // Users
-    Route::get('/users', ListUsers::class)->name('users.index');
+    Route::redirect('/users', '/admin/member-list');
     Route::get('/users/create', CreateUser::class)->name('users.create');
     Route::get('/users/{user}/edit', EditUser::class)->name('users.edit');
 });

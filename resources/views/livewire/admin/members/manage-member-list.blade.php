@@ -1,6 +1,6 @@
 <x-admin.page
-    title="Members' list"
-    description="The email addresses that open the members' area. Only admins can see this."
+    title="Members and accounts"
+    description="Who can use the members' area, and who is an admin. Only admins can see this."
     :show-heading="false"
 >
     @if($listIsRequired)
@@ -137,55 +137,92 @@
         @endif
     </x-card>
 
-    <x-card heading="On the list: {{ $entries->count() }}">
-        <form wire:submit="addEmail" class="mb-6 flex flex-wrap items-end gap-3">
-            <div class="min-w-64 flex-1">
-                <x-input label="Add one address" type="email" wire:model="newEmail" required
-                    hint="For a member who isn't on the contact list, or who uses a second address. Updates from the contact list leave it alone." />
-            </div>
+    <x-card heading="Add somebody">
+        <form wire:submit="addEmail" class="space-y-4">
+            <x-input label="Email address" type="email" wire:model="newEmail" required
+                hint="For a member who isn't on the contact list, or who uses a second address. Updates from the contact list leave it alone." />
+            <x-checkbox label="Make them an admin" wire:model="newIsAdmin"
+                hint="If they have no account yet, they become one when they have signed up and confirmed this address." />
             <x-form-button variant="outline" icon="plus" wire:target="addEmail">Add</x-form-button>
         </form>
+    </x-card>
 
-        @if($entries->isEmpty())
-            <p class="text-sm text-gray-700">The list is empty.</p>
-        @else
-            <div class="overflow-x-auto">
-                <table class="min-w-full divide-y divide-gray-200">
-                    <thead class="bg-gray-50">
-                        <tr>
-                            @foreach(['Address', 'Account', 'Added from'] as $header)
-                                <th scope="col" class="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500">{{ $header }}</th>
-                            @endforeach
-                            <th scope="col" class="px-4 py-3"><span class="sr-only">Actions</span></th>
-                        </tr>
-                    </thead>
-                    <tbody class="divide-y divide-gray-200 bg-white">
-                        @foreach($entries as $entry)
-                            @php($account = $accounts->get($entry->email))
-                            <tr wire:key="entry-{{ $entry->id }}" class="hover:bg-gray-50">
-                                <td class="break-all px-4 py-3 text-sm">{{ $entry->email }}</td>
-                                <td class="px-4 py-3 text-sm">
-                                    @if(! $account)
-                                        <span class="text-gray-500">No account yet</span>
-                                    @else
-                                        {{ $account->name }}{{ $account->email_verified_at ? '' : ' (address not confirmed)' }}
-                                        @if($account->is_admin) <x-badge variant="teal" size="xs">Admin</x-badge> @endif
+    <x-card heading="Everybody">
+        <div class="mb-4 flex flex-wrap items-end gap-4">
+            <x-input label="Search" type="search" wire:model.live.debounce="search" icon="magnifying-glass" class="w-64" />
+            <x-select label="Show" placeholder="Everybody" wire:model.live="group" class="w-64"
+                :options="collect(\App\Livewire\Admin\Members\ManageMemberList::GROUPS)->map(fn ($name, $id) => compact('id', 'name'))->values()->all()" />
+        </div>
+
+        <p class="mb-2 text-sm text-gray-600" aria-live="polite">{{ trans_choice('{0} Nobody matches.|{1} One person.|[2,*] :count people.', count($people)) }}</p>
+
+        <ul class="divide-y divide-gray-200">
+            @foreach($people as $person)
+                @php(['email' => $email, 'account' => $account, 'entry' => $entry, 'isAdmin' => $isAdmin] = $person)
+                @php($name = $account->name ?? $email)
+                @php($isSelf = $email === auth()->user()->email)
+                <li wire:key="person-{{ $email }}" class="py-3">
+                    <p class="break-words font-medium">{{ $name }}</p>
+                    @if($account)
+                        <p class="break-all text-sm text-gray-600">{{ $email }}</p>
+                    @endif
+                    <div class="mt-1 flex flex-wrap gap-2">
+                        @if($isAdmin)
+                            <x-badge variant="teal">{{ $account?->email_verified_at ? 'Admin' : 'Admin once they confirm their address' }}</x-badge>
+                        @endif
+                        @if(! $account)
+                            <x-badge>No account yet</x-badge>
+                        @elseif(! $account->email_verified_at)
+                            <x-badge variant="warning">Address not confirmed</x-badge>
+                        @endif
+                        @if(! $entry)
+                            <x-badge variant="amber">Not on the members' list</x-badge>
+                        @elseif($entry->source === \App\Enums\MemberEmailSource::Approved)
+                            <x-badge>Added by an admin</x-badge>
+                        @else
+                            <x-badge>From the contact list</x-badge>
+                        @endif
+                    </div>
+
+                    @if($account || ! $isSelf)
+                        <details class="mt-1">
+                            <summary class="inline-flex min-h-11 cursor-pointer items-center text-sm font-medium text-cbc-teal-dark underline">Change<span class="sr-only"> {{ $name }}</span></summary>
+                            <div class="flex flex-wrap gap-2 pt-1">
+                                @if($account)
+                                    <x-button link="{{ route('admin.users.edit', $account) }}" variant="outline" size="sm" icon="pencil" class="min-h-11" inline>Edit account</x-button>
+                                @endif
+                                @if(! $isSelf)
+                                    @if($isAdmin || $entry || ! $listIsRequired)
+                                        <x-form-button type="button" variant="outline" size="sm" :icon="$isAdmin ? 'shield-exclamation' : 'shield-check'" class="min-h-11"
+                                            wire:click="setAdmin({{ Js::from($email) }}, {{ $isAdmin ? 'false' : 'true' }})"
+                                            wire:confirm="{{ $isAdmin ? 'Stop '.$name.' being an admin?' : 'Make '.$name.' an admin? They will be able to change everything on the website.' }}">
+                                            {{ $isAdmin ? 'Stop being an admin' : 'Make an admin' }}
+                                        </x-form-button>
                                     @endif
-                                </td>
-                                <td class="px-4 py-3 text-sm">{{ $entry->source === \App\Enums\MemberEmailSource::ContactList ? 'Contact list' : 'Approved by an admin' }}</td>
-                                <td class="px-4 py-3 text-right">
-                                    @if($entry->email !== auth()->user()->email)
-                                        <x-form-button type="button" variant="ghost" size="xs" icon="trash" class="text-red-600"
+                                    @if($entry)
+                                        <x-form-button type="button" variant="outline" size="sm" icon="user-minus" class="min-h-11"
                                             wire:click="removeEmail({{ $entry->id }})"
-                                            wire:confirm="Remove {{ $entry->email }}?{{ $account ? ' '.$account->name.' will lose access'.($account->is_admin ? ' and stop being an admin' : '').'.' : '' }}"
-                                            aria-label="Remove {{ $entry->email }}" />
+                                            wire:confirm="Take {{ $email }} off the members' list?{{ $account ? ' '.$name.' will lose access'.($isAdmin ? ' and stop being an admin' : '').'.' : '' }}">
+                                            Take off the members' list
+                                        </x-form-button>
                                     @endif
-                                </td>
-                            </tr>
-                        @endforeach
-                    </tbody>
-                </table>
-            </div>
-        @endif
+                                    @if($account)
+                                        <x-form-button type="button" variant="danger" size="sm" icon="trash" class="min-h-11"
+                                            wire:click="deleteAccount({{ $account->id }})"
+                                            wire:confirm="Delete the account of {{ $name }}?{{ $entry ? ' Their address stays on the members\' list, so they could sign up again.' : '' }}">
+                                            Delete account
+                                        </x-form-button>
+                                    @endif
+                                @endif
+                            </div>
+                        </details>
+                    @endif
+                </li>
+            @endforeach
+        </ul>
+
+        <div class="mt-4 border-t border-gray-200 pt-4">
+            <x-button link="{{ route('admin.users.create') }}" variant="outline" size="sm" icon="plus" class="min-h-11" inline>Create an account for somebody</x-button>
+        </div>
     </x-card>
 </x-admin.page>
