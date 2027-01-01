@@ -428,6 +428,9 @@ return [
         // 1.12x their total size (docs/plans/HARDWARE-VIDEO-ENCODING-SPIKE-2026-10-11.md).
         // Needs the native arm64 FFmpeg; the Intel build under Rosetta refuses it.
         'videotoolbox_quality' => (int) env('VIDEO_EXTRACTION_VIDEOTOOLBOX_QUALITY', 60),
+        // How long one local encode may run before it and its children are stopped. Inside
+        // ExtractSermon's 3600 s job timeout, so the job reports the failure itself.
+        'encode_timeout_seconds' => (int) env('VIDEO_EXTRACTION_ENCODE_TIMEOUT_SECONDS', 3300),
         // libx264's default keyframe interval, so seeking in the browser behaves as before.
         'videotoolbox_keyframe_interval' => 250,
         'host_ffmpeg' => [

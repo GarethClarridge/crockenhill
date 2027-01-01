@@ -6,7 +6,9 @@ namespace Tests\Integration\Jobs;
 
 use App\Data\SpeakerEmbeddingResult;
 use App\Enums\PreacherSource;
+use App\Jobs\CleanupTemporaryFiles;
 use App\Jobs\IdentifySpeaker;
+use App\Jobs\TranscribeAudio;
 use App\Models\MediaProcessingLog;
 use App\Models\Preacher;
 use App\Models\Sermon;
@@ -14,8 +16,12 @@ use App\Models\SpeakerEmbedding;
 use App\Models\SpeakerNameExtraction;
 use App\Models\SpeakerNameMention;
 use App\Services\Preacher\EcapaSpeakerIdentificationService;
+use App\Services\Processing\ProcessingRunFailureHandler;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Queue\CallQueuedHandler;
+use Illuminate\Support\Facades\Bus;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
@@ -249,6 +255,31 @@ class IdentifySpeakerNamingTest extends TestCase
         $this->assertSame('failed', $this->decision($log)['outcome']);
         $this->assertStringContainsString('All retries exhausted', $this->decision($log)['reason']);
         $this->assertNotSame('failed', $log->fresh()->status->value ?? $log->fresh()->status);
+    }
+
+    /** A server that stayed down for all three attempts used to stop the run with its sermon unfinished (#1506). */
+    #[Test]
+    public function a_naming_job_that_fails_for_good_lets_the_rest_of_the_run_carry_on(): void
+    {
+        Queue::fake();
+        $log = MediaProcessingLog::factory()->audio()->processing()->create();
+        $processingId = $log->processing_id;
+        Bus::chain([new IdentifySpeaker($log), new TranscribeAudio($log), new CleanupTemporaryFiles($log)])
+            ->onQueue('audio-processing')
+            ->catch(static fn (\Throwable $exception) => app(ProcessingRunFailureHandler::class)->handle($processingId, $exception, 'audio'))
+            ->dispatch();
+
+        app(CallQueuedHandler::class)->failed(
+            ['commandName' => IdentifySpeaker::class, 'command' => serialize(Queue::pushed(IdentifySpeaker::class)->sole())],
+            new ConnectionException('All retries exhausted'),
+            'naming-job',
+        );
+
+        $this->assertFalse($log->refresh()->isFailed());
+        $this->assertSame('failed', $this->decision($log)['outcome']);
+        $next = Queue::pushed(TranscribeAudio::class)->sole();
+        $this->assertCount(1, $next->chained);
+        $this->assertCount(1, $next->chainCatchCallbacks);
     }
 
     // ── Helpers ──────────────────────────────────────────────────────────────

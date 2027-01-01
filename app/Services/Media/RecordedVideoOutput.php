@@ -9,7 +9,6 @@ use App\Models\MediaProcessingLog;
 use App\Models\Sermon;
 use App\Support\MediaProcessingVersion;
 use Illuminate\Support\Arr;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 
 class RecordedVideoOutput
@@ -104,15 +103,14 @@ class RecordedVideoOutput
         if ($relocation === null) {
             return;
         }
-        DB::transaction(function () use ($relocation): void {
-            $locked = MediaProcessingLog::query()->whereKey($relocation['run_id'])->lockForUpdate()->firstOrFail();
-            $metadata = $locked->processing_metadata?->toArray() ?? [];
+        MediaProcessingLog::query()->findOrFail($relocation['run_id'])->writeProcessingMetadata(function (array $metadata) use ($relocation): array {
             $current = $metadata['media_outputs'][$relocation['key']] ?? null;
             if (! is_array($current) || $this->canonicalKeys($current) !== $this->canonicalKeys($relocation['output'])) {
                 throw new RecordedVideoOutputMismatch('recorded_video_custody_mismatch');
             }
             $metadata['media_outputs'][$relocation['key']] = [...$current, 'disk' => $relocation['target_disk'], 'path' => $relocation['target_path']];
-            $locked->forceFill(['processing_metadata' => $metadata])->save();
+
+            return $metadata;
         });
     }
 

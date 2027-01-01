@@ -157,6 +157,94 @@ class PrepareSectionPublicationCandidatesTest extends TestCase
         $this->assertNotNull($other->fresh()->extracted_video_path);
     }
 
+    /** The job read every section at the start and wrote its copy back once the clips were cut (#1506). */
+    #[Test]
+    public function an_edit_made_to_a_section_while_its_clip_is_cut_is_kept(): void
+    {
+        [$processingLog, $first, $second] = $this->twoSongsToCut();
+        $spans = [];
+
+        $this->prepareWhile($processingLog, function (array $segments) use ($first, $second, &$spans): void {
+            $spans[] = $segments[0]['start_time'];
+
+            // One clip is being cut: its own section is held, and one still waiting is noted.
+            if (count($spans) === 1) {
+                $first->fresh()->update(['needs_manual_review' => true, 'metadata' => ['confidence_level' => 'high', 'operator_note' => 'Sung twice']]);
+                $second->fresh()->update(['metadata' => ['confidence_level' => 'high', 'operator_note' => 'Check the end']]);
+            }
+        });
+
+        $this->assertSame([100.0, 600.0], $spans);
+        $this->assertSame('Sung twice', $first->refresh()->metadata->raw['operator_note']);
+        $this->assertTrue($first->needs_manual_review);
+        $this->assertNotNull($first->extracted_video_path);
+        $this->assertArrayHasKey('publication_candidate_extraction', $first->metadata->raw);
+        $this->assertSame('Check the end', $second->refresh()->metadata->raw['operator_note']);
+        $this->assertArrayHasKey('publication_candidate_extraction', $second->metadata->raw);
+        $this->assertSame(ServiceSectionPublicationStatus::NotApplicable, $first->publication_status);
+        Bus::assertNotDispatched(AutoPublishServiceSection::class, fn ($job): bool => $job->serviceSectionId === $first->id);
+    }
+
+    #[Test]
+    public function a_section_moved_while_its_clip_is_cut_is_cut_again_where_it_now_is(): void
+    {
+        [$processingLog, $first] = $this->twoSongsToCut();
+        $spans = [];
+
+        $this->prepareWhile($processingLog, function (array $segments) use ($first, &$spans): void {
+            $spans[] = $segments[0]['start_time'];
+
+            if (count($spans) === 1) {
+                $first->fresh()->update(['start_time' => 150.0, 'duration' => 150.0]);
+            }
+        });
+
+        $this->assertSame([100.0, 150.0, 600.0], $spans);
+        $this->assertSame(150.0, (float) $first->refresh()->start_time);
+        $this->assertSame($first->mediaSignature(), $first->metadata->raw['publication_candidate_extraction']['media_signature']);
+    }
+
+    /** @return array{MediaProcessingLog, ServiceSection, ServiceSection} */
+    private function twoSongsToCut(): array
+    {
+        Storage::fake('local');
+        Storage::fake('public');
+        Bus::fake([AutoPublishServiceSection::class]);
+        config([
+            'media-processing.storage.temp_disk' => 'local',
+            'media-processing.storage.sermon_disk' => 'public',
+            'media-processing.section_publishing.enabled' => true,
+            'media-processing.section_publishing.handlers' => ['song' => SongPublicationHandler::class],
+        ]);
+        $processingLog = MediaProcessingLog::factory()->livestream()->processing()->create(['source_file_path' => 'livestreams/source.mp4']);
+        Storage::disk('local')->put('livestreams/source.mp4', 'source-video');
+        $song = fn (int $order, float $start, float $end): ServiceSection => ServiceSection::factory()->create([
+            'media_processing_log_id' => $processingLog->id, 'church_service_item_id' => ChurchServiceItem::factory()->create(['song_id' => Song::factory()->create()->id])->id,
+            'section_type' => ServiceSectionType::Song, 'status' => ServiceSectionStatus::Identified,
+            'section_order' => $order, 'start_time' => $start, 'end_time' => $end, 'needs_manual_review' => false,
+            'publication_status' => ServiceSectionPublicationStatus::NotApplicable,
+            'song_match_type' => ServiceSectionSongMatchType::Confirmed, 'metadata' => ['confidence_level' => 'high'],
+        ]);
+        $sections = [$song(1, 100.0, 300.0), $song(2, 600.0, 700.0)];
+        $this->bankNoWordOutputEdges($processingLog);
+
+        return [$processingLog, ...$sections];
+    }
+
+    /** @param callable(list<array{start_time: float, end_time: float}>): void $whileCutting */
+    private function prepareWhile(MediaProcessingLog $processingLog, callable $whileCutting): void
+    {
+        $videoExtractor = $this->createStub(VideoExtractionService::class);
+        $videoExtractor->method('extractMedia')->willReturnCallback(function (string $source, array $segments) use ($whileCutting): ExtractedMedia {
+            $whileCutting($segments);
+            Storage::disk('local')->put('temp/section-video.mp4', 'section-video');
+
+            return new ExtractedMedia('temp/section-video.mp4', null);
+        });
+
+        $this->prepare($processingLog, $videoExtractor);
+    }
+
     /** F09: a song's cut widened through a shared cue must not carry a held talk into publishable media. */
     #[Test]
     public function a_cut_widened_into_a_held_section_blocks_only_that_output_and_records_why(): void

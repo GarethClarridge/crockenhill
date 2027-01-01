@@ -36,6 +36,7 @@ use App\Services\Import\HistoricImportMutationFreeze;
 use App\Services\Import\LinuxHistoricSourceFilesystemInspector;
 use App\Services\Media\Audio\SermonTranscriptReader;
 use App\Services\Media\Audio\TranscriptStorageService;
+use App\Services\Media\Video\BoundedFfmpeg;
 use App\Services\Public\MeetingListCache;
 use App\Services\Public\PageImageCacheService;
 use App\Services\Public\PageListCache;
@@ -58,8 +59,10 @@ use Illuminate\Auth\Middleware\EnsureEmailIsVerified;
 use Illuminate\Queue\Events\JobExceptionOccurred;
 use Illuminate\Queue\Events\JobProcessed;
 use Illuminate\Queue\Events\JobProcessing;
+use Illuminate\Queue\Events\JobTimedOut;
 use Illuminate\Queue\Events\Looping;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\ServiceProvider;
@@ -155,6 +158,7 @@ class AppServiceProvider extends ServiceProvider
     {
         $this->freezeClockForVisualRegression();
         $this->registerStaleWorkerExit();
+        $this->registerEncodeStopOnJobTimeout();
         $this->registerHistoricStagingQueueContext();
         $this->registerHistoricImportMutationFreeze();
 
@@ -231,6 +235,11 @@ class AppServiceProvider extends ServiceProvider
 
             return false;
         });
+    }
+
+    private function registerEncodeStopOnJobTimeout(): void
+    {
+        Event::listen(static fn (JobTimedOut $event) => BoundedFfmpeg::stopRunning());
     }
 
     private function registerHistoricStagingQueueContext(): void
