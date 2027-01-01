@@ -656,8 +656,19 @@ class ChurchServiceProjectorTest extends TestCase
         $this->assertFalse($service->needs_review);
     }
 
+    /** @return array<string, array{array<string, mixed>}> */
+    public static function wholeRecordings(): array
+    {
+        return [
+            'weekly' => [[]],
+            'historic' => [['historic_import' => true, 'corroboration_grade' => 'full']],
+        ];
+    }
+
+    /** @param  array<string, mixed>  $lane */
     #[Test]
-    public function a_full_historic_livestream_with_an_unobservable_transcript_window_is_neutral(): void
+    #[DataProvider('wholeRecordings')]
+    public function a_whole_recording_with_an_unobservable_transcript_window_is_neutral(array $lane): void
     {
         $service = ChurchService::factory()->create();
         $emailItems = [
@@ -675,8 +686,7 @@ class ChurchServiceProjectorTest extends TestCase
         ], processingFingerprint: [
             'format' => 'livestream-projection',
             'version' => 1,
-            'historic_import' => true,
-            'corroboration_grade' => 'full',
+            ...$lane,
             'transcript_unobservable_windows' => [
                 ['start' => 0.0, 'end' => 1200.0, 'reason' => 'retranscription_failed'],
             ],
@@ -687,7 +697,10 @@ class ChurchServiceProjectorTest extends TestCase
         $kinds = array_unique(array_column($conflicts, 'kind'));
 
         $this->assertNotSame(ChurchServiceCanonicalFinalization::Automatic, $service->canonical_finalization);
-        $this->assertStringContainsString('transcript gap', collect($conflicts)->firstWhere('kind', 'uncorroborated_content_dimension')['reason']);
+        $this->assertSame(
+            'Cannot verify which songs were planned because of a transcript gap.',
+            collect($conflicts)->firstWhere('dimension', 'song_membership')['reason'],
+        );
         $this->assertContains('uncorroborated_content_dimension', $kinds);
         $this->assertNotContains('corroboration_mismatch', $kinds);
     }

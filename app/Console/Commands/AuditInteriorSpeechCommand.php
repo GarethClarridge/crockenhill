@@ -60,9 +60,10 @@ class AuditInteriorSpeechCommand extends Command
                     }
 
                     if ($this->option('execute')) {
-                        $metadata = $log->processing_metadata?->toArray() ?? [];
-                        $metadata['interior_speech_audit'] = [...$result, 'audited_at' => now()->toIso8601String()];
-                        $log->forceFill(['processing_metadata' => $metadata])->save();
+                        $log->writeProcessingMetadata(static fn (array $metadata): array => [
+                            ...$metadata,
+                            'interior_speech_audit' => [...$result, 'audited_at' => now()->toIso8601String()],
+                        ]);
                     }
                 }
             });

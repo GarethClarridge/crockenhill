@@ -9,7 +9,6 @@ use App\Enums\SermonPublicationState;
 use App\Jobs\PublishWeeklySermon;
 use App\Models\MediaProcessingLog;
 use App\Models\Sermon;
-use App\Support\MediaAssetPath;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
@@ -19,7 +18,7 @@ use Illuminate\Support\Facades\Log;
  *
  * Before this, creation published the sermon at once, ahead of transcription and analysis, so a
  * check that ran later (W19's wrong-recording holds) could only flag a sermon already public. The
- * sermon now starts in the quarantine state historic already uses, marked under
+ * sermon now starts in the quarantine state held results already use, marked under
  * `recording_metadata.publication_gate` as awaiting this gate. {@see PublishWeeklySermon}
  * settles it as the chain's last sermon step: published when nothing holds it, otherwise left held
  * for the operator, who publishes it from the admin once reviewed. A run that fails or is cancelled
@@ -48,8 +47,7 @@ class WeeklyPublicationGate
      */
     public function appliesToCreation(MediaProcessingLog $run, SermonCreationOptions $options): bool
     {
-        return $run->historic_import_operation_id === null
-            && MediaAssetPath::holdingDisk() === null
+        return ! $run->resultsAwaitRelease()
             && $options->publishingSection === null;
     }
 

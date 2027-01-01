@@ -12,7 +12,6 @@ use App\Services\ChurchService\SectionPublication\AutomaticPublicationJudgement;
 use App\Services\ChurchService\SectionPublication\SectionPublicationHandlerFactory;
 use App\Services\ChurchService\SectionPublication\TalkPublicationHandler;
 use App\Services\ChurchService\ServiceSectionPublicationTransitionService;
-use App\Services\HistoricMedia\HistoricProcessingThroughput;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Queue\InteractsWithQueue;
@@ -24,10 +23,11 @@ use Illuminate\Support\Facades\Log;
 /**
  * Re-ask preparation's judgement under a row lock before publishing or approving a pending cut.
  *
- * A historic run queues this inside its own chain (`$publishWithinChain`), and an approval made
- * here then publishes next in that chain rather than in a job of its own. The run's promotion
- * comes later in the chain, so it finds the published talk; queued apart, the talk was published
- * after promotion and stayed on staging (runs 956 and 964, 2026-12-06).
+ * A run queues this inside its own chain, and an approval made here then publishes next in that
+ * chain rather than in a job of its own. The run's later steps so find the published talk; queued
+ * apart, the talk was published after promotion and stayed on staging (runs 956 and 964,
+ * 2026-12-06). One queued alone, after an operator's answer, has no steps to follow: its publish is
+ * a job of its own, which {@see ApproveSectionForPublication} queues with the run's staging context.
  */
 class AutoPublishServiceSection implements ShouldQueue
 {
@@ -41,7 +41,6 @@ class AutoPublishServiceSection implements ShouldQueue
 
     public function __construct(
         public readonly int $serviceSectionId,
-        public readonly bool $publishWithinChain = false,
     ) {}
 
     /**
@@ -93,7 +92,7 @@ class AutoPublishServiceSection implements ShouldQueue
 
             // An approval whose publish is still to run publishes in the chain, which it does once.
             if ($section->publication_status === ServiceSectionPublicationStatus::Approved) {
-                return $section->published_sermon_id === null;
+                return $this->chained !== [] && $section->published_sermon_id === null;
             }
 
             $handler = $handlerFactory->forSection($section);
@@ -133,12 +132,12 @@ class AutoPublishServiceSection implements ShouldQueue
                     'action' => 'advance_clean_pending_section',
                     'approved_at' => now()->toIso8601String(),
                     'approved_by_user_id' => null,
-                ], queuePublish: ! $this->publishWithinChain);
+                ], queuePublish: $this->chained === []);
                 if ($error !== null) {
                     throw new \RuntimeException($error);
                 }
 
-                return true;
+                return $this->chained !== [];
             }
 
             $handler->publish($section);
@@ -146,9 +145,8 @@ class AutoPublishServiceSection implements ShouldQueue
             return false;
         });
 
-        if ($approved && $this->publishWithinChain) {
-            $publish = new PublishApprovedServiceSection($this->serviceSectionId);
-            $this->prependToChain($publish->onQueue(app(HistoricProcessingThroughput::class)->queueForClass(PublishApprovedServiceSection::class)));
+        if ($approved) {
+            $this->prependToChain((new PublishApprovedServiceSection($this->serviceSectionId))->onQueue($this->queue));
         }
 
         if ($nestedJob instanceof HistoricImportNestedJob) {

@@ -688,6 +688,22 @@ full message is in the site's log" and shows no message, user or address.
 
 ---
 
+## 20. Fill in the Sunday rota for the first time ([#1598](https://github.com/GarethClarridge/crockenhill/issues/1598))
+
+**Status:** waits for the release · **Urgency:** optional. The scheduler does the same at 03:00 the next morning
+
+```bash
+dc exec -T -u www app php artisan rota:add-sundays
+```
+
+It adds the Sundays and services missing from last Sunday to the end of next year, and changes nothing
+already there, so it is safe to repeat.
+
+**Verify:** a second run says "Sundays added to the rota: 0". The rota page no longer offers to add
+missing Sundays.
+
+---
+
 ## Not on this list
 
 The old Resemblyzer profiles are not re-enrolled: the ECAPA library (item 9) replaced them. Item 2, which retired the empty ones,

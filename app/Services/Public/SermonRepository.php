@@ -236,12 +236,10 @@ class SermonRepository
     {
         $previous = $sermon->getPrevious();
 
-        $keys = collect([$sermon->service?->value, $previous['service'] ?? null])
-            ->filter()
+        $keys = collect(array_filter([$sermon->service?->value, $previous['service'] ?? null], is_string(...)))
             ->map(fn (string $service): string => "sermons_service_{$service}")
             ->merge(
-                collect([$sermon->series, $previous['series'] ?? null])
-                    ->filter()
+                collect(array_filter([$sermon->series, $previous['series'] ?? null], is_string(...)))
                     ->map(fn (string $series): string => 'sermons_series_'.Str::slug($series))
             );
 
@@ -279,6 +277,8 @@ class SermonRepository
                 ->distinct()
                 ->orderBy('series')
                 ->pluck('series')
+                ->filter(fn (mixed $series): bool => is_string($series))
+                ->values()
                 ->all();
         } catch (QueryException $e) {
             Log::warning('Failed to retrieve existing series', [
@@ -316,10 +316,7 @@ class SermonRepository
      */
     public function getExistingScriptureBooks(): Collection
     {
-        return $this->releasedScriptureFilterQuery()
-            ->select('bible_book')
-            ->distinct()
-            ->pluck('bible_book');
+        return $this->bookNames($this->releasedScriptureFilterQuery());
     }
 
     /**
@@ -339,6 +336,19 @@ class SermonRepository
     }
 
     /**
+     * @param  Builder<SermonScriptureFilter>  $query
+     * @return Collection<int, string>
+     */
+    private function bookNames(Builder $query): Collection
+    {
+        return $query->select('bible_book')
+            ->distinct()
+            ->pluck('bible_book')
+            ->filter(fn (mixed $book): bool => is_string($book))
+            ->values();
+    }
+
+    /**
      * A name taken from the address, for a cache key. A slug would give a misspelt name the same
      * key as the real one, and the misspelt name's empty list would then be shown for both.
      */
@@ -354,10 +364,10 @@ class SermonRepository
      *
      * @return Collection<int, string>
      */
-    public function getScriptureBooks(mixed $preacherId = null, mixed $series = null): Collection
+    public function getScriptureBooks(?int $preacherId = null, ?string $series = null): Collection
     {
-        $preacherId = (int) $preacherId ?: null;
-        $series = filled($series) ? (string) $series : null;
+        $preacherId = $preacherId ?: null;
+        $series = filled($series) ? $series : null;
 
         $cacheKey = 'sermon_scripture_books_'.($preacherId ?? 'all').'_'.$this->exactKeyPart($series);
 
@@ -366,13 +376,10 @@ class SermonRepository
                 return $this->getExistingScriptureBooks();
             }
 
-            return $this->releasedScriptureFilterQuery()
+            return $this->bookNames($this->releasedScriptureFilterQuery()
                 ->where('sermons.content_type', TalkType::Sermon)
                 ->when($preacherId, fn (Builder $q) => $q->where('sermons.preacher_id', $preacherId))
-                ->when($series, fn (Builder $q) => $q->where('sermons.series', $series))
-                ->select('bible_book')
-                ->distinct()
-                ->pluck('bible_book');
+                ->when($series, fn (Builder $q) => $q->where('sermons.series', $series)));
         });
     }
 
@@ -383,30 +390,28 @@ class SermonRepository
      *
      * @return Collection<int, int>
      */
-    public function getScriptureChapters(string $book, mixed $preacherId = null, mixed $series = null): Collection
+    public function getScriptureChapters(string $book, ?int $preacherId = null, ?string $series = null): Collection
     {
-        $preacherId = (int) $preacherId ?: null;
-        $series = filled($series) ? (string) $series : null;
+        $preacherId = $preacherId ?: null;
+        $series = filled($series) ? $series : null;
 
         $cacheKey = 'sermon_scripture_chapters_'.$this->exactKeyPart($book).'_'.($preacherId ?? 'all').'_'.$this->exactKeyPart($series);
 
         return Cache::flexible($cacheKey, [300, 86400], function () use ($book, $preacherId, $series): Collection {
             $query = $this->releasedScriptureFilterQuery()->where('bible_book', $book);
 
-            if ($preacherId === null && $series === null) {
-                return $query->select('bible_chapter')
-                    ->distinct()
-                    ->orderBy('bible_chapter')
-                    ->pluck('bible_chapter');
+            if ($preacherId !== null || $series !== null) {
+                $query->where('sermons.content_type', TalkType::Sermon)
+                    ->when($preacherId, fn (Builder $q) => $q->where('sermons.preacher_id', $preacherId))
+                    ->when($series, fn (Builder $q) => $q->where('sermons.series', $series));
             }
 
-            return $query->where('sermons.content_type', TalkType::Sermon)
-                ->when($preacherId, fn (Builder $q) => $q->where('sermons.preacher_id', $preacherId))
-                ->when($series, fn (Builder $q) => $q->where('sermons.series', $series))
-                ->select('bible_chapter')
+            return $query->select('bible_chapter')
                 ->distinct()
                 ->orderBy('bible_chapter')
-                ->pluck('bible_chapter');
+                ->pluck('bible_chapter')
+                ->filter(fn (mixed $chapter): bool => is_int($chapter))
+                ->values();
         });
     }
 }

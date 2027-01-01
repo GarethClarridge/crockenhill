@@ -194,7 +194,19 @@ class IdentifySpeaker extends ProcessingJob implements ShouldQueue
     }
 
     /**
-     * Non-blocking: we do not mark the processing log as failed so the pipeline chain continues.
+     * The speaker's name is optional, so a job that has failed for good passes the run on instead of
+     * failing it. The queue calls this in place of the chain's own failure handler, however the job
+     * ended: its attempts used up, its time run out or its worker lost.
+     *
+     * @param  \Throwable  $e
+     */
+    public function invokeChainCatchCallbacks($e): void
+    {
+        $this->dispatchNextJobInChain();
+    }
+
+    /**
+     * Records why there is no name; {@see invokeChainCatchCallbacks()} has already passed the run on.
      */
     protected function onJobFailure(\Throwable $exception): void
     {
@@ -231,17 +243,14 @@ class IdentifySpeaker extends ProcessingJob implements ShouldQueue
      */
     private function storeDecision(string $outcome, ?string $reason = null, array $details = []): void
     {
-        $current = $this->processingLog->processing_metadata?->toArray() ?? [];
-
-        $current['speaker_identification'] = array_merge(
-            [
+        $this->processingLog->writeProcessingMetadata(static fn (array $metadata): array => [
+            ...$metadata,
+            'speaker_identification' => [
                 'outcome' => $outcome,
                 'reason' => $reason,
                 'decided_at' => now()->toISOString(),
+                ...$details,
             ],
-            $details
-        );
-
-        $this->processingLog->update(['processing_metadata' => $current]);
+        ]);
     }
 }

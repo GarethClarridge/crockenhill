@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Livewire\Church\Songs;
 
+use App\Data\ScriptureSpan;
 use App\Models\Song;
 use App\Seo\DocumentHead;
 use App\Seo\SongArchiveSeoPresenter;
@@ -133,7 +134,11 @@ class BrowseSongs extends Component
             }
         }
 
+        $passages = $catalogService->passages($this->search);
+
         return view('livewire.church.songs.browse-songs', [
+            'passageLabel' => $passages === [] ? null : implode(', ', array_map(fn (ScriptureSpan $passage): string => $passage->reference, $passages)),
+            'linkedCount' => $passages === [] ? 0 : $catalogService->countLinkedTo($passages, $normalizedRange, $this->notInPraise),
             'songs' => $songs,
             'selectedRange' => $normalizedRange,
             'snippetsBySongId' => $snippetsBySongId,

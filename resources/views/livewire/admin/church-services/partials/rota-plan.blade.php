@@ -2,7 +2,9 @@
 <section class="space-y-3" aria-labelledby="rota-plan-heading">
     <div class="flex flex-wrap items-center justify-between gap-3">
         <h2 id="rota-plan-heading" class="font-display text-2xl text-gray-900">Planned on the rota</h2>
-        <x-button :link="route('admin.rota.index', ['year' => $churchService->date->year])" variant="outline" size="sm" inline>Open the rota</x-button>
+        @if($rotaUrl)
+            <x-button :link="$rotaUrl" variant="outline" size="sm" inline>Open this Sunday</x-button>
+        @endif
     </div>
     <x-card>
         <table class="w-full text-left text-sm">
@@ -17,7 +19,12 @@
                 @foreach($plannedRows as $row)
                     <tr class="align-top">
                         <th scope="row" class="py-2 pr-3 font-medium text-gray-600">{{ $row['label'] }}</th>
-                        <td class="py-2 pr-3">{{ $row['planned'] ?? '—' }}</td>
+                        <td class="py-2 pr-3">
+                            {{ $row['planned'] ?? ($row['needs_cover'] ? '' : '—') }}
+                            @if($row['needs_cover'])
+                                <x-badge variant="amber" size="xs">Needs cover</x-badge>
+                            @endif
+                        </td>
                         <td class="py-2">
                             {{ $row['recorded'] ?? '—' }}
                             @if($row['differs'])

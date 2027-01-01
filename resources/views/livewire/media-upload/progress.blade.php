@@ -37,7 +37,7 @@
                     <span data-upload-progress-value x-text="uploadProgressValue"></span>%
                 </span>
                 <span class="text-xs text-blue-600">
-                    Processing will start automatically when upload completes
+                    {{ $inParts ? 'Keep this page open. You check the order of the parts next' : 'Processing will start automatically when upload completes' }}
                 </span>
             </div>
         </div>

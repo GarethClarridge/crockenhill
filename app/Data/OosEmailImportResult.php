@@ -100,11 +100,6 @@ readonly class OosEmailImportResult
         return $ids;
     }
 
-    public function hasImportedService(): bool
-    {
-        return $this->importedServiceIds() !== [];
-    }
-
     /**
      * Plans whose import threw (a DB or sync error) rather than reaching a clean outcome.
      * A caller must treat these as errors — never as a silent hold — so the queue retry/failed

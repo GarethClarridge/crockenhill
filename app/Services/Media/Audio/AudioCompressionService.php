@@ -8,9 +8,9 @@ use App\Exceptions\VideoProcessingException;
 use App\Services\HistoricMedia\HistoricStagingUrlGuard;
 use App\Services\Processing\StorageAdapterHelper;
 use App\Traits\DetectsStorageType;
-use App\Traits\RequiresFfmpeg;
 use App\Traits\SanitizesLogData;
 use FFMpeg\Coordinate\TimeCode;
+use FFMpeg\FFMpeg;
 use FFMpeg\Filters\Audio\SimpleFilter;
 use FFMpeg\Format\Audio\Mp3;
 use FFMpeg\Media\Video;
@@ -28,7 +28,6 @@ use Illuminate\Support\Str;
 class AudioCompressionService
 {
     use DetectsStorageType;
-    use RequiresFfmpeg;
     use SanitizesLogData;
 
     /**
@@ -38,6 +37,8 @@ class AudioCompressionService
      * are left to add up to that before they are filled.
      */
     private const string KEEP_RECORDING_TIME = 'aresample=async=1:min_hard_comp=0.05:first_pts=0';
+
+    private FFMpeg $ffmpeg;
 
     private string $tempDisk;
 
@@ -109,7 +110,7 @@ class AudioCompressionService
             $fallbackConfig = TranscriptionAudioProfile::fallback();
 
             /** @var Video $video */
-            $video = $this->requireFfmpeg()->open($inputVideoPath);
+            $video = $this->ffmpeg->open($inputVideoPath);
 
             $format = new Mp3;
             $format->setAudioKiloBitrate($config['bitrate']);
@@ -282,7 +283,7 @@ class AudioCompressionService
         $compressedPath = str_replace('.mp3', '_compressed.mp3', $inputPath);
 
         try {
-            $audio = $this->requireFfmpeg()->open($inputPath);
+            $audio = $this->ffmpeg->open($inputPath);
 
             $format = new Mp3;
             $format->setAudioKiloBitrate($compressionSettings['bitrate']);

@@ -45,7 +45,10 @@ class ChurchServiceRunMatcher
         $query->where(function (Builder $query) use ($churchService, $fallbackProcessingIds, $serviceDate, $serviceType): void {
             $this->identityResolver->scopeMatchesIdentity($query, $serviceDate, $serviceType);
 
-            $query->orWhere('church_service_id', $churchService->id);
+            // One that is not saved has no ID, and must not match every run without a service.
+            if ($churchService->exists) {
+                $query->orWhere('church_service_id', $churchService->id);
+            }
 
             if ($fallbackProcessingIds !== []) {
                 $query->orWhereIn('processing_id', $fallbackProcessingIds);
@@ -64,7 +67,7 @@ class ChurchServiceRunMatcher
             return true;
         }
 
-        if ($processingLog->church_service_id === $churchService->id) {
+        if ($churchService->exists && $processingLog->church_service_id === $churchService->id) {
             return true;
         }
 
