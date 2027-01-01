@@ -879,6 +879,11 @@ class SpeakerNamingTest extends TestCase
         $plan->update(['needs_cover' => [RotaRole::ChildrensTalk->value]]);
         $this->assertSame([], $names(), 'needs cover');
 
+        $plan->update(['needs_cover' => [], 'has_childrens_talk' => false]);
+        $this->assertSame([], $names(), 'no children’s talk that morning');
+        $plan->update(['has_childrens_talk' => true]);
+        $this->assertSame(['Colin Webb'], $names());
+
         $plan->update(['needs_cover' => [], 'not_held_here' => true]);
         $this->assertSame([], $names(), 'not held here');
 

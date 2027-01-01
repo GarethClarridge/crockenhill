@@ -176,7 +176,7 @@
                                                 <p>{{ $plan->notHeldLabel() }}</p>
                                             @else
                                                 <dl>
-                                                    @include('livewire.admin.rota.partials.service-details', ['without' => []])
+                                                    @include('livewire.admin.rota.partials.service-details', ['without' => [], 'showOmitted' => true])
                                                 </dl>
                                             @endif
                                             @include('livewire.admin.rota.partials.calendar-warning')

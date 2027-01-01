@@ -123,9 +123,9 @@ class ManageRotaTest extends TestCase
         $this->assertSame('John 3:16-21', $plan->passage);
         $this->assertSame('Rae Reader', $plan->reader);
         $this->assertSame('Tam Talker', $plan->childrens_talk_speaker);
-        $this->assertSame('Tam Talker · Parables · The lost sheep', $plan->childrensTalk());
+        $this->assertSame('Tam Talker · Parables · The lost sheep', $plan->planned(RotaRole::ChildrensTalk));
         $this->assertSame('John · God so loved', $plan->sermon());
-        $this->assertSame('Mel Mission · A Mission', $plan->mission());
+        $this->assertSame('Mel Mission · A Mission', $plan->planned(RotaRole::Mission));
         $this->assertTrue($plan->communion);
         $this->assertSame(['Lou Table', 'Perry Prayer', 'Dee One, Dee Two'], [$plan->communion_leader, $plan->communion_prayer, $plan->communion_distribution]);
         $this->assertSame(['leader', 'childrens_talk', 'communion_distribution'], $plan->needs_cover);
@@ -152,8 +152,8 @@ class ManageRotaTest extends TestCase
 
         $plan->refresh();
         $this->assertSame('Schools work', $plan->prayer_topics);
-        $this->assertNull($plan->childrensTalk());
-        $this->assertNull($plan->mission());
+        $this->assertNull($plan->planned(RotaRole::ChildrensTalk));
+        $this->assertNull($plan->planned(RotaRole::Mission));
         $this->assertSame(['reader'], $plan->needs_cover);
     }
 

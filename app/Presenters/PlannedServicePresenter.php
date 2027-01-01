@@ -112,17 +112,23 @@ class PlannedServicePresenter
     /** @return PlannedRow */
     private function talkRow(RotaServicePlan $plan, RotaRole $role, TalkType $type, ?int $plannedSpeakerId, ?MediaProcessingLog $recording): array
     {
-        $speakers = collect($recording->serviceSections ?? [])
-            ->filter(fn (ServiceSection $section): bool => $section->publicationTalkType() === $type)
-            ->map(fn (ServiceSection $section): ?array => $section->publicationTalkSpeaker())
+        $talks = collect($recording->serviceSections ?? [])
+            ->filter(fn (ServiceSection $section): bool => $section->publicationTalkType() === $type);
+        $speakers = $talks->map(fn (ServiceSection $section): ?array => $section->publicationTalkSpeaker())
             ->filter();
+        $recorded = $speakers->pluck('preacher_name')->unique()->implode(', ') ?: null;
+
+        // A talk that was recorded stays a fact, whether or not its speaker is known.
+        if ($plan->omits($role)) {
+            return $this->row($role->label(), 'None this morning', $recorded ?? ($talks->isEmpty() ? null : 'There is a recording'), true);
+        }
 
         $settled = $plan->settledPerson($role);
 
         return $this->roleRow(
             $plan,
             $role,
-            $speakers->pluck('preacher_name')->unique()->implode(', ') ?: null,
+            $recorded,
             $settled !== null && ! $speakers->contains(
                 fn (array $speaker): bool => $this->samePerson($settled, $plannedSpeakerId, $speaker['preacher_name'], $speaker['preacher_id']),
             ),
