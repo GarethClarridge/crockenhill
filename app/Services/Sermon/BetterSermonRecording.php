@@ -75,15 +75,14 @@ class BetterSermonRecording
      */
     public function adopt(MediaProcessingLog $run, array $adopted): void
     {
-        $metadata = $run->processing_metadata?->toArray() ?? [];
-        $metadata['sermon_adopted'] = [
+        $record = [
             'sermon_id' => $adopted['sermon']->id,
             'holder_processing_id' => $adopted['holder']->processing_id,
             'holder_quality' => self::quality($adopted['holder']),
             'own_quality' => self::quality($run),
             'adopted_at' => now()->toIso8601String(),
         ];
-        $run->forceFill(['processing_metadata' => $metadata])->save();
+        $run->writeProcessingMetadata(static fn (array $metadata): array => [...$metadata, 'sermon_adopted' => $record]);
     }
 
     /**

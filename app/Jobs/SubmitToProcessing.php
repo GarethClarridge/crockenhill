@@ -209,11 +209,7 @@ class SubmitToProcessing implements ShouldQueue
                 'sermon_id' => $sermonId,
                 // The run stays at this step until StoreSermonVideo finishes, so a retry stores the video.
                 'current_step' => $storesVideo ? ProcessingStep::SermonSubmitted->value : ProcessingStep::Transcription->value,
-                'processing_metadata' => array_merge(
-                    $this->processingLog->processing_metadata?->toArray() ?? [],
-                    ['sermon_creation_completed_at' => now()->toISOString()]
-                ),
-            ]);
+            ], static fn (array $metadata): array => [...$metadata, 'sermon_creation_completed_at' => now()->toISOString()]);
 
             Log::info('Sermon creation from livestream completed', [
                 'processing_id' => $this->processingLog->processing_id,

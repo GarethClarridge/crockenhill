@@ -202,6 +202,11 @@ class DeleteLivestreamUpload
         $transcriptDisk = (string) config('media-processing.storage.transcript_disk', $sermonDisk);
 
         $this->addRelativeOrAbsoluteTarget($targets, $tempDisk, $processingLog->source_file_path);
+
+        foreach ($processingLog->recordedParts()?->paths() ?? [] as $partPath) {
+            $this->addRelativeOrAbsoluteTarget($targets, $tempDisk, $partPath);
+        }
+
         $this->addRelativeOrAbsoluteTarget(
             $targets,
             ServiceArtifactDisk::for($processingLog->rms_log_path),

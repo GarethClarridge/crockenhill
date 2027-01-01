@@ -526,15 +526,7 @@ class VideoExtractionService
             return app(HostFfmpeg::class)->run($arguments, $step);
         }
 
-        $command = [(string) config('media-processing.ffmpeg.ffmpeg_path'), ...$arguments];
-        $output = [];
-        exec(implode(' ', array_map(escapeshellarg(...), $command)).' 2>&1', $output, $returnCode);
-
-        if ($returnCode !== 0) {
-            throw new VideoProcessingException("FFmpeg {$step} failed: ".implode("\n", $output));
-        }
-
-        return implode("\n", $output);
+        return app(BoundedFfmpeg::class)->run($arguments, $step);
     }
 
     /**

@@ -14,6 +14,7 @@ use Illuminate\Foundation\Testing\DatabaseTruncation;
 use Laravel\Dusk\Browser;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\DuskTestCase;
+use Tests\Support\RecordingFixture;
 
 class UploadRecordingTest extends DuskTestCase
 {
@@ -511,6 +512,72 @@ class UploadRecordingTest extends DuskTestCase
                 ->waitForLocation('/admin/services', 10)
                 ->waitUntil('window.streams[0].readyState === 2', 5);
         });
+    }
+
+    public function test_a_service_in_parts_is_sent_together_and_put_in_order_before_anything_starts(): void
+    {
+        $this->browseWithAudioFile(function (Browser $browser): void {
+            $browser->click('#wholeService')
+                ->waitFor('#inParts', 10)
+                ->click('#inParts')
+                ->waitForText('Drop all the files here', 10)
+                ->assertAttribute('#media-file', 'multiple', 'true');
+
+            // One file is not a service in parts, and the page says so without sending it.
+            $browser->script(<<<'JS'
+                window.startedUploads = 0;
+                window.addEventListener('livewire-upload-start', () => window.startedUploads++);
+            JS);
+            $this->chooseRecordings($browser, ['beginning.mp3']);
+            $browser->waitForText('Only one file was chosen.', 10)
+                ->assertScript('window.startedUploads', 0);
+
+            $this->chooseRecordings($browser, ['end.mp3', 'beginning.mp3']);
+            $browser->waitForText('The order is not certain', 20)
+                ->assertDontSee('Only one file was chosen.')
+                ->assertScript('window.startedUploads', 1)
+                ->assertSeeIn('[data-recorded-part]:first-child', 'end.mp3')
+                ->press('Join and process')
+                ->waitForText('then tick this box', 10)
+                ->click('[data-recorded-part]:first-child button[aria-label="Move end.mp3 later"]')
+                ->waitForTextIn('[data-recorded-part]:first-child', 'beginning.mp3', 10)
+                ->assertSeeIn('[data-recorded-part]:last-child', 'It is not known how much was missed here.')
+                ->press('Choose other files')
+                ->waitForText('Drop all the files here', 10)
+                ->assertEnabled('#media-file');
+        });
+
+        $this->assertSame(0, MediaProcessingLog::query()->count());
+    }
+
+    /**
+     * Chooses several recordings at once, as the browser's own file window does.
+     *
+     * @param  list<string>  $names
+     */
+    private function chooseRecordings(Browser $browser, array $names): void
+    {
+        $files = [];
+
+        foreach ($names as $index => $name) {
+            $path = sys_get_temp_dir().'/dusk-'.uniqid().'.mp3';
+
+            try {
+                $files[$name] = base64_encode((string) file_get_contents(RecordingFixture::audio($path, 2, 400 + 100 * $index)));
+            } finally {
+                @unlink($path);
+            }
+        }
+
+        $browser->script(sprintf(<<<'JS'
+            const chosen = new DataTransfer();
+            Object.entries(%s).forEach(([name, content]) => chosen.items.add(
+                new File([Uint8Array.from(atob(content), (character) => character.charCodeAt(0))], name, { type: 'audio/mpeg' })
+            ));
+            const input = document.querySelector('#media-file');
+            input.files = chosen.files;
+            input.dispatchEvent(new Event('change', { bubbles: true }));
+        JS, json_encode($files, JSON_THROW_ON_ERROR)));
     }
 
     /**
