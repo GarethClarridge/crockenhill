@@ -16,6 +16,7 @@ use Illuminate\Support\Facades\Session;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rules\Password;
 use Illuminate\Validation\Rules\Unique;
+use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 use Livewire\Component;
 use Livewire\Features\SupportRedirects\Redirector;
@@ -71,7 +72,16 @@ class Register extends Component
             return null;
         }
 
-        $this->validate();
+        try {
+            $this->validate();
+        } catch (ValidationException $exception) {
+            // "Already taken" says that an account exists, so asking about many addresses is limited too.
+            if (isset($exception->validator->failed()['email']['Unique'])) {
+                RateLimiter::hit($this->throttleKey());
+            }
+
+            throw $exception;
+        }
 
         RateLimiter::hit($this->throttleKey());
 
@@ -81,8 +91,8 @@ class Register extends Component
             'password' => Hash::make($this->password),
         ]);
 
-        // "Members only" currently means "has a user account", so registration signs
-        // the user in immediately and verification remains a separate concern.
+        // Signing up logs the person in but opens nothing: the members' area also needs a confirmed
+        // address that is on the members' list. This page must never say whether an address is on it.
         Log::info('New user registered', [
             'user_id' => $user->id,
             'name' => $this->sanitizeForLog($user->name),

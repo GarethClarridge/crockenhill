@@ -1,5 +1,9 @@
 <form wire:submit.prevent="login" class="w-full max-w-md mx-auto mt-8">
     <div class="bg-white p-8 rounded-md shadow border border-gray-200">
+        <x-alert type="info" title="This is for church members" class="mb-6">
+            <p class="mt-2">Visiting, or listening online? You don't need an account. <a href="/church/find-us" wire:navigate class="underline">Visit us</a> or <a href="{{ route('sermons.index') }}" wire:navigate class="underline">listen to sermons</a>.</p>
+        </x-alert>
+
         @if ($error)
             <x-alert type="error" class="mb-4">{{ $error }}</x-alert>
         @endif
@@ -38,7 +42,11 @@
                 <a href="{{ route('password.request') }}" wire:navigate class="text-cbc-teal-dark hover:text-cbc-teal transition-colors">Forgot your password?</a>
             </div>
             <div>
-                <a href="{{ route('register') }}" wire:navigate class="text-cbc-teal-dark hover:text-cbc-teal transition-colors">Don't have an account? Register</a>
+                @if (config('church.members.list_required'))
+                    <a href="{{ route('register') }}" wire:navigate class="text-cbc-teal-dark hover:text-cbc-teal transition-colors">A church member without an account? Sign up</a>
+                @else
+                    A church member without an account? Email <a href="mailto:{{ config('church.email_admin') }}" class="text-cbc-teal-dark hover:text-cbc-teal transition-colors">{{ config('church.email_admin') }}</a>
+                @endif
             </div>
         </div>
     </div>

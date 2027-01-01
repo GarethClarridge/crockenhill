@@ -7,6 +7,7 @@ namespace App\Providers;
 use App\Contracts\HistoricReleaseObjectStore;
 use App\Contracts\HistoricSourceFilesystemInspector;
 use App\Http\Middleware\EnsureUserIsAdmin;
+use App\Http\Middleware\EnsureUserIsMember;
 use App\Models\ChurchService;
 use App\Models\ChurchServiceItem;
 use App\Models\ChurchServiceMergeProposal;
@@ -38,6 +39,7 @@ use App\Services\Import\LinuxHistoricSourceFilesystemInspector;
 use App\Services\Media\Audio\SermonTranscriptReader;
 use App\Services\Media\Audio\TranscriptStorageService;
 use App\Services\Media\Video\BoundedFfmpeg;
+use App\Services\Members\MemberAccess;
 use App\Services\Processing\ProcessingRunAttempt;
 use App\Services\Processing\ProcessingRunAttemptStack;
 use App\Services\Public\MeetingListCache;
@@ -122,6 +124,7 @@ class AppServiceProvider extends ServiceProvider
          * so they should be shared within a single request / job lifecycle without
          * leaking state across long-running workers.
          */
+        $this->app->scoped(MemberAccess::class);
         $this->app->scoped(SermonRepository::class);
         $this->app->scoped(PageListCache::class);
         $this->app->scoped(PreacherListCache::class);
@@ -170,7 +173,7 @@ class AppServiceProvider extends ServiceProvider
 
         // An open page's requests go to Livewire's own address. Livewire repeats the page's checks
         // there only for the middleware it is told about, and of ours it knows only `auth`.
-        Livewire::addPersistentMiddleware([EnsureEmailIsVerified::class, EnsureUserIsAdmin::class]);
+        Livewire::addPersistentMiddleware([EnsureEmailIsVerified::class, EnsureUserIsMember::class, EnsureUserIsAdmin::class]);
 
         if (! extension_loaded('gd')) {
             throw new RuntimeException(

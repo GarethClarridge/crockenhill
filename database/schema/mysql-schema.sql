@@ -922,6 +922,22 @@ CREATE TABLE `meetings` (
   CONSTRAINT `meetings_who_format_check` CHECK (((cast(`who` as char charset binary) = trim(`who`)) and (`who` <> _utf8mb3'')))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `member_emails`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `member_emails` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT,
+  `email` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
+  `source` varchar(20) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `added_by_user_id` int unsigned DEFAULT NULL,
+  `created_at` timestamp NULL DEFAULT NULL,
+  `updated_at` timestamp NULL DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `member_emails_email_unique` (`email`),
+  KEY `member_emails_added_by_user_id_foreign` (`added_by_user_id`),
+  CONSTRAINT `member_emails_added_by_user_id_foreign` FOREIGN KEY (`added_by_user_id`) REFERENCES `users` (`id`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `migrations`;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!50503 SET character_set_client = utf8mb4 */;
@@ -1973,6 +1989,7 @@ CREATE TABLE `users` (
   `created_at` timestamp NULL DEFAULT NULL,
   `updated_at` timestamp NULL DEFAULT NULL,
   `is_admin` tinyint(1) NOT NULL DEFAULT '0',
+  `member_approval_requested_at` timestamp NULL DEFAULT NULL,
   PRIMARY KEY (`id`),
   UNIQUE KEY `users_email_unique` (`email`),
   KEY `users_created_at_index` (`created_at`),
@@ -2259,3 +2276,5 @@ INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_12_31_170000_creat
 INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_12_31_180000_let_series_items_be_removed_and_operations_be_undone',132);
 INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_12_31_100000_create_song_scripture_tables',128);
 INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_12_31_100000_add_chain_attempt_to_media_processing_logs_table',128);
+INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2027_01_01_200000_create_member_emails_table',133);
+INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2027_01_01_200100_add_member_approval_request_to_users_table',133);

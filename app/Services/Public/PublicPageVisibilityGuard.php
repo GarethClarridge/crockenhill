@@ -14,7 +14,7 @@ use Symfony\Component\HttpKernel\Exception\HttpException;
  * Service for enforcing visibility and authentication rules for public-facing pages.
  *
  * This guard ensures that administrative pages are restricted to authorized users
- * and that members-only areas require both authentication and email verification,
+ * and that members-only areas are kept to church members,
  * providing a centralized layer for page-level access control.
  */
 class PublicPageVisibilityGuard
@@ -43,7 +43,7 @@ class PublicPageVisibilityGuard
             abort(403, 'Unauthorized action.');
         }
 
-        // Members-area pages require authenticated + verified email, matching the route middleware.
+        // Members-area pages need what the routes' `auth`, `verified` and `member` middleware need.
         if ($page->area === PageArea::Members) {
             if ($user === null) {
                 return redirect()->guest(route('login'));
@@ -51,6 +51,10 @@ class PublicPageVisibilityGuard
 
             if (! $user->hasVerifiedEmail()) {
                 return redirect()->guest(route('verification.notice'));
+            }
+
+            if (! $user->canAccessMembersArea()) {
+                return redirect()->route('member-approval');
             }
         }
 

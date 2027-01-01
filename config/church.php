@@ -45,11 +45,26 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Members' area
+    |--------------------------------------------------------------------------
+    |
+    | When `list_required` is true, the members' area and the admin pages open
+    | only to accounts whose confirmed address is on the members' list, and the
+    | sign-up links are shown. Keep it false until the list has been filled in at
+    | /admin/member-list: until then, any confirmed address is let in, as before.
+    |
+    */
+    'members' => [
+        'list_required' => (bool) env('MEMBERS_LIST_REQUIRED', false),
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | Authenticated service history
     |--------------------------------------------------------------------------
     |
-    | `public_from` is the earliest service date released to signed-in, verified
-    | users. The name and environment variable are retained for compatibility.
+    | `public_from` is the earliest service date released to church
+    | members. The name and environment variable are retained for compatibility.
     | Services before this date remain held; null disables the archive.
     |
     | This date never grants anonymous access. Service pages, archive links and
