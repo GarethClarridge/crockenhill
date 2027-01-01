@@ -18,6 +18,7 @@ use App\Enums\AudioProfile;
 use App\Mail\ManualReviewRequired;
 use App\Models\MediaProcessingLog;
 use App\Models\ServiceSection;
+use App\Services\ChurchService\OutputEdges\OutputPasses\UnresolvedIntervals;
 use App\Services\ChurchService\PrepareOutputEdgeEvidence;
 use App\Services\ChurchService\Structure\EnsembleReviewGate;
 use App\Services\ChurchService\Structure\ServiceStructureValidator;
@@ -128,7 +129,7 @@ class ExtractSermon extends ProcessingJob implements ShouldQueue
             // source's probed capabilities); a recording in parts is cut at its joins.
             $withVideo = app(RequiredMediaOutputs::class)->requiresMainVideo($this->processingLog);
             ['segments' => $extractionPlan['segments'], 'audio_segments' => $audioSegments] = app(TrimPlannedSermon::class)(
-                $this->processingLog, $extractionPlan['segments'], $extractionPlan['audio_segments'] ?? null, $withVideo, $extractionPlan['metadata']['unresolved_intervals'] ?? []);
+                $this->processingLog, $extractionPlan['segments'], $extractionPlan['audio_segments'] ?? null, $withVideo, UnresolvedIntervals::recorded($extractionPlan['metadata']['unresolved_intervals'] ?? []));
 
             $firstSegment = $extractionPlan['segments'][0] ?? null;
             if (! is_array($firstSegment)) {
@@ -161,7 +162,7 @@ class ExtractSermon extends ProcessingJob implements ShouldQueue
             // Measured before anything is written: a re-cut must never be compared with itself.
             $incumbentRecording = app(FlagSermonRecutShortening::class)->measureIncumbent($this->processingLog);
 
-            $tempDisk = (string) config('media-processing.storage.temp_disk', 'local');
+            $tempDisk = config()->string('media-processing.storage.temp_disk', 'local');
             $isS3TempDisk = $this->isS3Disk($tempDisk);
             $sourceFilePath = $this->requireSourceFilePath();
 
@@ -310,8 +311,8 @@ class ExtractSermon extends ProcessingJob implements ShouldQueue
                 ],
                 'public_audio' => [
                     'size_mb' => round($audioExtractionResult['size'] / 1024 / 1024, 1),
-                    'sample_rate' => (int) config('media-processing.audio_treatment.public_mp3.sample_rate'),
-                    'bitrate_kbps' => (int) config('media-processing.audio_treatment.public_mp3.bitrate_kbps'),
+                    'sample_rate' => config()->integer('media-processing.audio_treatment.public_mp3.sample_rate'),
+                    'bitrate_kbps' => config()->integer('media-processing.audio_treatment.public_mp3.bitrate_kbps'),
                 ],
                 'audio_treatment' => $audioMedia->audio,
             ], [
@@ -405,6 +406,7 @@ class ExtractSermon extends ProcessingJob implements ShouldQueue
             && abs($observedDuration - $supersededDuration) > self::StoredVideoToleranceSeconds;
 
         $storedVideo = data_get($this->processingLog->processing_metadata?->toArray(), 'stored_video');
+        $storedVideo = is_array($storedVideo) ? $storedVideo : [];
         $versionChanged = ! MediaProcessingVersion::matches($storedVideo['media_processing'] ?? null)
             || ($storedVideo['audio_overrides'] ?? []) != AudioTreatmentSettings::overridesFor($this->processingLog, AudioProfile::Speech);
 
@@ -538,7 +540,7 @@ class ExtractSermon extends ProcessingJob implements ShouldQueue
     {
         // For S3 URLs, use Storage disk to verify existence
         if ($this->isS3Path($fullPath)) {
-            $diskName = config('media-processing.storage.sermon_disk', 'public');
+            $diskName = config()->string('media-processing.storage.sermon_disk', 'public');
 
             return Storage::disk($diskName)->exists($audioPath);
         }
@@ -597,7 +599,10 @@ class ExtractSermon extends ProcessingJob implements ShouldQueue
         $this->recordSermonBoundaryEvidence($extractionPlan);
 
         if (($extractionPlan['metadata']['reason'] ?? null) === 'edge_word_timings_missing') {
-            $reason = $extractionPlan['metadata']['edge_word_timings_error'];
+            $reason = $extractionPlan['metadata']['edge_word_timings_error'] ?? null;
+            if (! is_string($reason)) {
+                throw new \RuntimeException('The extraction plan does not say why its edge word timings are missing.');
+            }
             $this->markProcessingRunForManualReview($this->processingLog, 'edge_word_timings_missing', $reason);
             $this->logStepSkipped(ChurchServiceProcessingTimeline::EXTRACT_SERMON, $reason);
             $this->keepSectionCandidatePreparation();
@@ -745,7 +750,7 @@ class ExtractSermon extends ProcessingJob implements ShouldQueue
      * Confirming the sermon section accepts this comparison ({@see AcceptSermonRecutShortening})
      * and resumes the run, whose re-extraction then passes the check and submits the cut.
      *
-     * @param  array<string, mixed>  $shortening
+     * @param  array{old_duration_seconds: float|null, lost_seconds: float|null}  $shortening
      */
     private function parkForRecutShortening(array $shortening): void
     {

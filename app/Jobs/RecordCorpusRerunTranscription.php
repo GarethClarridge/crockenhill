@@ -37,7 +37,7 @@ class RecordCorpusRerunTranscription implements ShouldQueue
     public function __construct(
         private readonly MediaProcessingLog $processingLog,
     ) {
-        $this->onQueue((string) config('media-processing.queues.livestream', 'livestream-processing'));
+        $this->onQueue(config()->string('media-processing.queues.livestream', 'livestream-processing'));
     }
 
     /**

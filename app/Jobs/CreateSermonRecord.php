@@ -160,13 +160,13 @@ class CreateSermonRecord extends ProcessingJob implements ShouldQueue
      */
     private function storeVideoForSermon(int $sermonId, string $tempVideoPath): string
     {
-        $disk = (string) config('media-processing.storage.sermon_disk', 'public');
+        $disk = config()->string('media-processing.storage.sermon_disk', 'public');
         $sermonDisk = Storage::disk($disk);
         $outputs = app(RecordedVideoOutput::class);
         $provenance = $outputs->provenance($this->processingLog);
 
         // Get the temp disk and resolve absolute path
-        $tempDisk = config('filesystems.default', 'local');
+        $tempDisk = config()->string('filesystems.default', 'local');
         $absoluteTempPath = Storage::disk($tempDisk)->path($tempVideoPath);
 
         // Create directory structure based on sermon ID

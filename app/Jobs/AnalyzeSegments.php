@@ -279,7 +279,7 @@ class AnalyzeSegments implements ShouldQueue
     {
         $reason = sprintf(
             'The recording is silent from start to end, so there is nothing to process. Check the sound feed and upload a copy with sound. This copy is kept for %d days.',
-            (int) config('media-processing.processing.failed_recording_retention_days'),
+            config()->integer('media-processing.processing.failed_recording_retention_days'),
         );
 
         if (! $processingRunTransitions->markForManualReview(

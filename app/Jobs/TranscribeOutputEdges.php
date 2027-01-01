@@ -26,7 +26,7 @@ class TranscribeOutputEdges extends ProcessingJob implements ShouldQueue
 
     public function __construct(private MediaProcessingLog $processingLog)
     {
-        $this->onQueue((string) config('media-processing.queues.audio', 'audio-processing'));
+        $this->onQueue(config()->string('media-processing.queues.audio', 'audio-processing'));
     }
 
     /** @return list<int> */

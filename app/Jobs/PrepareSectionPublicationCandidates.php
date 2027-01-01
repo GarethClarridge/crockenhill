@@ -45,6 +45,7 @@ use App\Support\ChurchServiceProcessingTimeline;
 use App\Support\MediaAssetPath;
 use App\Support\MediaProcessingVersion;
 use App\Support\PublicationCandidate;
+use App\Support\StringKeyedArray;
 use App\Traits\DetectsStorageType;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
@@ -270,7 +271,7 @@ class PrepareSectionPublicationCandidates extends ProcessingJob implements Shoul
         }
         $this->markHistoricNestedJobRunning();
 
-        $retainHours = (int) config('media-processing.section_publishing.retain_unpublished_hours', 48);
+        $retainHours = config()->integer('media-processing.section_publishing.retain_unpublished_hours', 48);
 
         $sections = ServiceSection::query()
             ->where('media_processing_log_id', $this->processingLog->id)
@@ -369,14 +370,18 @@ class PrepareSectionPublicationCandidates extends ProcessingJob implements Shoul
             $metadata = $section->metadata?->toArray() ?? [];
             unset($metadata['publication_candidate_extraction_blocked']);
             if ($this->isMovedPublishedTalk($section)) {
-                $released = $metadata['moved_from']['extraction'] ?? null;
-                $cut = $metadata['publication_candidate_extraction'];
-                $metadata['publication_candidate_extraction']['talk_speech_change'] = app(TalkSpeechChange::class)->assess(
+                $released = data_get($metadata, 'moved_from.extraction');
+                $cut = $metadata['publication_candidate_extraction'] ?? null;
+                if (! is_array($cut)) {
+                    throw new \RuntimeException('A moved talk has no record of its candidate cut.');
+                }
+                $cut['talk_speech_change'] = app(TalkSpeechChange::class)->assess(
                     $this->processingLog,
-                    is_array($released) ? $released : [],
-                    $cut,
+                    is_array($released) ? StringKeyedArray::from($released) : [],
+                    StringKeyedArray::from($cut),
                     app(ServiceTranscriptReader::class)->tryRead($this->processingLog),
                 );
+                $metadata['publication_candidate_extraction'] = $cut;
             }
             $section->metadata = ServiceSectionMetadata::fromArray($metadata);
             $handler->afterExtraction($section);
@@ -548,7 +553,8 @@ class PrepareSectionPublicationCandidates extends ProcessingJob implements Shoul
 
         DB::transaction(static function () use ($section): void {
             $stored = ServiceSection::query()->whereKey($section->getKey())->lockForUpdate()->first();
-            $read = $section->getOriginal('metadata')?->toArray() ?? [];
+            $original = $section->getOriginal('metadata');
+            $read = $original instanceof ServiceSectionMetadata ? $original->toArray() : [];
             $changed = $section->metadata?->toArray() ?? [];
             $merged = $stored?->metadata?->toArray() ?? $changed;
 
@@ -584,6 +590,7 @@ class PrepareSectionPublicationCandidates extends ProcessingJob implements Shoul
         if ($this->shouldReuseExtractedMedia($section, $handler)) {
             // Provenance written before cuts were recorded has no segments to judge.
             $candidate = $section->metadata?->raw['publication_candidate_extraction'] ?? [];
+            $candidate = is_array($candidate) ? StringKeyedArray::from($candidate) : [];
             $recorded = $candidate['segments'] ?? null;
             if (! is_array($recorded)) {
                 return true;
@@ -609,7 +616,7 @@ class PrepareSectionPublicationCandidates extends ProcessingJob implements Shoul
             throw new \RuntimeException('Cannot prepare section candidates: missing source video path');
         }
 
-        $tempDisk = (string) config('media-processing.storage.temp_disk', 'local');
+        $tempDisk = config()->string('media-processing.storage.temp_disk', 'local');
         $isS3TempDisk = $this->isS3Disk($tempDisk);
 
         if ($isS3TempDisk) {
@@ -807,7 +814,7 @@ class PrepareSectionPublicationCandidates extends ProcessingJob implements Shoul
     private function candidateDirectorySlug(ServiceSection $section): string
     {
         return substr(
-            hash_hmac('sha256', 'section-publication-candidate:'.$section->id, (string) config('app.key')),
+            hash_hmac('sha256', 'section-publication-candidate:'.$section->id, config()->string('app.key')),
             0,
             16,
         );
@@ -834,7 +841,7 @@ class PrepareSectionPublicationCandidates extends ProcessingJob implements Shoul
         return ($provenance['processing_id'] ?? null) === $this->processingLog->processing_id
             && ($provenance['media_signature'] ?? null) === $section->mediaSignature()
             && MediaProcessingVersion::matches($provenance['media_processing'] ?? null)
-            && PublicationCandidate::settingsMatch($provenance['audio_treatment']['settings'] ?? null, $this->processingLog, $handler->audioProfile())
+            && PublicationCandidate::settingsMatch(data_get($provenance, 'audio_treatment.settings'), $this->processingLog, $handler->audioProfile())
             && PublicationCandidate::bytesMatch($section);
     }
 
