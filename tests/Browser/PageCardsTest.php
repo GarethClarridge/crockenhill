@@ -115,23 +115,23 @@ class PageCardsTest extends DuskTestCase
         });
     }
 
-    public function test_community_page_shows_family_talk_card(): void
+    public function test_community_page_does_not_show_family_talk_card(): void
     {
         $this->createCommunityPages();
 
         $this->browse(function (Browser $browser) {
             $browser->visit('/community')
-                ->assertSee('Family Talk');
+                ->assertDontSee('Family Talk');
         });
     }
 
-    public function test_community_page_shows_buzz_club_card(): void
+    public function test_community_page_does_not_show_buzz_club_card(): void
     {
         $this->createCommunityPages();
 
         $this->browse(function (Browser $browser) {
             $browser->visit('/community')
-                ->assertSee('Buzz Club');
+                ->assertDontSee('Buzz Club');
         });
     }
 

@@ -50,8 +50,6 @@ class PageCardService
         'coffee-cup',
         'baby-talk',
         'sunday-mornings',
-        'family-talk',
-        'buzz-club',
         'christianity-explored',
         'bible-study',
         'carols-in-the-chequers',

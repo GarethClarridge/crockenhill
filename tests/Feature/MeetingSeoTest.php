@@ -27,26 +27,26 @@ class MeetingSeoTest extends TestCase
     public function meeting_page_contains_expected_seo_metadata()
     {
         $page = Page::factory()->create([
-            'heading' => 'Buzz Club',
-            'slug' => 'buzz-club',
+            'heading' => 'Holiday Club',
+            'slug' => 'holiday-club',
             'description' => 'A fun club for kids.',
             'area' => PageArea::Community,
         ]);
 
         Meeting::factory()->create([
             'page_id' => $page->id,
-            'slug' => 'buzz-club',
+            'slug' => 'holiday-club',
             'day' => 'Friday',
             'start_time' => '18:00:00',
             'end_time' => '20:00:00',
         ]);
 
-        $response = $this->get('/community/buzz-club');
+        $response = $this->get('/community/holiday-club');
 
         $response->assertStatus(200);
 
         // Assert parts of the title
-        $response->assertSee('Buzz Club', false);
+        $response->assertSee('Holiday Club', false);
         $response->assertSee('Friday', false);
         $response->assertSee('6:00pm', false);
 
