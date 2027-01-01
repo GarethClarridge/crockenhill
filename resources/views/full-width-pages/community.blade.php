@@ -103,7 +103,7 @@
     </p>
   </x-text>
 
-  <div class="px-6 grid grid-cols-1 gap-6 max-w-xs mx-auto mt-6">
+  <div class="px-6 grid grid-cols-1 gap-6 max-w-2xl sm:max-w-xs mx-auto mt-6">
 
     <x-page-card :page="$pages->firstWhere('slug', 'baby-talk')" />
 
