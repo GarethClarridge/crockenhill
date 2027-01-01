@@ -122,6 +122,11 @@ class EditUser extends Component
             logAction: 'User admin status changed via edit form',
         );
 
+        if ($changePassword && $this->user->is(auth()->user())) {
+            // Keeps this session open: a new password ends every session that still holds the old one.
+            auth()->setUser($this->user);
+        }
+
         if ($emailChanged) {
             $this->user->sendEmailVerificationNotification();
         }

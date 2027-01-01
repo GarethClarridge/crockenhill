@@ -18,7 +18,7 @@
 
     <x-card heading="Password">
         @if($isEditing)
-            <x-toggle label="Change Password" wire:model.live="changePassword" />
+            <x-toggle label="Change Password" wire:model.live="changePassword" hint="Changing it logs them out everywhere." />
         @endif
 
         @if(!$isEditing || $changePassword)

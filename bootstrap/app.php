@@ -157,6 +157,9 @@ return Application::configure(basePath: dirname(__DIR__))
         // stream 401s. Token clients are unaffected (no stateful Origin).
         $middleware->statefulApi();
 
+        // A new password logs the account out everywhere else, on its next request.
+        $middleware->authenticateSessions();
+
         // Defence-in-depth: accept browsers that signal `Sec-Fetch-Site:
         // same-origin` or `same-site` as origin-verified, on top of the
         // existing CSRF token check. Token validation continues to apply
