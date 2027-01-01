@@ -253,7 +253,7 @@ class SitemapService
         // Parallel test workers each write their own file; a shared path would race.
         $token = config('app.test_token');
 
-        if (app()->environment('testing') && $token !== null) {
+        if ($token !== null) {
             return public_path("sitemap-test-{$token}.xml");
         }
 
