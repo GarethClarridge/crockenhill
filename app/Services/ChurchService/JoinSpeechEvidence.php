@@ -80,6 +80,18 @@ class JoinSpeechEvidence
      */
     public static function withSplitsRestored(array $segments, array $audit): array
     {
+        // Re-measuring the shortened opening would lose the evidence for shortening it on the next pass.
+        foreach ($audit as $entry) {
+            if (($entry['reason'] ?? null) !== EdgeReason::DenoisedOpening->value || ($entry['edge'] ?? null) !== 'start') {
+                continue;
+            }
+            $index = $entry['span_index'] ?? null;
+            if (is_int($index) && isset($segments[$index],$entry['original_time'],$entry['time'])
+                && abs($segments[$index]['start_time'] - (float) $entry['time']) < 0.001) {
+                $segments[$index]['start_time'] = (float) $entry['original_time'];
+            }
+        }
+
         $split = static fn (string $edge, float $time): ?int => array_find_key(
             $audit,
             static fn (array $entry): bool => ($entry['reason'] ?? null) === EdgeReason::SplitJoinEdge->value && ($entry['edge'] ?? null) === $edge
@@ -165,13 +177,14 @@ class JoinSpeechEvidence
      *
      * @return array<string, mixed>|null
      */
-    public function recordedJoinAt(MediaProcessingLog $run, float $cut): ?array
+    public function recordedJoinAt(MediaProcessingLog $run, float $cut, ?float $previousEnd = null): ?array
     {
         $recorded = $run->processing_metadata?->raw[self::METADATA_KEY] ?? null;
         if (! is_array($recorded) || ($recorded['rule'] ?? null) !== self::RULE) {
             return null;
         }
-        $join = JoinSplit::recordedAt($recorded, $cut);
+        $join = $previousEnd === null ? JoinSplit::recordedAt($recorded, $cut)
+            : array_find($recorded['joins'] ?? [], static fn (array $item): bool => ($item['touching'] ?? true) === false && abs(($item['start'] ?? -1) - $cut) < 0.001 && abs(($item['end'] ?? -1) - $previousEnd) < 0.001);
         if ($join === null || ! is_string($join['evidence_identity'] ?? null)) {
             return null;
         }

@@ -17,13 +17,12 @@ use App\Services\ChurchService\OutputEdges\OutputEdgeEvidence;
 class SplitJoin
 {
     /** How far before the denoised stretch's first speech a split join's start may be cut. */
-    private const SPLIT_START_MARGIN = 1.0;
+    public const SPLIT_START_MARGIN = 1.0;
 
     /**
      * Where one edge of a split join (J4) goes: in the pause around the cut that the join check's banked words show,
      * with the decoder's smear taken out of them. An end sits {@see EdgeTimings::SPOKEN_END_TAIL} after the last heard word
-     * (at most half the pause), a start {@see EdgeTimings::FIRST_WORD_LEAD} before the first (the smeared word's own
-     * {@see EdgeTimings::SMEARED_WORD_SECONDS}). Null where the words were never banked, and the ordinary rules then place the edge.
+     * (at most half the pause), a start {@see EdgeTimings::FIRST_WORD_LEAD} before the first. Null where the words were never banked, and the ordinary rules then place the edge.
      *
      * @return array{time: float, chosen_pause: array{start: float, end: float}, word_before: array<string, mixed>|null, word_after: array<string, mixed>|null}|null
      */
@@ -57,8 +56,7 @@ class SplitJoin
             $from = max((float) ($pause['word_before']['end'] ?? $pause['start']), (float) $pause['start']);
             $time = $from + min(EdgeTimings::SPOKEN_END_TAIL, max(0.0, ((float) $pause['end'] - $from) / 2));
         } else {
-            $lead = ($pause['word_after']['smeared'] ?? false) ? EdgeTimings::SMEARED_WORD_SECONDS : EdgeTimings::FIRST_WORD_LEAD;
-            $time = max((float) $pause['start'], (float) ($pause['word_after']['start'] ?? $pause['end']) - $lead);
+            $time = max((float) $pause['start'], (float) ($pause['word_after']['start'] ?? $pause['end']) - EdgeTimings::FIRST_WORD_LEAD);
             // A phrase smeared over the whole gap keeps early word times even once retimed (241's "Tell me if I'm right"
             // sat 10 s early): the denoised stretch says where speech resumes, and the start is never earlier than a
             // second before it. It only bounds the start; the word rules still place it.

@@ -113,6 +113,42 @@ class TranscribeOutputEdgesTest extends TestCase
     }
 
     /**
+     * #1523: a talk or reading that opens in a dead feed is cut where the sound returns, and the check on that opening
+     * reads the words there. They are decoded as a sermon's are; a feed that never died asks for nothing more.
+     */
+    #[Test]
+    #[TestWith(['short_talk', '-inf', true])]
+    #[TestWith(['bible_reading', '-inf', true])]
+    #[TestWith(['short_talk', '-62.0', false])]
+    public function it_decodes_the_words_where_a_talk_or_reading_opens_after_a_dead_feed(string $type, string $level, bool $asked): void
+    {
+        Config::set('media-processing.segmentation.adaptive_thresholds.enabled', false);
+        Config::set('media-processing.segmentation.rms_threshold', -45.0);
+        Storage::fake('local');
+        config(['media-processing.storage.service_artifact_disk' => 'local']);
+        $log = MediaProcessingLog::factory()->livestream()->processing()->create(['duration' => 5000, 'rms_log_path' => 'service-transcripts/edges.rms.log']);
+        $log->putServiceTranscriptPath('temp/edges.json');
+        Storage::disk('local')->put('temp/edges.json', json_encode(ChurchServiceTranscript::fromCues([
+            ['start' => 2133.5, 'end' => 2135.5, 'text' => 'Thank you.'],
+            ['start' => 2148.0, 'end' => 2153.4, 'text' => 'Well, salt in the Bible.'],
+            ['start' => 2290.0, 'end' => 2300.0, 'text' => 'And that is why it matters.'],
+        ], 5000, ChurchServiceTranscript::SOURCE_MOCK)->toArray(), JSON_THROW_ON_ERROR));
+        Storage::disk('local')->put('service-transcripts/edges.rms.log', implode("\n", array_map(
+            static fn (int $tenth): string => sprintf("frame:%d pts:%d pts_time:%.1f\nlavfi.astats.Overall.RMS_level=%s", $tenth, $tenth * 800, $tenth / 10, $tenth < 21494 ? $level : '-30.0'),
+            range(21210, 23100),
+        ))."\n");
+        ServiceSection::factory()->create(['media_processing_log_id' => $log->id, 'section_type' => $type, 'start_time' => 2133.5, 'end_time' => 2300.0]);
+        $gathered = [];
+        $this->bankWhatIsAsked($gathered);
+
+        app()->call([new TranscribeOutputEdges($log), 'handle']);
+
+        $evidence = OutputEdgeEvidence::of($log->fresh());
+        $opening = $evidence->timingWindow($evidence->cues(), 2149.1);
+        $this->assertSame($asked, in_array([$opening['start'], $opening['end']], array_map(static fn (array $window): array => [$window['start'], $window['end']], array_merge(...$gathered)), true));
+    }
+
+    /**
      * RA3 fix (b): speech inside a song's tail is placed from overlapping decodes of the tail
      * ({@see SongTailSpeechOnset}), banked for every song before its cut is planned.
      */

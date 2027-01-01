@@ -54,6 +54,16 @@ class SustainedNotesTrackTest extends TestCase
         $this->assertEqualsWithDelta(9.0, $track->musicStopsAfter(4.0, 13.0), 0.21);
     }
 
+    #[Test]
+    public function a_held_note_stops_where_it_is_no_longer_heard(): void
+    {
+        $track = $this->track([...$this->seconds(self::MUSIC, 6), 1.0, 1.0, 25.0, 30.0, 28.0, ...array_fill(0, 40, 1.0)]);
+
+        $this->assertEqualsWithDelta(6.5, $track->noteHeldAtStops(4.0, 10.0), 0.11, 'A blink inside the note does not end it.');
+        $this->assertNull($track->noteHeldAtStops(7.5, 10.0), 'Nothing is sounding.');
+        $this->assertNull($track->noteHeldAtStops(2.0, 4.0), 'Still held.');
+    }
+
     /**
      * @param  list<float>  $second
      * @return list<float>

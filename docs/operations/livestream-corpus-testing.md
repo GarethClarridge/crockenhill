@@ -67,9 +67,7 @@ The tooling in `_test-drive/`:
    `SONG_MATCHING_LOCAL_WHISPER_*` variables.
 
 4. **Structure detection config.** The corpus baseline runs with
-   `SERVICE_STRUCTURE_MODE=primary` and `SERVICE_STRUCTURE_DETECTOR=openai`
-   (needs a valid `OPENAI_API_KEY`). Record the mode with your results — a
-   shadow-mode run is not comparable to a primary-mode run.
+   `SERVICE_STRUCTURE_DETECTOR=openai` (needs a valid `OPENAI_API_KEY`).
 
 5. **Disk space.** Each run stages the full video on the temp disk. Check
    `df -h /` (the driver prints free space after every run) and reclaim first:
@@ -236,5 +234,5 @@ error — but record the change in the run notes so batches stay comparable.
 
 For each batch, keep in `archive/run-<date>/`: `processing-ids.txt`,
 `results.json`, `compare-output.txt`, and the driver log. Note alongside them
-the git commit, `SERVICE_STRUCTURE_MODE`/detector, and the Whisper model —
+the git commit, the detector, and the Whisper model —
 aggregate numbers are meaningless without them.

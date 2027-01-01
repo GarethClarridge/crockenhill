@@ -107,7 +107,6 @@ class TalkSpeakerServiceTest extends TestCase
         Log::spy();
         config([
             'media-processing.speaker_identification.enabled' => false,
-            'media-processing.speaker_identification.provider' => 'null',
         ]);
 
         $this->encoderMustNotRun();
@@ -160,100 +159,12 @@ class TalkSpeakerServiceTest extends TestCase
         $this->assertSame('missing_audio', $fresh->metadata?->toArray()['talk_speaker']['predicted']['outcome'] ?? null);
     }
 
-    /**
-     * Shadow mode proposes; it never names. A reviewed speaker is what lets a typed talk
-     * publish without approval (G14, P8), so a shadow match written as `reviewed` would
-     * release talks on an unmeasured voice score.
-     */
-    #[Test]
-    public function shadow_mode_records_a_match_as_a_proposal_without_naming_the_speaker(): void
-    {
-        config([
-            'media-processing.speaker_identification.enabled' => true,
-            'media-processing.speaker_identification.mode' => 'shadow',
-            'media-processing.speaker_identification.min_duration' => 30,
-            'media-processing.speaker_identification.provider' => 'null',
-        ]);
-
-        $preacher = Preacher::factory()->create(['name' => 'Shadow Talk Speaker']);
-        $this->commonSpeaker($preacher);
-        $this->sectionVoice([0.99, 0.141]);
-
-        $this->stageSectionAudio();
-        $this->app->forgetInstance(TalkSpeakerService::class);
-
-        $section = ServiceSection::factory()->create([
-            'media_processing_log_id' => MediaProcessingLog::factory()->livestream()->create()->id,
-            'section_type' => ServiceSectionType::ShortTalk->value,
-            'extracted_audio_path' => 'sections/talk.mp3',
-            'duration' => 120,
-            'needs_manual_review' => true,
-            'metadata' => [
-                'classification_mode' => 'llm_structure',
-                'review_reason' => 'talk_speaker_no_match',
-                'review_flags' => ['talk_speaker_review'],
-            ],
-        ]);
-
-        app(TalkSpeakerService::class)->detectAndStore($section);
-        $section->save();
-
-        $fresh = $section->fresh();
-        $speakerData = $fresh->metadata?->toArray()['talk_speaker'] ?? [];
-
-        $this->assertSame('matched', $speakerData['predicted']['outcome'] ?? null);
-        $this->assertSame($preacher->id, $speakerData['predicted']['preacher_id'] ?? null);
-        $this->assertArrayNotHasKey('reviewed', $speakerData);
-        $this->assertFalse($fresh->hasResolvedTalkSpeaker());
-        $this->assertTrue($fresh->needs_manual_review);
-        $this->assertSame(['talk_speaker_review'], $fresh->metadata->reviewFlags);
-        $this->assertSame('talk_speaker_no_match', $fresh->metadata?->toArray()['review_reason'] ?? null);
-    }
-
-    #[Test]
-    public function shadow_mode_does_not_open_a_speaker_question_on_a_decline(): void
-    {
-        config([
-            'media-processing.speaker_identification.enabled' => true,
-            'media-processing.speaker_identification.mode' => 'shadow',
-            'media-processing.speaker_identification.min_duration' => 30,
-            'media-processing.speaker_identification.provider' => 'null',
-        ]);
-
-        $this->commonSpeaker(Preacher::factory()->create());
-        $this->sectionVoice([0.0, 1.0]);
-
-        $this->stageSectionAudio();
-        $this->app->forgetInstance(TalkSpeakerService::class);
-
-        $section = ServiceSection::factory()->create([
-            'media_processing_log_id' => MediaProcessingLog::factory()->livestream()->create()->id,
-            'section_type' => ServiceSectionType::ShortTalk->value,
-            'extracted_audio_path' => 'sections/talk.mp3',
-            'duration' => 120,
-            'needs_manual_review' => false,
-            'metadata' => ['classification_mode' => 'llm_structure'],
-        ]);
-
-        app(TalkSpeakerService::class)->detectAndStore($section);
-        $section->save();
-
-        $fresh = $section->fresh();
-
-        $this->assertSame('no_match', $fresh->predictedTalkSpeaker()['outcome'] ?? null);
-        $this->assertFalse($fresh->needs_manual_review);
-        $this->assertSame([], $fresh->metadata->reviewFlags);
-        $this->assertArrayNotHasKey('review_reason', $fresh->metadata?->toArray() ?? []);
-    }
-
     #[Test]
     public function it_auto_accepts_a_matched_speaker_and_clears_manual_review(): void
     {
         config([
             'media-processing.speaker_identification.enabled' => true,
-            'media-processing.speaker_identification.mode' => 'enforce',
             'media-processing.speaker_identification.min_duration' => 30,
-            'media-processing.speaker_identification.provider' => 'null',
         ]);
 
         $preacher = Preacher::factory()->create(['name' => 'Jane Smith']);
@@ -295,9 +206,7 @@ class TalkSpeakerServiceTest extends TestCase
     {
         config([
             'media-processing.speaker_identification.enabled' => true,
-            'media-processing.speaker_identification.mode' => 'enforce',
             'media-processing.speaker_identification.min_duration' => 30,
-            'media-processing.speaker_identification.provider' => 'null',
         ]);
 
         $preacher = Preacher::factory()->create(['name' => 'Jane Smith']);
@@ -345,9 +254,7 @@ class TalkSpeakerServiceTest extends TestCase
     {
         config([
             'media-processing.speaker_identification.enabled' => true,
-            'media-processing.speaker_identification.mode' => 'enforce',
             'media-processing.speaker_identification.min_duration' => 30,
-            'media-processing.speaker_identification.provider' => 'null',
         ]);
 
         $preacher = Preacher::factory()->create(['name' => 'Jane Smith']);
@@ -392,9 +299,7 @@ class TalkSpeakerServiceTest extends TestCase
     {
         config([
             'media-processing.speaker_identification.enabled' => true,
-            'media-processing.speaker_identification.mode' => 'enforce',
             'media-processing.speaker_identification.min_duration' => 30,
-            'media-processing.speaker_identification.provider' => 'null',
         ]);
 
         $this->commonSpeaker(Preacher::factory()->create());
@@ -426,9 +331,7 @@ class TalkSpeakerServiceTest extends TestCase
     {
         config([
             'media-processing.speaker_identification.enabled' => true,
-            'media-processing.speaker_identification.mode' => 'enforce',
             'media-processing.speaker_identification.min_duration' => 30,
-            'media-processing.speaker_identification.provider' => 'null',
         ]);
         $this->encoderMustNotRun();
         $this->stageSectionAudio();
@@ -462,7 +365,6 @@ class TalkSpeakerServiceTest extends TestCase
     {
         config([
             'media-processing.speaker_identification.enabled' => true,
-            'media-processing.speaker_identification.mode' => 'enforce',
         ]);
 
         $this->sectionVoice([0.99, 0.141]);
@@ -493,9 +395,7 @@ class TalkSpeakerServiceTest extends TestCase
     {
         config([
             'media-processing.speaker_identification.enabled' => true,
-            'media-processing.speaker_identification.mode' => 'enforce',
             'media-processing.speaker_identification.min_duration' => 30,
-            'media-processing.speaker_identification.provider' => 'null',
         ]);
 
         // The library is the point: before 2026-09-03 an eligible library sent every
@@ -533,9 +433,7 @@ class TalkSpeakerServiceTest extends TestCase
     {
         config([
             'media-processing.speaker_identification.enabled' => true,
-            'media-processing.speaker_identification.mode' => 'enforce',
             'media-processing.speaker_identification.min_duration' => 30,
-            'media-processing.speaker_identification.provider' => 'null',
         ]);
 
         $this->encoderMustNotRun();
@@ -568,9 +466,7 @@ class TalkSpeakerServiceTest extends TestCase
     {
         config([
             'media-processing.speaker_identification.enabled' => true,
-            'media-processing.speaker_identification.mode' => 'enforce',
             'media-processing.speaker_identification.min_duration' => 30,
-            'media-processing.speaker_identification.provider' => 'null',
         ]);
 
         $first = Preacher::factory()->create(['name' => 'Mark Drury']);
@@ -615,9 +511,7 @@ class TalkSpeakerServiceTest extends TestCase
     {
         config([
             'media-processing.speaker_identification.enabled' => true,
-            'media-processing.speaker_identification.mode' => 'enforce',
             'media-processing.speaker_identification.min_duration' => 30,
-            'media-processing.speaker_identification.provider' => 'null',
             'media-processing.storage.sermon_disk' => 'detached_volume',
             'filesystems.disks.detached_volume' => [
                 'driver' => 'local',
@@ -690,7 +584,6 @@ class TalkSpeakerServiceTest extends TestCase
     {
         config([
             'media-processing.speaker_identification.enabled' => true,
-            'media-processing.speaker_identification.mode' => 'enforce',
             'media-processing.speaker_identification.min_duration' => 30,
         ]);
         $this->stageSectionAudio();

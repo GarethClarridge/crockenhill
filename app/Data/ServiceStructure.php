@@ -146,7 +146,7 @@ final readonly class ServiceStructure extends JsonData
      * this also keeps the manual segment-confirmation flow workable.
      *
      * @param  ChurchServiceTranscript|null  $transcript  When given, each section carries its transcript excerpt for downstream evidence (song matching, reading resolution)
-     * @param  bool  $allowSegmentSynthesis  Shadow mode passes false so mapping never writes to the database; unresolved sections keep an empty id list (they never reach sync)
+     * @param  bool  $allowSegmentSynthesis  A rejected proposal passes false so mapping never writes to the database; unresolved sections keep an empty id list (they never reach sync)
      * @return array<int, array{
      *     church_service_item_id: int|null,
      *     section_type: string,

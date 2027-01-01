@@ -6,6 +6,7 @@ namespace App\Support;
 
 use App\Enums\AudioProfile;
 use App\Enums\MediaOutputKind;
+use App\Enums\SermonPublicationState;
 use App\Enums\ServiceSectionType;
 use App\Models\MediaProcessingLog;
 use App\Models\Sermon;
@@ -296,7 +297,18 @@ final class PublicationCandidate
             && $recorded == AudioTreatmentSettings::for($profile, AudioTreatmentSettings::overridesFor($run, $profile))->toArray();
     }
 
-    /** The identity of the cut a section's candidate holds, given to it when it was cut. */
+    /** Whether the section holds a later cut of its own talk, which no one outside can hear yet. */
+    public static function replacesUnpublishedTalk(ServiceSection $section, ?Sermon $talk): bool
+    {
+        return $talk !== null
+            && $section->section_type === ServiceSectionType::ShortTalk
+            && $section->published_sermon_id === $talk->id
+            && $talk->publication_state !== SermonPublicationState::Published
+            && $talk->livestream_processing_id === $section->processingLog->processing_id
+            && filled($section->extracted_audio_path)
+            && $section->extracted_audio_path !== $talk->audio_file_path;
+    }
+
     /**
      * Whether the section's talk candidate publishes to paths of its own, keeping every earlier cut.
      *
@@ -312,6 +324,10 @@ final class PublicationCandidate
         }
 
         if (isset($section->metadata?->raw['publication_candidate_extraction']['corpus_generation'])) {
+            return true;
+        }
+
+        if (self::replacesUnpublishedTalk($section, $keptTalk)) {
             return true;
         }
 
@@ -334,6 +350,7 @@ final class PublicationCandidate
                 && Str::isUuid($match[2]));
     }
 
+    /** The identity of the cut a section's candidate holds, given to it when it was cut. */
     public static function id(ServiceSection $section): ?string
     {
         $id = $section->metadata?->raw['publication_candidate_extraction']['candidate_id'] ?? null;

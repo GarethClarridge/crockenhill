@@ -5,6 +5,7 @@ use App\Exceptions\HistoricImportFrozen;
 use App\Http\Middleware\EnsureMediaProcessingAccess;
 use App\Http\Middleware\EnsureServiceTrackingAccess;
 use App\Http\Middleware\EnsureUserIsAdmin;
+use App\Http\Middleware\EnsureUserIsMember;
 use App\Http\Middleware\EnsureValidMailgunWebhookSignature;
 use App\Http\Middleware\RefuseBlockedImportIngress;
 use App\Http\Middleware\SecurityHeaders;
@@ -19,6 +20,7 @@ use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Request;
 use Laravel\Sanctum\Http\Middleware\CheckAbilities;
 use Laravel\Sanctum\Http\Middleware\CheckForAnyAbility;
+use Sentry\Laravel\Integration as Sentry;
 use Spatie\Health\Models\HealthCheckResultHistoryItem;
 use Spatie\ScheduleMonitor\Models\MonitoredScheduledTaskLogItem;
 
@@ -42,6 +44,12 @@ return Application::configure(basePath: dirname(__DIR__))
 
         $schedule->command('calendar:sync')
             ->cron('0 */4 * * *')
+            ->withoutOverlapping(30)
+            ->graceTimeInMinutes(30)
+            ->onOneServer()
+            ->environments(['production']);
+        $schedule->command('rota:add-sundays')
+            ->dailyAt('03:00')
             ->withoutOverlapping(30)
             ->graceTimeInMinutes(30)
             ->onOneServer()
@@ -149,6 +157,9 @@ return Application::configure(basePath: dirname(__DIR__))
         // stream 401s. Token clients are unaffected (no stateful Origin).
         $middleware->statefulApi();
 
+        // A new password logs the account out everywhere else, on its next request.
+        $middleware->authenticateSessions();
+
         // Defence-in-depth: accept browsers that signal `Sec-Fetch-Site:
         // same-origin` or `same-site` as origin-verified, on top of the
         // existing CSRF token check. Token validation continues to apply
@@ -165,6 +176,7 @@ return Application::configure(basePath: dirname(__DIR__))
 
         $middleware->alias([
             'admin' => EnsureUserIsAdmin::class,
+            'member' => EnsureUserIsMember::class,
             'abilities' => CheckAbilities::class,
             'ability' => CheckForAnyAbility::class,
             'import-ingress' => RefuseBlockedImportIngress::class,
@@ -177,6 +189,9 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->redirectUsersTo('/church/members');
     })
     ->withExceptions(function (Exceptions $exceptions) {
+        // Sends what Laravel logs as an error to Sentry too. It does nothing without a key (config/sentry.php).
+        Sentry::handles($exceptions);
+
         $exceptions->shouldRenderJsonWhen(fn ($request, $e) => $request->expectsJson() || $request->is('api/*'));
 
         /**

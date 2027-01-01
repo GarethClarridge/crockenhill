@@ -9,6 +9,7 @@ use App\Enums\ServiceSectionType;
 use App\Models\Sermon;
 use App\Models\ServiceSection;
 use App\Models\SpeakerEmbedding;
+use Illuminate\Database\Eloquent\Builder;
 
 /**
  * The reference library of confirmed voices (video plan §4.1f W12 step 4; register P9).
@@ -93,10 +94,18 @@ class SpeakerVoiceLibrary
         return $ranked;
     }
 
-    /** With no confirmed voice at all, nobody can be named or proposed from a voice. */
+    /**
+     * With no confirmed voice at all, nobody can be named or proposed from a voice.
+     *
+     * Asked on every review page, so it looks for one recording rather than loading them all.
+     */
     public function isEmpty(): bool
     {
-        return $this->entries() === [];
+        if ($this->entries !== null) {
+            return $this->entries === [];
+        }
+
+        return $this->sermonReferences()->doesntExist() && $this->talkReferences()->doesntExist();
     }
 
     /**
@@ -110,14 +119,7 @@ class SpeakerVoiceLibrary
 
         $entries = [];
 
-        SpeakerEmbedding::query()
-            ->where('status', SpeakerEmbedding::STATUS_EMBEDDED)
-            ->where('model_version', EcapaSpeakerIdentificationService::MODEL_VERSION)
-            // A mostly silent reference would attract every mostly silent recording; unmeasured is excluded too.
-            ->where('audible_share', '>=', (float) config('media-processing.speaker_identification.naming.reference_min_audible_share', 0.70))
-            ->whereHas('sermon', fn ($query) => $query
-                ->whereNotNull('preacher_id')
-                ->whereIn('preacher_source', [PreacherSource::Id3->value, PreacherSource::Manual->value]))
+        $this->sermonReferences()
             ->with('sermon:id,date,preacher_id')
             ->lazyById(200)
             ->each(function (SpeakerEmbedding $row) use (&$entries): void {
@@ -135,16 +137,7 @@ class SpeakerVoiceLibrary
                 }
             });
 
-        // P15 (12-16): talks and sermons are one kind of recording. A talk named by hand is a reference as a
-        // sermon with a hand-set preacher is; an automatic name, by voice or written evidence, is not.
-        SpeakerEmbedding::query()
-            ->where('status', SpeakerEmbedding::STATUS_EMBEDDED)
-            ->where('model_version', EcapaSpeakerIdentificationService::MODEL_VERSION)
-            ->where('audible_share', '>=', (float) config('media-processing.speaker_identification.naming.reference_min_audible_share', 0.70))
-            ->whereHas('serviceSection', fn ($query) => $query
-                ->where('section_type', ServiceSectionType::ShortTalk->value)
-                ->where('metadata->talk_speaker->reviewed->source', PreacherSource::Manual->value)
-                ->whereNotNull('metadata->talk_speaker->reviewed->preacher_id'))
+        $this->talkReferences()
             ->with('serviceSection.processingLog:id,extracted_date')
             ->lazyById(200)
             ->each(function (SpeakerEmbedding $row) use (&$entries): void {
@@ -164,6 +157,45 @@ class SpeakerVoiceLibrary
             });
 
         return $this->entries = $entries;
+    }
+
+    /**
+     * @return Builder<SpeakerEmbedding>
+     */
+    private function sermonReferences(): Builder
+    {
+        return $this->audibleEmbeddings()
+            ->whereHas('sermon', fn ($query) => $query
+                ->whereNotNull('preacher_id')
+                ->whereIn('preacher_source', [PreacherSource::Id3->value, PreacherSource::Manual->value]));
+    }
+
+    /**
+     * P15 (12-16): talks and sermons are one kind of recording. A talk named by hand is a reference as a
+     * sermon with a hand-set preacher is; an automatic name, by voice or written evidence, is not.
+     *
+     * @return Builder<SpeakerEmbedding>
+     */
+    private function talkReferences(): Builder
+    {
+        return $this->audibleEmbeddings()
+            ->whereHas('serviceSection', fn ($query) => $query
+                ->where('section_type', ServiceSectionType::ShortTalk->value)
+                ->where('metadata->talk_speaker->reviewed->source', PreacherSource::Manual->value)
+                ->whereNotNull('metadata->talk_speaker->reviewed->preacher_id'));
+    }
+
+    /**
+     * A mostly silent reference would attract every mostly silent recording; unmeasured is excluded too.
+     *
+     * @return Builder<SpeakerEmbedding>
+     */
+    private function audibleEmbeddings(): Builder
+    {
+        return SpeakerEmbedding::query()
+            ->where('status', SpeakerEmbedding::STATUS_EMBEDDED)
+            ->where('model_version', EcapaSpeakerIdentificationService::MODEL_VERSION)
+            ->where('audible_share', '>=', (float) config('media-processing.speaker_identification.naming.reference_min_audible_share', 0.70));
     }
 
     /**

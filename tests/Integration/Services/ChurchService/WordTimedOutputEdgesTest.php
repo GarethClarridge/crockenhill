@@ -15,18 +15,28 @@ use App\Models\ServiceSection;
 use App\Models\Song;
 use App\Services\ChurchService\CueSafeExtractionPlan;
 use App\Services\ChurchService\DependentSongOpening;
+use App\Services\ChurchService\JoinSpeechEvidence;
 use App\Services\ChurchService\OutputEdgeAnswers;
+use App\Services\ChurchService\OutputEdges\EdgeDecision;
 use App\Services\ChurchService\OutputEdges\EdgeReason;
+use App\Services\ChurchService\OutputEdges\EvidenceNeeds;
+use App\Services\ChurchService\OutputEdges\EvidenceStage;
 use App\Services\ChurchService\OutputEdges\OutputEdgeEvidence;
+use App\Services\ChurchService\OutputEdges\OutputPasses\SpokenOpening;
 use App\Services\ChurchService\OutputEdges\SongEnds\SpeechAfterSong;
 use App\Services\ChurchService\OutputEdges\WordEdges\WordPlacedEdge;
 use App\Services\ChurchService\OutputEdgeWordTimings;
+use App\Services\ChurchService\PrepareOutputEdgeEvidence;
 use App\Services\ChurchService\PrepareOutputEdgeWordTimings;
 use App\Services\ChurchService\SongEndSpeechOnset;
+use App\Services\ChurchService\SpokenEdgeSentenceCheck;
 use App\Services\ChurchService\Structure\DeadFeedInsideSection;
+use App\Services\ChurchService\Structure\ServiceStructureValidator;
+use App\Services\ChurchService\Structure\UntranscribedSpeechBeforeSection;
 use App\Services\Media\Audio\LocalWhisperServiceTranscriptionService;
 use App\Services\Media\Audio\ServiceArtifactStorage;
 use App\Services\Media\Audio\ServiceAudioWindowExtractor;
+use App\Services\Media\Audio\UntranscribedSpeechRecovery;
 use App\Services\Processing\StorageAdapterHelper;
 use App\Support\MediaProcessingVersion;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
@@ -38,6 +48,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\Attributes\TestWith;
 use Tests\Support\AudioTimelineFixture;
+use Tests\Support\OpeningTrace;
 use Tests\TestCase;
 
 class WordTimedOutputEdgesTest extends TestCase
@@ -304,6 +315,148 @@ class WordTimedOutputEdgesTest extends TestCase
         $this->assertLessThanOrEqual(9.5, $plan['segments'][0]['start_time']);
         $this->assertSame(EdgeReason::AmbiguousCueAnchor->value, $plan['cue_edge_widening'][0]['reason']);
         $this->assertSame([['span_index' => 0, 'edge' => 'start', 'original_time' => 10.0]], CueSafeExtractionPlan::unresolvedEdges($plan['cue_edge_widening']));
+    }
+
+    #[Test]
+    #[TestWith([true, false])]
+    #[TestWith([false, false])]
+    #[TestWith([true, true])]
+    public function rejected_word_times_are_not_evidence_of_silence(bool $unusable, bool $song): void
+    {
+        $log = $this->log(['start' => 18.0, 'end' => 20.0, 'text' => 'Thank you.']);
+        $words = app(OutputEdgeWordTimings::class);
+        $identity = $words->identity($log, ['start' => 17.0, 'end' => 21.0]);
+        app(ServiceArtifactStorage::class)->putJson($log->processing_id, $words->kind($identity), [
+            'identity' => $identity, 'unusable' => $unusable, 'words' => [],
+        ]);
+        $plan = app(CueSafeExtractionPlan::class)->forSpans($log->fresh(), [['start_time' => 5.0, 'end_time' => 20.0]], songEnds: $song);
+        self::assertSame($unusable ? [['span_index' => 0, 'edge' => 'end', 'original_time' => 20.0]] : [],
+            CueSafeExtractionPlan::unresolvedEdges($plan['cue_edge_widening']));
+    }
+
+    /**
+     * One bad time does not spoil a whole decode: a cut is reviewed only where it could rest on that time (#1561). The words
+     * stay as the decoder gave them, so the cut is where it would have been either way.
+     *
+     * @param  array<int, array{0: float, 1: float}>  $broken  Times that replace a word's own, by its position in the line
+     */
+    #[Test]
+    #[TestWith([[2 => [102.0, 105.6]], false], 'a word drawn out long before the end')]
+    #[TestWith([[1 => [101.0, 101.4], 2 => [101.0, 101.4], 3 => [101.0, 101.4]], false], 'words piled on one instant long before the end')]
+    #[TestWith([[2 => [102.0, 105.6]], false, true], 'a held note long before a song ends')]
+    #[TestWith([[9 => [109.0, 112.9]], true], 'the last word is drawn out')]
+    #[TestWith([[8 => [108.0, 111.6], 9 => [111.6, 112.0]], false], 'the last word is timed properly')]
+    #[TestWith([[7 => [109.0, 109.4], 8 => [109.0, 109.4], 9 => [109.0, 109.4]], true], 'the last words are piled on one instant')]
+    public function an_end_is_reviewed_only_where_a_bad_time_could_have_placed_it(array $broken, bool $reviewed, bool $song = false): void
+    {
+        $line = ['start' => 100.0, 'end' => 111.5, 'text' => 'one two three four five six seven eight nine ten.'];
+        $log = $this->log($line);
+        $words = [];
+        foreach (explode(' ', $line['text']) as $i => $word) {
+            [$from, $to] = $broken[$i] ?? [100.0 + $i, 100.4 + $i];
+            $words[] = ['start' => $from, 'end' => $to, 'word' => ' '.$word];
+        }
+        $evidence = app(OutputEdgeWordTimings::class);
+        $identity = $evidence->identity($log, ['start' => 99.0, 'end' => 112.5]);
+        $plan = function (bool $unusable) use ($log, $evidence, $identity, $words, $song): array {
+            app(ServiceArtifactStorage::class)->putJson($log->processing_id, $evidence->kind($identity), ['identity' => $identity, 'unusable' => $unusable, 'words' => $words]);
+
+            return app(CueSafeExtractionPlan::class)->forSpans($log->fresh(), [['start_time' => 50.0, 'end_time' => 111.5]], songEnds: $song);
+        };
+        [$before, $after] = [$plan(false), $plan(true)];
+
+        self::assertSame($before['segments'], $after['segments']);
+        self::assertSame($reviewed ? [['span_index' => 0, 'edge' => 'end', 'original_time' => 111.5]] : [], CueSafeExtractionPlan::unresolvedEdges($after['cue_edge_widening']));
+        if (! $reviewed) {
+            self::assertSame($before['cue_edge_widening'], $after['cue_edge_widening']);
+        }
+    }
+
+    /**
+     * The last word is drawn out from 109.0 to 112.4. It was said where there is sound, so what counts is whether the end
+     * would cross any sound if the word were somewhere else in that stretch (#1561).
+     *
+     * @param  list<array{0: float, 1: float, 2: float}>  $quiet
+     */
+    #[Test]
+    #[TestWith([[[107.4, 109.0, -70.0], [109.5, 114.0, -70.0]], false], 'one short sound, so the word can only be there')]
+    #[TestWith([[[107.4, 109.0, -70.0], [109.5, 111.5, -70.0]], true], 'two sounds, and it could be either')]
+    #[TestWith([[[90.0, 91.0, -70.0]], true], 'sound throughout')]
+    #[TestWith([[], true], 'levels that do not cover it')]
+    public function a_bad_time_is_reviewed_only_where_the_word_could_be_somewhere_else_that_sounds(array $quiet, bool $reviewed): void
+    {
+        $line = ['start' => 100.0, 'end' => 112.4, 'text' => 'one two three four five six seven eight ten.'];
+        $log = $this->log($line);
+        $this->withLevels($log, $quiet);
+        $words = [];
+        foreach (explode(' ', $line['text']) as $i => $word) {
+            $words[] = $word === 'ten.' ? ['start' => 109.0, 'end' => 112.4, 'word' => ' ten.'] : ['start' => 100.0 + $i, 'end' => 100.4 + $i, 'word' => ' '.$word];
+        }
+        $evidence = app(OutputEdgeWordTimings::class);
+        foreach ([$evidence->timingWindow([$line], 112.4, 5000.0), $evidence->window([$line], 112.4, 5000.0, $log)] as $window) {
+            $identity = $evidence->identity($log, $window);
+            app(ServiceArtifactStorage::class)->putJson($log->processing_id, $evidence->kind($identity), ['identity' => $identity, 'unusable' => true, 'words' => $words]);
+        }
+
+        $plan = app(CueSafeExtractionPlan::class)->forSpans($log->fresh(), [['start_time' => 50.0, 'end_time' => 112.4]]);
+
+        self::assertSame($reviewed ? [['span_index' => 0, 'edge' => 'end', 'original_time' => 112.4]] : [],
+            CueSafeExtractionPlan::unresolvedEdges($plan['cue_edge_widening']), json_encode($plan, JSON_THROW_ON_ERROR));
+    }
+
+    /** The lead-in reaches fifteen seconds back, so most of it has no say in where a start goes. */
+    #[Test]
+    #[TestWith([[[190.0, 194.0, ' then.'], [194.5, 195.0, ' Amen.'], [200.0, 200.4, ' Good']], false], 'a word drawn out in the item before')]
+    #[TestWith([[[196.0, 200.0, ' then.'], [200.0, 200.4, ' Good']], false], 'the word before drawn out up to a start timed properly')]
+    #[TestWith([[[194.5, 195.0, ' then.'], [196.0, 200.4, ' Good']], true], 'the first word drawn out')]
+    public function a_start_is_reviewed_only_where_a_bad_time_in_its_lead_in_could_have_placed_it(array $leadIn, bool $reviewed): void
+    {
+        $line = ['start' => 200.0, 'end' => 204.0, 'text' => 'Good morning everyone.'];
+        $log = $this->log($line);
+        $said = [['start' => 200.0, 'end' => 200.4, 'word' => ' Good'], ['start' => 200.5, 'end' => 200.9, 'word' => ' morning'], ['start' => 201.0, 'end' => 201.6, 'word' => ' everyone.']];
+        $heard = [['start' => 188.0, 'end' => 188.5, 'word' => ' So'], ...array_map(static fn (array $word): array => ['start' => $word[0], 'end' => $word[1], 'word' => $word[2]], $leadIn), ...array_slice($said, 1)];
+        $this->bankStart($log, 200.0, $said, $heard);
+        $evidence = app(OutputEdgeWordTimings::class);
+        $identity = $evidence->identity($log, $evidence->leadInWindow([$line], 200.0, 5000));
+        app(ServiceArtifactStorage::class)->putJson($log->processing_id, $evidence->kind($identity), ['identity' => $identity, 'unusable' => true, 'words' => $heard]);
+
+        $plan = app(CueSafeExtractionPlan::class)->forSpans($log->fresh(), [['start_time' => 200.0, 'end_time' => 300.0]]);
+
+        self::assertSame($reviewed ? [['span_index' => 0, 'edge' => 'start', 'original_time' => 200.0]] : [], CueSafeExtractionPlan::unresolvedEdges($plan['cue_edge_widening']));
+    }
+
+    #[Test]
+    public function rejected_word_times_in_the_lead_in_leave_the_sentence_start_for_review(): void
+    {
+        $cue = ['start' => 18.0, 'end' => 20.0, 'text' => 'Thank you.'];
+        $log = $this->log($cue);
+        $this->bank($log, $cue, [['start' => 18.0, 'end' => 18.3, 'word' => 'Thank'], ['start' => 18.4, 'end' => 18.9, 'word' => 'you.']]);
+        $words = app(OutputEdgeWordTimings::class);
+        $identity = $words->identity($log, $words->leadInWindow([$cue], 18.0, 5000));
+        app(ServiceArtifactStorage::class)->putJson($log->processing_id, $words->kind($identity), [
+            'identity' => $identity, 'unusable' => true, 'words' => [],
+        ]);
+        $plan = app(CueSafeExtractionPlan::class)->forSpans($log->fresh(), [['start_time' => 18.0, 'end_time' => 30.0]]);
+        self::assertSame([['span_index' => 0, 'edge' => 'start', 'original_time' => 18.0]],
+            CueSafeExtractionPlan::unresolvedEdges($plan['cue_edge_widening']));
+    }
+
+    #[Test]
+    public function a_review_answer_depends_on_which_window_lost_its_timings(): void
+    {
+        $cue = ['start' => 18.0, 'end' => 20.0, 'text' => 'Thank you.'];
+        $log = $this->log($cue);
+        $words = app(OutputEdgeWordTimings::class);
+        $keys = [];
+        foreach ([['start' => 17.0, 'end' => 21.0], $words->leadInWindow([$cue], 18.0, 5000)] as $window) {
+            $identity = $words->identity($log, $window);
+            app(ServiceArtifactStorage::class)->putJson($log->processing_id, $words->kind($identity), [
+                'identity' => $identity, 'unusable' => true, 'words' => [],
+            ]);
+            $plan = app(CueSafeExtractionPlan::class)->forSpans($log->fresh(), [['start_time' => 18.0, 'end_time' => 30.0]]);
+            $keys[] = CueSafeExtractionPlan::edgeAnswerKey($plan['cue_edge_widening'][0]);
+        }
+        self::assertNotSame($keys[0], $keys[1]);
     }
 
     #[Test]
@@ -1184,6 +1337,347 @@ class WordTimedOutputEdgesTest extends TestCase
     }
 
     /**
+     * Opening sentences that only thank or invite a reader are left out where a pause follows them (K22). Keep a passage
+     * introduction unless the reader repeats the complete reference after a long pause.
+     *
+     * @param  list<array{float, float, string}>  $lines
+     */
+    #[Test]
+    #[DataProvider('readingHandovers')]
+    public function a_reading_can_leave_the_handover_with_the_previous_item(array $lines, bool $moves, float $quietUntil = 3015.0): void
+    {
+        $log = $this->logWithCues(array_map(static fn (array $line): array => ['start' => $line[0], 'end' => $line[1], 'text' => $line[2]], $lines));
+        ServiceSection::factory()->create(['media_processing_log_id' => $log->id, 'section_type' => ServiceSectionType::BibleReading, 'start_time' => 3000.0, 'end_time' => 3100.0]);
+        $this->withLevels($log, [[3014.0, $quietUntil, -65.0]]);
+        $this->bankStart($log, 3000.0, [['start' => 3000.0, 'end' => 3000.4, 'word' => ' Well,'], ['start' => 3000.4, 'end' => 3000.9, 'word' => ' so']]);
+        $plan = app(CueSafeExtractionPlan::class)->forSpans($log->fresh(), [['start_time' => 3000.0, 'end_time' => 3100.0]]);
+
+        $trail = json_encode($plan['cue_edge_widening'], JSON_THROW_ON_ERROR);
+        self::assertSame($moves, in_array('after_handover', array_column($plan['cue_edge_widening'], 'reason'), true), $trail);
+        $moves
+            ? self::assertEqualsWithDelta(3014.5, $plan['segments'][0]['start_time'], 0.11, $trail)
+            : self::assertLessThanOrEqual(3000.0, $plan['segments'][0]['start_time'], $trail);
+    }
+
+    /** @return array<string, array{0: list<array{float, float, string}>, 1: bool, 2?: float}> */
+    public static function readingHandovers(): array
+    {
+        $reading = [3015.0, 3020.0, 'This is how the birth of Jesus the Messiah came about.'];
+        $opening = static fn (string ...$lines): array => [...array_map(
+            static fn (int $i, string $line): array => [3000.0 + 2 * $i, 3002.0 + 2 * $i, $line], array_keys($lines), $lines,
+        ), $reading];
+
+        return [
+            '1329 reader repeats the whole range across cues' => [[
+                [3000.0, 3002.0, 'Joanne is going to come and do our Bible reading.'],
+                [3002.0, 3005.0, "It's from Luke chapter 24, verses 1 to 12. Luke chapter 24, verses 1 to 12."],
+                [3015.0, 3017.0, 'Okay, so Luke chapter 24,'],
+                [3017.0, 3020.0, 'verses 1 to 12.'],
+            ], true],
+            'chapter repeated without chapter label' => [[
+                [3000.0, 3003.0, 'Lisa is going to read Job chapter 31.'],
+                [3015.0, 3020.0, 'Job 31.'],
+            ], true],
+            '1250 first reading names the same book twice' => [[
+                [3000.0, 3004.0, "And we're going to have the first of three readings from the book of Job. Naomi Fernando is going to come and do the first reading, is that right? Job chapter 29."],
+                [3015.0, 3020.0, 'Job chapter 29.'],
+            ], true],
+            '1272 book and chapter in separate clauses' => [[
+                [3000.0, 3004.0, "Lisa is going to continue reading for the book of Job, and she's going to read chapter 5 to us."],
+                [3015.0, 3020.0, 'Job chapter 5.'],
+            ], true],
+            'another book in a separate clause' => [[
+                [3000.0, 3004.0, 'Lisa is going to read from the book of Job. John chapter 5.'],
+                [3015.0, 3020.0, 'John chapter 5.'],
+            ], false],
+            '1250 reference after the handover' => [[
+                [3000.0, 3004.0, "We're going to have one more chapter read to us. And Lisa is going to do that. Job chapter 31."],
+                [3015.0, 3020.0, 'Job 31.'],
+            ], true],
+            'reader gives the first verse as well' => [[
+                [3000.0, 3003.0, "I've asked Dennis to do the Bible reading, which is from John chapter 15."],
+                [3015.0, 3020.0, 'This is John chapter 15, verse 1.'],
+            ], true],
+            'reader does not repeat a second reference' => [[
+                [3000.0, 3003.0, 'Lisa is going to read Job chapter 31 and Psalm 2.'],
+                [3015.0, 3020.0, 'Job chapter 31.'],
+            ], false],
+            'reader mentions the passage only in passing' => [[
+                [3000.0, 3003.0, 'Lisa is going to read Job chapter 31.'],
+                [3015.0, 3020.0, 'Before we turn to Job chapter 31, let us pray.'],
+            ], false],
+            'reader omits the last verse' => [[
+                [3000.0, 3003.0, 'Lisa is going to read Luke chapter 24, verses 1 to 12.'],
+                [3015.0, 3020.0, 'Luke 24 verse 1.'],
+            ], false],
+            'different numbered book' => [[
+                [3000.0, 3003.0, 'Lisa is going to read 1 Peter chapter 2.'],
+                [3015.0, 3020.0, '2 Peter chapter 2.'],
+            ], false],
+            'reader omits a chapter' => [[
+                [3000.0, 3003.0, 'Sue is going to read Genesis chapter 1 and 2.'],
+                [3015.0, 3020.0, 'Genesis 1, verse 26.'],
+            ], false],
+            'explanation stays even with a repeat' => [[
+                [3000.0, 3003.0, 'Lisa is going to read Job chapter 31 about justice.'],
+                [3015.0, 3020.0, 'Job chapter 31.'],
+            ], false],
+            'a short pause before a repeat' => [[
+                [3000.0, 3013.0, 'Lisa is going to read Job chapter 31.'],
+                [3015.0, 3020.0, 'Job chapter 31.'],
+            ], false],
+            '1295 missing stop before the reader names Matthew' => [[
+                [3000.0, 3004.0, "I've asked Owen if he will please to come and bring the Bible reading to us thank you"],
+                [3015.0, 3020.0, 'The Bible reading today is from Matthew chapter 6.'],
+            ], true],
+            '1306 Peter invited without a stop' => [[
+                [2995.0, 3000.74, 'Which never has happened in me'],
+                [3000.13, 3001.5, 'Good Please be seated'],
+                [3002.0, 3009.3, "And I've asked Peter this morning if he will please So Peter Claridge to come and do the Bible reading for us Thank you Peter"],
+                [3015.0, 3020.0, 'We have two readings, both on the same page.'],
+            ], true],
+            'no stop before a continuation naming the passage' => [$opening("I've asked Owen to do the reading", 'from Matthew chapter 6.'), false],
+            'an invitation and thanks' => [$opening("I've asked John to come and do the Bible reading this morning.", 'Thank you, John.'), true],
+            'an aside in the invitation' => [$opening("Well, I didn't want to let Dennis off the hook,", "so I've asked him to come and do the Bible reading.", 'Thank you, Dennis.'), true],
+            'thanks to the last person first' => [$opening('Thank you Laurie.', 'Jade is going to come up to the front now and read', "from God's word to us.", 'Thank you Jade.'), true],
+            'the reading announced, then handed over' => [$opening("Well, let's have our Bible reading now.", "And I'm going to ask Ruth to come up and read that for us. Thank you."), true],
+            'a reader named like a book' => [$opening("Well, we're going to have our Bible reading now, and Peter is going to come and do that for us.", 'Thank you, Peter.'), true],
+            'the last word before it touching the start' => [[[2998.0, 3000.04, 'Amen.'], ...$opening("I've asked John to come and do the Bible reading.", 'Thank you, John.')], true],
+            'thanks alone' => [$opening('Thank you, Andrew.'), true],
+            'a pronoun for the reader' => [$opening("I've asked Sue to come and do the Bible reading.", "And she's going to do that. Thank you, Sue."), true],
+            'an unnamed thank you alone' => [$opening('Thank you.'), false],
+            'an announcement alone' => [$opening("Well, let's have our Bible reading now."), false],
+            'the passage in the invitation' => [$opening("I've asked John to come and do the Bible reading, which is from Matthew chapter 1.", 'Thank you, John.'), false],
+            'a book named with no chapter' => [$opening("I've asked John to come and read Galatians for us.", 'Thank you, John.'), false],
+            'the passage in a second invitation' => [$opening('Dave is going to come and bring our Bible reading to us.', "And he's going to read from Job chapter 23.", 'Thank you, Dave.'), false],
+            'a remark about the passage' => [$opening('This is about grace.', "I've asked John to do the Bible reading.", 'Thank you, John.'), false],
+            'the preacher, not a reader' => [$opening("Mark's going to come and preach in a minute."), false],
+            'the preacher, then the speaker reading' => [$opening("While Mark is going to come and preach in a minute, I'm going to do a reading beforehand."), false],
+            "Let's, not a reader called Let" => [$opening("Let's start with a short Bible reading."), false],
+            'God, not a reader' => [$opening('God is going to do that for us.'), false],
+            'no pause in the sound' => [$opening("I've asked John to come and do the Bible reading.", 'Thank you, John.'), false, 3014.1],
+        ];
+    }
+
+    #[Test]
+    public function a_handover_running_straight_into_the_reading_is_kept(): void
+    {
+        $log = $this->logWithCues([
+            ['start' => 3000.0, 'end' => 3001.0, 'text' => 'Thank you, Peter.'],
+            ['start' => 3001.1, 'end' => 3007.0, 'text' => "Let's turn in our Bibles to Luke"],
+        ]);
+        ServiceSection::factory()->create(['media_processing_log_id' => $log->id, 'section_type' => ServiceSectionType::BibleReading, 'start_time' => 3000.0, 'end_time' => 3100.0]);
+        $this->withLevels($log, [[3000.7, 3001.1, -65.0]]);
+        $this->bankStart($log, 3000.0, [['start' => 3000.0, 'end' => 3000.4, 'word' => ' Thank'], ['start' => 3000.4, 'end' => 3000.6, 'word' => ' you,']]);
+        $plan = app(CueSafeExtractionPlan::class)->forSpans($log->fresh(), [['start_time' => 3000.0, 'end_time' => 3100.0]]);
+
+        self::assertNotContains('after_handover', array_column($plan['cue_edge_widening'], 'reason'));
+    }
+
+    #[Test]
+    #[DataProvider('thanksBeforeReading')]
+    public function thanks_before_a_reading_in_one_cue_require_a_break_before_the_passage_announcement(float $level, bool $moves): void
+    {
+        $log = $this->logWithCues([['start' => 3000.0, 'end' => 3005.0, 'text' => "Thank you, John. I'm going to read Psalm 1."]]);
+        ServiceSection::factory()->create(['media_processing_log_id' => $log->id, 'section_type' => ServiceSectionType::BibleReading, 'start_time' => 3000.0, 'end_time' => 3100.0]);
+        $this->withLevels($log, [[3001.0, 3001.4, $level]]);
+        $this->bankStart($log, 3000.0, [
+            ['start' => 3000.0, 'end' => 3000.3, 'word' => ' Thank'],
+            ['start' => 3000.3, 'end' => 3000.5, 'word' => ' you'],
+            ['start' => 3000.5, 'end' => 3001.0, 'word' => ' John.'],
+            ['start' => 3001.4, 'end' => 3002.0, 'word' => " I'm"],
+            ['start' => 3002.0, 'end' => 3002.3, 'word' => ' going'],
+            ['start' => 3002.3, 'end' => 3002.6, 'word' => ' to'],
+            ['start' => 3002.6, 'end' => 3003.0, 'word' => ' read'],
+            ['start' => 3003.0, 'end' => 3003.5, 'word' => ' Psalm'],
+        ]);
+        $plan = app(CueSafeExtractionPlan::class)->forSpans($log->fresh(), [['start_time' => 3000.0, 'end_time' => 3100.0]]);
+
+        if ($moves) {
+            self::assertGreaterThanOrEqual(3001.0, $plan['segments'][0]['start_time']);
+            self::assertLessThan(3001.4, $plan['segments'][0]['start_time']);
+        } else {
+            self::assertLessThanOrEqual(3000.0, $plan['segments'][0]['start_time']);
+        }
+    }
+
+    /** @return array<string, array{float, bool}> */
+    public static function thanksBeforeReading(): array
+    {
+        return ['a clear break' => [-60.0, true], 'continuous speech' => [-30.0, false]];
+    }
+
+    /**
+     * The second Amen is taken out where it is still heard after the start (948). A start already in the quiet after it
+     * keeps the reader's breath (1221).
+     *
+     * @param  array{float, float, float}  $quiet
+     */
+    #[Test]
+    #[DataProvider('secondAmens')]
+    public function a_second_amen_is_not_pulled_back_into_the_reading_by_the_lead_in(array $quiet, bool $moves): void
+    {
+        $log = $this->logWithCues([
+            ['start' => 2994.08, 'end' => 2999.92, 'text' => "And we ask these things in Jesus' name. Amen. Amen. Let's"],
+            ['start' => 2999.92, 'end' => 3002.22, 'text' => 'turn in our Bibles once again to Matthew'],
+        ]);
+        ServiceSection::factory()->create(['media_processing_log_id' => $log->id, 'section_type' => ServiceSectionType::BibleReading, 'start_time' => 2999.92, 'end_time' => 4200.0]);
+        $this->withLevels($log, [$quiet]);
+        $tail = [
+            ['start' => 2999.4, 'end' => 2999.51, 'word' => ' in'],
+            ['start' => 2999.51, 'end' => 2999.97, 'word' => ' our'],
+            ['start' => 2999.97, 'end' => 3000.92, 'word' => ' Bibles'],
+        ];
+        $this->bankStart($log, 2999.92, [
+            ['start' => 2997.35, 'end' => 2997.84, 'word' => ' Amen.'],
+            ['start' => 2999.26, 'end' => 2999.26, 'word' => " Let's"],
+            ['start' => 2999.26, 'end' => 2999.26, 'word' => ' turn'],
+            ...$tail,
+        ], [
+            ['start' => 2996.93, 'end' => 2997.98, 'word' => ' Amen'],
+            ['start' => 2998.14, 'end' => 2998.7, 'word' => " Let's"],
+            ['start' => 2999.03, 'end' => 2999.36, 'word' => ' turn'],
+            ...$tail,
+        ]);
+
+        $plan = app(CueSafeExtractionPlan::class)->forSpans($log->fresh(), [['start_time' => 2999.92, 'end_time' => 4200.0]]);
+
+        $trail = json_encode($plan['cue_edge_widening'], JSON_THROW_ON_ERROR);
+        $start = $plan['segments'][0]['start_time'];
+        $this->assertSame($moves, in_array('after_handover', array_column($plan['cue_edge_widening'], 'reason'), true), $trail);
+        $moves ? $this->assertEqualsWithDelta(2999.6, $start, 0.01, $trail) : $this->assertLessThan(2998.2, $start, $trail);
+    }
+
+    /** @return array<string, array{array{float, float, float}, bool}> */
+    public static function secondAmens(): array
+    {
+        return [
+            'still heard after the start' => [[2998.8, 2999.6, -60.0], true],
+            'already over at the start' => [[2997.5, 2999.6, -60.0], false],
+        ];
+    }
+
+    #[Test]
+    #[DataProvider('splitOpeningEvidence')]
+    public function a_sentence_split_across_two_cues_can_start_in_the_quiet_between_stretched_words(float $level, string $opening, float $expected): void
+    {
+        $log = $this->logWithCues([
+            ['start' => 2983.0, 'end' => 3000.0, 'text' => 'Over the last few weeks I wanted'],
+            ['start' => 3000.0, 'end' => 3003.0, 'text' => 'to come up and share a little testimony.'],
+        ]);
+        $this->withLevels($log, [[2989.0, 2994.0, $level]]);
+        $words = [
+            ['start' => 2982.5, 'end' => 2987.0, 'word' => $opening],
+            ['start' => 2987.0, 'end' => 2989.5, 'word' => ' the'],
+            ['start' => 2992.0, 'end' => 2996.0, 'word' => ' last'],
+        ];
+        foreach (explode(' ', 'few weeks I wanted to come up and share a little testimony.') as $i => $word) {
+            $words[] = ['start' => 2996.0 + $i * 0.65, 'end' => 2996.6 + $i * 0.65, 'word' => ' '.$word];
+        }
+        $this->bankStart($log, 3000.0, $words, [
+            ['start' => 2985.0, 'end' => 2997.0, 'word' => ' Thank'],
+            ['start' => 2997.0, 'end' => 3004.0, 'word' => ' you.'],
+        ]);
+
+        $plan = app(CueSafeExtractionPlan::class)->forSpans($log->fresh(), [['start_time' => 3000.0, 'end_time' => 4200.0]]);
+
+        $this->assertEqualsWithDelta($expected, $plan['segments'][0]['start_time'], 0.01, json_encode($plan['cue_edge_widening'], JSON_THROW_ON_ERROR));
+    }
+
+    /** @return array<string, array{float, string, float}> */
+    public static function splitOpeningEvidence(): array
+    {
+        return [
+            '1314: the whole sentence agrees and the gap is quiet' => [-60.0, ' Over', 2992.0],
+            'another sound fills the gap' => [-25.0, ' Over', 3003.75],
+            'the first words disagree' => [-60.0, ' Before', 3003.75],
+            'the existing dead feed trim still applies' => [-150.0, ' Over', 2993.7],
+        ];
+    }
+
+    /**
+     * A decode that draws its first word over an empty room and stacks the rest at one instant has no times to go by: four
+     * sermons opened on up to 19 s of nothing (1202, 18421, 18431 and 1165). The sound says where the speaker begins.
+     */
+    #[Test]
+    #[TestWith([[[2985.0, 3014.6, -60.0]], 3014.1], 'an empty room, then the speaker')]
+    #[TestWith([[[2985.0, 3040.0, -60.0]], 3000.0], 'nothing loud enough to be the speaker')]
+    public function a_start_whose_words_are_all_stacked_after_an_empty_room_opens_where_the_speaker_is_heard(array $levels, float $expected): void
+    {
+        $log = $this->logWithCues([['start' => 3000.0, 'end' => 3022.9, 'text' => 'A friend of mine in ministry told me a little while ago']]);
+        $this->withLevels($log, $levels);
+        $words = [['start' => 3000.01, 'end' => 3023.85, 'word' => ' A'],
+            ...array_map(static fn (string $word): array => ['start' => 3023.85, 'end' => 3023.85, 'word' => $word], [' friend', ' of', ' mine', ' in', ' ministry', ' told'])];
+        $this->bankStart($log, 3000.0, $words);
+
+        $plan = app(CueSafeExtractionPlan::class)->forSpans($log->fresh(), [['start_time' => 3000.0, 'end_time' => 4200.0]]);
+
+        $this->assertEqualsWithDelta($expected, $plan['segments'][0]['start_time'], 0.11, json_encode($plan['cue_edge_widening'], JSON_THROW_ON_ERROR));
+    }
+
+    /**
+     * One word decoded across the start says nothing of where the speech begins, so the sound does (operator, 25
+     * December). 15 November's sermon opened on "some very familiar verses", its first 5 s all timed as " This"; that
+     * morning's family talk opened on the end of a name called from across the room.
+     *
+     * @param  list<array{start: float, end: float, word: string}>  $atTheCue
+     * @param  list<array{start: float, end: float, word: string}>  $leadIn
+     * @param  list<array{0: float, 1: float, 2: float|null}>  $stretches
+     */
+    #[Test]
+    #[DataProvider('startsUnderOneStretchedWord')]
+    public function a_start_under_one_stretched_word_opens_where_the_speech_begins(array $atTheCue, array $leadIn, array $stretches, float $expected): void
+    {
+        $log = $this->logWithCues([['start' => 2970.0, 'end' => 2999.98, 'text' => 'Thank you.'], ['start' => 3000.0, 'end' => 3004.0, 'text' => 'familiar verses from the letter to the']]);
+        $this->withLevels($log, $stretches);
+        $this->bankStart($log, 3000.0, $atTheCue, $leadIn);
+
+        $plan = app(CueSafeExtractionPlan::class)->forSpans($log->fresh(), [['start_time' => 3000.0, 'end_time' => 4200.0]]);
+
+        $this->assertEqualsWithDelta($expected, $plan['segments'][0]['start_time'], 0.11, json_encode($plan['cue_edge_widening'], JSON_THROW_ON_ERROR));
+    }
+
+    /** @return array<string, array{0: list<array<string, mixed>>, 1: list<array<string, mixed>>, 2: list<array{0: float, 1: float, 2: float|null}>, 3: float}> */
+    public static function startsUnderOneStretchedWord(): array
+    {
+        $calledOut = [['start' => 2996.55, 'end' => 2997.06, 'word' => ' Amen'], ['start' => 2997.2, 'end' => 3000.5, 'word' => ' Gareth'],
+            ['start' => 3000.7, 'end' => 3001.35, 'word' => ' well'], ['start' => 3001.35, 'end' => 3001.8, 'word' => ' we'], ['start' => 3001.8, 'end' => 3002.6, 'word' => ' come']];
+        $quietAround = static fn (float $level): array => [[2997.0, 2999.9, null], [2999.9, 3000.4, $level], [3000.4, 3002.0, null], [3002.0, 3010.0, -20.0]];
+
+        $atCue = [['start' => 2999.34, 'end' => 2999.52, 'word' => ' very'], ['start' => 2999.69, 'end' => 3000.38, 'word' => ' familiar'], ['start' => 3000.38, 'end' => 3000.9, 'word' => ' verses'],
+            ['start' => 3000.9, 'end' => 3001.4, 'word' => ' from'], ['start' => 3001.4, 'end' => 3002.2, 'word' => ' the'], ['start' => 3002.2, 'end' => 3003.1, 'word' => ' letter'], ['start' => 3003.1, 'end' => 3003.5, 'word' => ' to'], ['start' => 3003.5, 'end' => 3004.0, 'word' => ' the']];
+
+        return [
+            'the first timestamp starts 1.01 seconds before the only sound' => [
+                $atCue,
+                [['start' => 2993.99, 'end' => 3004.9, 'word' => ' This'], ...array_map(static fn (string $word): array => ['start' => 3004.9, 'end' => 3004.9, 'word' => $word], [' morning,', ' we', ' will', ' be', ' looking', ' at'])], [[2985.0, 2995.0, null]], 2994.5,
+            ],
+            '32790 §504727: the speech was already running' => [
+                $atCue,
+                [['start' => 2994.86, 'end' => 3004.9, 'word' => ' This'], ...array_map(static fn (string $word): array => ['start' => 3004.9, 'end' => 3004.9, 'word' => $word], [' morning,', ' we', ' will', ' be', ' looking', ' at'])], [[2985.0, 2995.0, null]], 2994.5,
+            ],
+            '32790 §504723: a name called from across the room, a pause, then the talk' => [[], $calledOut, $quietAround(-40.0), 3001.5],
+            'the talk after a wait longer than five seconds' => [
+                [], [...array_slice($calledOut, 0, 2), ['start' => 3007.7, 'end' => 3008.3, 'word' => ' well'], ['start' => 3008.3, 'end' => 3008.8, 'word' => ' we'], ['start' => 3008.8, 'end' => 3009.6, 'word' => ' come']],
+                [[2997.0, 2999.9, null], [2999.9, 3000.4, -40.0], [3000.4, 3009.0, null], [3009.0, 3020.0, -20.0]], 3008.5,
+            ],
+            '1254: a faint sound of more than a second, all inside the one stretched word' => [
+                [], [['start' => 2996.55, 'end' => 2997.06, 'word' => ' Amen'], ['start' => 2997.2, 'end' => 3003.9, 'word' => ' One'], ['start' => 3003.9, 'end' => 3004.2, 'word' => ' of'], ['start' => 3004.2, 'end' => 3004.6, 'word' => ' the'], ['start' => 3004.6, 'end' => 3005.2, 'word' => ' things']],
+                [[2997.0, 2999.9, null], [2999.9, 3001.4, -40.0], [3001.4, 3003.2, null], [3003.2, 3012.0, -20.0]], 3002.7,
+            ],
+            '1218: a whole quiet sentence decoded as one word is speech, however much louder the next' => [
+                [], [['start' => 2996.55, 'end' => 2997.06, 'word' => ' you.'], ['start' => 2997.2, 'end' => 3005.9, 'word' => ' What'], ['start' => 3005.9, 'end' => 3006.2, 'word' => ' is'], ['start' => 3006.2, 'end' => 3006.6, 'word' => ' a'], ['start' => 3006.6, 'end' => 3007.2, 'word' => ' Christian']],
+                [[2997.0, 3000.8, null], [3000.8, 3003.2, -33.0], [3003.2, 3004.5, null], [3004.5, 3012.0, -15.0]], 3000.3,
+            ],
+            '1341: a faint sound that runs on past the stretched word has other words in it' => [
+                [], [['start' => 2996.55, 'end' => 2997.06, 'word' => ' Amen'], ['start' => 2999.0, 'end' => 3000.4, 'word' => ' have'], ['start' => 3000.4, 'end' => 3000.8, 'word' => ' a'], ['start' => 3000.8, 'end' => 3001.2, 'word' => ' reading'], ['start' => 3003.2, 'end' => 3003.7, 'word' => ' Good']],
+                [[2997.0, 2999.6, null], [2999.6, 3000.9, -40.0], [3000.9, 3003.0, null], [3003.0, 3012.0, -20.0]], 3000.0,
+            ],
+            "a pause after a word as loud as the rest is the speaker's own" => [[], $calledOut, $quietAround(-25.0), 3000.0],
+        ];
+    }
+
+    /**
      * F4 where the words are badly timed: the decoder places the next item's first words in the quiet after the Amen,
      * so the start by words still opens on it. The sound shows the quiet, and the part begins as it ends (operator
      * listening, "Talk Edges Check", 11-26: all three ruled as opening with the prayer's end).
@@ -1365,7 +1859,7 @@ class WordTimedOutputEdgesTest extends TestCase
                 [['start' => 12.46, 'end' => 13.64, 'text' => "You're going to stand there, are you? Okay."], ['start' => 13.72, 'end' => 13.72, 'text' => 'Okay'], ['start' => 17.78, 'end' => 18.83, 'text' => 'Genesis 29'], ['start' => 23.52, 'end' => 24.67, 'text' => 'Top of the verse 31']],
                 [['start' => 17.9, 'end' => 18.3, 'word' => ' Genesis'], ['start' => 18.3, 'end' => 18.8, 'word' => ' 29']],
                 [['start' => 12.5, 'end' => 12.64, 'word' => " you're"], ['start' => 12.64, 'end' => 12.76, 'word' => ' going'], ['start' => 12.76, 'end' => 12.8, 'word' => ' to'], ['start' => 12.8, 'end' => 12.92, 'word' => ' stand'], ['start' => 12.92, 'end' => 13.06, 'word' => ' there'], ['start' => 13.06, 'end' => 13.18, 'word' => ' are'], ['start' => 13.18, 'end' => 13.3, 'word' => ' you?'], ['start' => 13.57, 'end' => 13.66, 'word' => ' okay']],
-                [], 17.78, 16.7, 17.9,
+                [[13.7, 17.7, -70.0]], 17.78, 16.7, 17.9,
             ],
             '1379: inside the drawn-out last word of the sentence before' => [
                 [['start' => 2646.0, 'end' => 2653.72, 'text' => "and the focus is on how they point us to Jesus. Because Jesus said, didn't he, that"], ['start' => 2653.72, 'end' => 2658.14, 'text' => 'The whole of the Old Testament was about him.']],
@@ -1404,11 +1898,23 @@ class WordTimedOutputEdgesTest extends TestCase
     #[TestWith([[[2595.0, 2601.0, -70.0]], null, 2600.0], 'six seconds of silence')]
     #[TestWith([[[2595.0, 2598.5, -70.0]], null, 2596.34], 'two seconds are fine')]
     #[TestWith([[[2595.0, 2601.0, -70.0]], 2597.0, 2597.0], 'a start the operator set stays')]
-    public function a_talk_that_opens_on_a_long_silence_starts_just_ahead_of_the_voice(array $quiet, ?float $operatorStart, float $expected): void
+    #[TestWith([[[2595.0, 2601.0, -70.0]], null, 2600.0, true], 'a retry cannot add quiet to a talk (1118)')]
+    #[TestWith([[[2595.0, 2601.0, -70.0]], 2597.0, 2597.0, true], 'nor move a start the operator set')]
+    #[TestWith([[], null, 2599.5, true], 'a retry places the start where the levels show no quiet')]
+    public function a_talk_that_opens_on_a_long_silence_starts_just_ahead_of_the_voice(array $quiet, ?float $operatorStart, float $expected, bool $retry = false): void
     {
         $log = $this->logWithCues([['start' => 2580.0, 'end' => 2584.0, 'text' => 'Praise the Lord.'], ['start' => 2596.34, 'end' => 2604.01, 'text' => "Well, I'm sure that lots of you have enjoyed opening"]]);
         $this->withLevels($log, $quiet);
-        $this->bankStart($log, 2596.34, []);
+        $this->bankStart($log, 2596.34, $retry ? [['start' => 2596.34, 'end' => 2601.4, 'word' => 'Well']] : []);
+        if ($retry) {
+            $log->update(['audio_timeline_path' => 'service-transcripts/edge-test.classes.json']);
+            Storage::disk('local')->put('service-transcripts/edge-test.classes.json', AudioTimelineFixture::json([[2595, 2600, 0.1, 0.05], [2600, 2610, 0.1, 0.9]], 5000.0));
+            $words = app(OutputEdgeWordTimings::class);
+            $identity = $words->identity($log, ['start' => 2595.34, 'end' => 2605.01, 'window_rule' => OutputEdgeWordTimings::SPOKEN_RETRY]);
+            app(ServiceArtifactStorage::class)->putJson($log->processing_id, $words->kind($identity), [
+                'identity' => $identity, 'unusable' => true, 'words' => [],
+            ]);
+        }
         $answer = $operatorStart === null ? [] : [OutputEdgeAnswers::METADATA_KEY => ['start' => ['time' => $operatorStart, 'answered_by' => 1, 'answered_at' => '2026-12-22T10:00:00Z']]];
         $talk = ServiceSection::factory()->create(['media_processing_log_id' => $log->id, 'section_type' => ServiceSectionType::ShortTalk, 'song_match_type' => null,
             'start_time' => 2596.34, 'end_time' => 3000.0, 'metadata' => $answer]);
@@ -1418,6 +1924,114 @@ class WordTimedOutputEdgesTest extends TestCase
         $this->assertEqualsWithDelta($expected, $plan['segments'][0]['start_time'], 0.001, json_encode($plan['cue_edge_widening'], JSON_THROW_ON_ERROR));
         $trimmed = array_values(array_filter($plan['cue_edge_widening'], static fn (array $entry): bool => $entry['reason'] === EdgeReason::TalkLeadingQuiet->value));
         $this->assertCount($expected === 2600.0 ? 1 : 0, $trimmed);
+    }
+
+    #[Test]
+    #[TestWith([0.05, 2602.0], 'a noise the classifier hears no speech in')]
+    #[TestWith([0.9, 2596.34], 'a word before a pause')]
+    public function a_talk_does_not_open_on_a_noise_before_a_long_silence(float $speech, float $expected): void
+    {
+        $log = $this->logWithCues([['start' => 2580.0, 'end' => 2584.0, 'text' => 'Praise the Lord.'], ['start' => 2596.34, 'end' => 2604.01, 'text' => "Well, I'm sure that lots of you have enjoyed opening"]]);
+        $this->withLevels($log, [[2597.5, 2603.0, -70.0]]);
+        $this->bankStart($log, 2596.34, []);
+        $log->update(['audio_timeline_path' => 'service-transcripts/edge-test.classes.json']);
+        Storage::disk('local')->put('service-transcripts/edge-test.classes.json', AudioTimelineFixture::json([[2595, 2600, 0.1, $speech], [2600, 2610, 0.1, 0.9]], 5000.0));
+        $talk = ServiceSection::factory()->create(['media_processing_log_id' => $log->id, 'section_type' => ServiceSectionType::ShortTalk, 'song_match_type' => null,
+            'start_time' => 2596.34, 'end_time' => 3000.0]);
+
+        $plan = app(CueSafeExtractionPlan::class)->forSection($talk->fresh());
+
+        $this->assertEqualsWithDelta($expected, $plan['segments'][0]['start_time'], 0.15, json_encode($plan['cue_edge_widening'], JSON_THROW_ON_ERROR));
+    }
+
+    /**
+     * The retry leaves a quiet opening to the talk's trim. Where the quiet holds speech nobody could transcribe, the trim
+     * does not happen, so the retry must place the start itself or the talk opens on the quiet neither rule took out (#1548).
+     */
+    #[Test]
+    #[TestWith([2600, 2600.0, 2601.5, 2599.5], 'the speech is after the retry')]
+    #[TestWith([2605, 2598.0, 2599.5, 2598.0], 'the retry never goes past the speech')]
+    public function a_retry_does_not_wait_for_a_trim_that_untranscribed_speech_prevents(int $voice, float $from, float $to, float $expected): void
+    {
+        $log = $this->logWithCues([['start' => 2580.0, 'end' => 2584.0, 'text' => 'Praise the Lord.'], ['start' => 2596.34, 'end' => 2604.01, 'text' => "Well, I'm sure that lots of you have enjoyed opening"]]);
+        $this->withLevels($log, [[2595.0, 2603.0, -70.0]]);
+        $this->bankStart($log, 2596.34, [['start' => 2596.34, 'end' => 2601.4, 'word' => 'Well']]);
+        $log->update(['audio_timeline_path' => 'service-transcripts/edge-test.classes.json']);
+        Storage::disk('local')->put('service-transcripts/edge-test.classes.json', AudioTimelineFixture::json([[2595, $voice, 0.1, 0.05], [$voice, 2610, 0.1, 0.9]], 5000.0));
+        $words = app(OutputEdgeWordTimings::class);
+        $identity = $words->identity($log, ['start' => 2595.34, 'end' => 2605.01, 'window_rule' => OutputEdgeWordTimings::SPOKEN_RETRY]);
+        app(ServiceArtifactStorage::class)->putJson($log->processing_id, $words->kind($identity), ['identity' => $identity, 'unusable' => true, 'words' => []]);
+        $log->writeProcessingMetadata(static fn (array $metadata): array => [...$metadata,
+            UntranscribedSpeechRecovery::METADATA_KEY => [['start' => $from, 'end' => $to, 'words' => 0, 'cues' => 0]]]);
+        $talk = ServiceSection::factory()->create(['media_processing_log_id' => $log->id, 'section_type' => ServiceSectionType::ShortTalk, 'song_match_type' => null,
+            'start_time' => 2596.34, 'end_time' => 3000.0, 'metadata' => [
+                'review_flags' => [ServiceStructureValidator::FLAG_UNTRANSCRIBED_SPEECH_BEFORE_SECTION],
+                'ai_notes' => [UntranscribedSpeechBeforeSection::note($from, $to)]]]);
+
+        $plan = app(CueSafeExtractionPlan::class)->forSection($talk->fresh());
+
+        $this->assertSame([[$from, $to]], array_column($plan['unresolved_intervals'] ?? [], 'interval'));
+        $this->assertNull(collect($plan['cue_edge_widening'])->firstWhere('reason', EdgeReason::TalkLeadingQuiet->value));
+        $this->assertSame($expected, $plan['segments'][0]['start_time'], json_encode($plan['cue_edge_widening'], JSON_THROW_ON_ERROR));
+
+        // No recording in the archive has such speech, so tracing one is shown on this plan.
+        $trace = OpeningTrace::of(['type' => 'short_talk', 'plan' => $plan]);
+        $this->assertSame([$expected, [sprintf('speech nobody could transcribe, %.2f to %.2f', $from, $to)]], [$trace['start'] ?? null, $trace['protections'] ?? null]);
+        $this->assertNotNull($trace['placed_by'] ?? null);
+    }
+
+    /** Preparation asks for the words at the end the planner then places: after a closing thought, or before the announcement. */
+    #[Test]
+    #[TestWith(['Joy to the World.', 3004.0])]
+    #[TestWith(['But remember, Jesus is always with you.', 3015.0])]
+    public function a_talks_end_is_prepared_where_the_planner_puts_it(string $after, float $lastWordEnds): void
+    {
+        $log = $this->logWithCues([['start' => 2580.0, 'end' => 2584.0, 'text' => 'Well, good morning.'], ['start' => 3000.0, 'end' => 3004.0, 'text' => 'God loves you.'],
+            ['start' => 3006.0, 'end' => 3010.0, 'text' => 'Let us sing again.'], ['start' => 3011.0, 'end' => 3015.0, 'text' => $after]]);
+        $this->withLevels($log, [[3004.0, 3006.0, -70.0], [3010.0, 3011.0, -70.0], [3015.0, 3025.0, -70.0]]);
+        $talk = ServiceSection::factory()->create(['media_processing_log_id' => $log->id, 'section_type' => ServiceSectionType::ShortTalk, 'song_match_type' => null,
+            'start_time' => 2580.0, 'end_time' => 3015.0]);
+        ServiceSection::factory()->create(['media_processing_log_id' => $log->id, 'section_type' => ServiceSectionType::Song, 'start_time' => 3030.0, 'end_time' => 3200.0,
+            'metadata' => ['transcript_song_match' => ['song_id' => Song::factory()->create(['title' => 'Joy To The World #363'])->id]]]);
+
+        $evidence = app(OutputEdgeWordTimings::class);
+        $asked = array_keys(app(PrepareOutputEdgeEvidence::class)->outstanding($log->fresh())->of(EvidenceStage::Words));
+        $atTheEnd = $evidence->identity($log, $evidence->timingWindow($evidence->cues($log), $lastWordEnds, 5000.0));
+        $this->assertContains($evidence->kind($atTheEnd), $asked);
+
+        $this->bankStart($log, 2580.0, []);
+        app(ServiceArtifactStorage::class)->putJson($log->processing_id, $evidence->kind($atTheEnd), ['identity' => $atTheEnd, 'words' => [], 'compute_seconds' => 1.0]);
+        $end = app(CueSafeExtractionPlan::class)->forSection($talk->fresh())['segments'][0]['end_time'];
+        $this->assertGreaterThanOrEqual($lastWordEnds, $end);
+        $this->assertLessThanOrEqual($lastWordEnds + 2.0, $end);
+    }
+
+    /**
+     * A talk ends before a bare announcement of the next song (operator, 25 December), as 1064's closes. Only a talk's own
+     * end does: the same words end a reading or a sermon part where they did, and an end the operator set stays.
+     */
+    #[Test]
+    #[TestWith([ServiceSectionType::ShortTalk, null, 3004.0, 3006.0])]
+    #[TestWith([ServiceSectionType::BibleReading, null, 3010.0, 3012.0])]
+    #[TestWith([ServiceSectionType::ShortTalk, 3009.0, 3009.0, 3009.0])]
+    public function a_talk_ends_before_a_bare_song_announcement(ServiceSectionType $type, ?float $operatorEnd, float $from, float $to): void
+    {
+        $log = $this->logWithCues([['start' => 2580.0, 'end' => 2584.0, 'text' => 'Well, good morning.'], ['start' => 3000.0, 'end' => 3004.0, 'text' => 'As he is compassionate.'],
+            ['start' => 3006.0, 'end' => 3010.0, 'text' => "Well, let's sing another song."]]);
+        $this->withLevels($log, [[3004.0, 3006.0, -70.0], [3010.0, 3020.0, -70.0]]);
+        $this->bankStart($log, 2580.0, []);
+        foreach ([['start' => 3000.0, 'end' => 3004.0], ['start' => 3006.0, 'end' => 3010.0]] as $cue) {
+            $this->bank($log, $cue, []);
+        }
+        $answer = $operatorEnd === null ? [] : [OutputEdgeAnswers::METADATA_KEY => ['end' => ['time' => $operatorEnd, 'answered_by' => 1, 'answered_at' => '2026-12-25T10:00:00Z']]];
+        $section = ServiceSection::factory()->create(['media_processing_log_id' => $log->id, 'section_type' => $type, 'song_match_type' => null,
+            'start_time' => 2580.0, 'end_time' => 3010.0, 'metadata' => $answer]);
+
+        $plan = app(CueSafeExtractionPlan::class)->forSection($section->fresh());
+
+        $end = $plan['segments'][0]['end_time'];
+        $this->assertGreaterThanOrEqual($from, $end, json_encode($plan['cue_edge_widening'], JSON_THROW_ON_ERROR));
+        $this->assertLessThanOrEqual($to, $end, json_encode($plan['cue_edge_widening'], JSON_THROW_ON_ERROR));
     }
 
     /**
@@ -1537,6 +2151,11 @@ class WordTimedOutputEdgesTest extends TestCase
                 [['start' => 2988.19, 'end' => 2990.7, 'text' => 'very prevalent at this time.'], ['start' => 2991.26, 'end' => 2994.0, 'text' => 'So I thought it would be good']],
                 [['start' => 2987.33, 'end' => 2989.03, 'word' => ' need that is very'], ['start' => 2989.03, 'end' => 2990.19, 'word' => ' prevalent at'], ['start' => 2990.19, 'end' => 2990.35, 'word' => ' this'], ['start' => 2990.35, 'end' => 2991.69, 'word' => ' time.'], ['start' => 2991.69, 'end' => 2991.69, 'word' => ' So']],
                 [[2990.9, 2991.3, -60.0]], 2990.7, 2990.9, 2991.3,
+            ],
+            '1286: a drawn-out last word that opens on the end of the word before it is not dropped for the pause before it is said' => [
+                [['start' => 2981.36, 'end' => 2985.86, 'text' => 'and Mark will come and preach on those verses soon.'], ['start' => 2985.86, 'end' => 2987.76, 'text' => "We're going to sing two songs now,"]],
+                [['start' => 2983.54, 'end' => 2984.01, 'word' => ' on those'], ['start' => 2984.01, 'end' => 2984.44, 'word' => ' verses'], ['start' => 2984.44, 'end' => 2985.88, 'word' => ' soon.'], ['start' => 2985.88, 'end' => 2988.75, 'word' => " We're"]],
+                [[2984.5, 2985.3, -60.0]], 2985.86, 2985.88, 2985.88,
             ],
             "1195: a reading's last line is not dropped for the pause before its first word" => [
                 [['start' => 2360.0, 'end' => 2367.4, 'text' => 'Having been warned in a dream not to go back to Herod,'], ['start' => 2368.5, 'end' => 2371.44, 'text' => 'they returned to their country by another route.']],
@@ -1982,6 +2601,204 @@ class WordTimedOutputEdgesTest extends TestCase
         $this->assertSame('temp/edge-test.json', $log->fresh()->serviceTranscriptPath());
     }
 
+    #[Test]
+    #[TestWith([true])]
+    #[TestWith([false])]
+    #[TestWith([false, true])]
+    #[TestWith([true, false, true])]
+    public function impossible_windows_retry_on_shifted_audio_and_cache_the_outcome(bool $recover, bool $long = false, bool $straddled = false): void
+    {
+        $end = $long ? 112.0 : 102.0;
+        $cue = ['start' => 99.0, 'end' => $end - 1, 'text' => 'Amen'];
+        $log = $this->log($cue);
+        $log->writeProcessingMetadata(fn (array $metadata): array => [...$metadata,
+            'service_artifacts' => [['kind' => 'audio', 'disk' => 'local', 'path' => 'service-audio/test.mp3']]]);
+        $this->bank($log, $cue, [['start' => 98.0, 'end' => 101.2, 'word' => 'Amen']]);
+        $needs = new EvidenceNeeds;
+        $evidence = new OutputEdgeEvidence($log->fresh(), needs: $needs);
+        $spans = [['start_time' => 99.0, 'end_time' => 200.0]];
+        app(CueSafeExtractionPlan::class)->askAtEdges($evidence, $spans);
+        $windows = array_filter($needs->windowsAt(EvidenceStage::Words),
+            static fn (array $window): bool => $window['start'] === 98.0 && $window['end'] === $end);
+        self::assertCount(1, $windows);
+        $extractor = \Mockery::mock(ServiceAudioWindowExtractor::class);
+        $starts = $recover ? [95.0, 92.0] : [95.0, 92.0, 89.0];
+        foreach ($starts as $from) {
+            $extractor->shouldReceive('extract')->once()->with('/audio.mp3', $from, $end, $log->processing_id)->ordered()->andReturn('/window.mp3');
+        }
+        $extractor->shouldReceive('delete')->times(count($starts))->with('/window.mp3');
+        $storage = \Mockery::mock(StorageAdapterHelper::class);
+        $storage->shouldReceive('downloadToTemp')->once()->andReturn('/audio.mp3');
+        $storage->shouldReceive('isS3CompatibleDisk')->once()->andReturn(false);
+        $whisper = \Mockery::mock(LocalWhisperServiceTranscriptionService::class);
+        $stack = array_fill(0, 3, ['start' => 1.0, 'end' => 1.0, 'word' => 'word']);
+        $whisper->shouldReceive('transcribeEdgeWindow')->andReturn(
+            $straddled ? [['start' => 2.9, 'end' => 3.1, 'word' => 'Amen'], ['start' => 3.2, 'end' => 3.6, 'word' => 'friends']]
+                : [['start' => 3.0, 'end' => 6.2, 'word' => 'Amen']],
+            $recover ? [['start' => 7.0, 'end' => 7.5, 'word' => 'Amen']] : $stack,
+        );
+        $service = new PrepareOutputEdgeWordTimings(app(OutputEdgeWordTimings::class), $whisper, $extractor, app(ServiceArtifactStorage::class), $storage);
+        $this->assertSame(1, $service->prepareWindows($log->fresh(), $windows)['decoded']);
+        $this->assertSame(0, $service->prepareWindows($log->fresh(), $windows)['decoded']);
+        $replay = new OutputEdgeEvidence($log->fresh());
+        $opening = $replay->timingWindow($replay->cues(), 99.0, spokenStart: true);
+        self::assertSame(array_values($windows)[0], $opening);
+        $payload = $replay->decode($opening);
+        if (! $recover) {
+            self::assertTrue($payload['unusable']);
+            self::assertSame([], $payload['words']);
+            self::assertSame([], $payload['tokens']);
+
+            return;
+        }
+        $this->assertEquals([['start' => 99.0, 'end' => 99.5, 'word' => 'Amen']], $payload['words']);
+        $this->assertSame('temp/edge-test.json', $log->fresh()->serviceTranscriptPath());
+    }
+
+    #[Test]
+    #[TestWith([true])]
+    #[TestWith([false])]
+    public function a_spoken_opening_with_impossible_words_is_marked_and_tried_again(bool $recover): void
+    {
+        $cue = ['start' => 99.0, 'end' => 110.0, 'text' => 'Welcome friends.'];
+        $log = $this->log($cue);
+        $log->writeProcessingMetadata(fn (array $m): array => [...$m,
+            'service_artifacts' => [['kind' => 'audio', 'disk' => 'local', 'path' => 'service-audio/test.mp3']]]);
+        $extractor = \Mockery::mock(ServiceAudioWindowExtractor::class);
+        $starts = $recover ? [98.0, 95.0] : [98.0, 95.0, 92.0, 89.0];
+        foreach ($starts as $from) {
+            $extractor->shouldReceive('extract')->once()->with('/audio.mp3', $from, 111.0, $log->processing_id)->ordered()->andReturn('/window.mp3');
+        }
+        $extractor->shouldReceive('delete')->times(count($starts));
+        $storage = \Mockery::mock(StorageAdapterHelper::class);
+        $storage->shouldReceive('downloadToTemp')->andReturn('/audio.mp3');
+        $storage->shouldReceive('isS3CompatibleDisk')->andReturn(false);
+        $whisper = \Mockery::mock(LocalWhisperServiceTranscriptionService::class);
+        $broken = [['start' => 1.0, 'end' => 1.6, 'word' => 'Welcome'], ['start' => 1.6, 'end' => 10.0, 'word' => 'friends']];
+        $whisper->shouldReceive('transcribeEdgeWindow')->andReturn($broken, $recover ? [
+            ['start' => 4.0, 'end' => 4.5, 'word' => 'Welcome'], ['start' => 4.5, 'end' => 5.0, 'word' => 'friends'],
+        ] : array_fill(0, 3, ['start' => 10.0, 'end' => 10.0, 'word' => 'word']));
+        $service = new PrepareOutputEdgeWordTimings(app(OutputEdgeWordTimings::class), $whisper, $extractor, app(ServiceArtifactStorage::class), $storage);
+        foreach ([false, true] as $retry) {
+            $needs = new EvidenceNeeds;
+            $evidence = new OutputEdgeEvidence($log->fresh(), needs: $needs);
+            $evidence->askAround([$cue], 99.0, spokenStart: true);
+            $windows = array_filter($needs->windowsAt(EvidenceStage::Words),
+                static fn (array $window): bool => $window['start'] === 98.0 && $window['end'] === 111.0);
+            self::assertCount(1, $windows);
+            $window = array_values($windows)[0];
+            self::assertSame($retry, isset($window['window_rule']));
+            $service->prepareWindows($log->fresh(), $windows);
+            $result = (new OutputEdgeEvidence($log->fresh()))->decode($window);
+            self::assertSame(! $retry || ! $recover, $result['unusable']);
+            // The first decode is kept with its bad stretch marked. A retry that never passes keeps nothing.
+            self::assertSame($retry && ! $recover ? [] : ['Welcome', 'friends'], array_column($result['spoken_words'], 'word'));
+            if (! $retry) {
+                self::assertEqualsWithDelta([[99.6, 111.0]], $result['unusable_stretches'], 0.001);
+            }
+        }
+    }
+
+    #[Test]
+    public function long_singing_and_sound_labels_do_not_request_spoken_retries(): void
+    {
+        $cue = ['start' => 99.0, 'end' => 110.0, 'text' => 'Amen'];
+        $log = $this->log($cue);
+        $this->bank($log, $cue, [['start' => 99.0, 'end' => 107.0, 'word' => 'Amen']]);
+        $needs = new EvidenceNeeds;
+        $evidence = new OutputEdgeEvidence($log->fresh(), needs: $needs);
+        app(CueSafeExtractionPlan::class)->askAtEdges($evidence, [['start_time' => 99.0, 'end_time' => 200.0]], songEnds: true);
+        self::assertNotContains(OutputEdgeWordTimings::SPOKEN_RETRY, array_column($needs->windowsAt(EvidenceStage::Words), 'window_rule'));
+        self::assertFalse(OutputEdgeWordTimings::impossibleOpening([
+            ['start' => 98.0, 'end' => 106.0, 'word' => '*music*'],
+            ['start' => 106.0, 'end' => 106.5, 'word' => 'Amen'],
+        ]));
+        self::assertTrue(OutputEdgeWordTimings::impossibleOpening(array_fill(0, 3, ['start' => 106.0, 'end' => 106.0, 'word' => 'word'])));
+    }
+
+    #[Test]
+    #[TestWith([false, true])]
+    #[TestWith([false, false])]
+    #[TestWith([true, true])]
+    #[TestWith([false, true, true])]
+    #[TestWith([false, false, true])]
+    public function a_retry_preserves_the_existing_reason_and_never_adds_quiet(bool $later, bool $failed, bool $clear = false): void
+    {
+        $cue = ['start' => 3000.0, 'end' => 3012.0, 'text' => 'Welcome friends.'];
+        $log = $this->log($cue);
+        $log->update(['audio_timeline_path' => 'service-transcripts/edge-test.classes.json']);
+        $voice = $clear ? 3010 : ($later ? 3005 : 3000);
+        Storage::disk('local')->put('service-transcripts/edge-test.classes.json', AudioTimelineFixture::json([[2995, $voice, 0.8, 0.05], [$voice, 3015, 0.1, 0.9]], 5000.0));
+        $this->bank($log, $cue, [['start' => 3000.0, 'end' => 3012.0, 'word' => 'Welcome']]);
+        $spans = [['start_time' => 3000.0, 'end_time' => 4000.0]];
+        if ($later) {
+            $this->withLevels($log, []);
+            array_unshift($spans, ['start_time' => 2100.0, 'end_time' => 2500.0]);
+            $check = app(JoinSpeechEvidence::class);
+            $join = ['end' => 2500.0, 'start' => 3000.0, 'touching' => false, 'dead_start' => 10.0, 'dead_end' => 0.0, 'dead_speech' => 10.0, 'evidence' => 'complete', 'start_cuts_in' => false, 'evidence_identity' => $check->evidenceIdentity($log, 2500.0, 3000.0)];
+            $log->writeProcessingMetadata(static fn (array $m): array => [...$m, 'join_check' => ['rule' => $check::RULE, 'joins' => [$join]]]);
+        }
+        $planner = app(CueSafeExtractionPlan::class);
+        $before = $planner->forSpans($log->fresh(), $spans);
+        $words = app(OutputEdgeWordTimings::class);
+        $identity = $words->identity($log, ['start' => 2999.0, 'end' => 3013.0, 'window_rule' => OutputEdgeWordTimings::SPOKEN_RETRY]);
+        app(ServiceArtifactStorage::class)->putJson($log->processing_id, $words->kind($identity), [
+            'identity' => $identity, 'unusable' => $failed, 'clip_start' => 2996.0,
+            'words' => $failed ? [] : [['start' => 3009.0, 'end' => 3009.5, 'word' => 'Welcome'], ['start' => 3009.6, 'end' => 3010.0, 'word' => 'friends']],
+        ]);
+        $after = $planner->forSpans($log->fresh(), $spans);
+        if ($later) {
+            self::assertGreaterThan(3004.5, $before['segments'][1]['start_time']);
+        }
+        self::assertSame([], CueSafeExtractionPlan::unresolvedEdges($after['cue_edge_widening']));
+        if ($clear) {
+            self::assertSame($failed ? 3009.5 : 3008.5, $after['segments'][0]['start_time']);
+
+            return;
+        }
+        self::assertSame($before['segments'], $after['segments']);
+        self::assertSame($before['cue_edge_widening'], $after['cue_edge_widening']);
+    }
+
+    #[Test]
+    #[TestWith([true])]
+    #[TestWith([false])]
+    public function other_windows_retry_impossible_times_without_losing_words(bool $aligned): void
+    {
+        $log = $this->log(['start' => 99.0, 'end' => 101.0, 'text' => 'Amen']);
+        $log->writeProcessingMetadata(fn (array $metadata): array => [...$metadata,
+            'service_artifacts' => [['kind' => 'audio', 'disk' => 'local', 'path' => 'service-audio/test.mp3']]]);
+        $extractor = \Mockery::mock(ServiceAudioWindowExtractor::class);
+        foreach ($aligned ? [98, 95, 92] : [98, 95, 92, 89] as $from) {
+            $extractor->shouldReceive('extract')->once()->with('/audio.mp3', (float) $from, 110.0, $log->processing_id)->ordered()->andReturn('/window.mp3');
+        }
+        $extractor->shouldReceive('delete')->times($aligned ? 3 : 4);
+        $storage = \Mockery::mock(StorageAdapterHelper::class);
+        $storage->shouldReceive('downloadToTemp')->once()->andReturn('/audio.mp3');
+        $storage->shouldReceive('isS3CompatibleDisk')->once()->andReturn(false);
+        $whisper = \Mockery::mock(LocalWhisperServiceTranscriptionService::class);
+        $whisper->shouldReceive('transcribeEdgeWindow')->andReturn(
+            [['start' => 1.0, 'end' => 5.0, 'word' => 'Amen', ...($aligned ? ['aligned_end' => 1.6] : [])]],
+            [['start' => 4.0, 'end' => 4.5, 'word' => 'Other', 'aligned_end' => 4.4]],
+            $aligned ? [['start' => 7.0, 'end' => 7.5, 'word' => 'Amen', 'aligned_end' => 7.4]]
+                : array_fill(0, 3, ['start' => 10.0, 'end' => 10.0, 'word' => 'Amen']),
+        );
+        $evidence = app(OutputEdgeWordTimings::class);
+        $service = new PrepareOutputEdgeWordTimings($evidence, $whisper, $extractor, app(ServiceArtifactStorage::class), $storage);
+        $window = ['start' => 98.0, 'end' => 110.0];
+        if ($aligned) {
+            $window += ['window_rule' => SongEndSpeechOnset::RULE, 'word_timing' => SongEndSpeechOnset::WORD_TIMING];
+        }
+        $windows = [$evidence->kind($evidence->identity($log, $window)) => $window];
+        $service->prepareWindows($log->fresh(), $windows);
+        $result = $evidence->read($log->fresh(), $window);
+        self::assertSame(! $aligned, $result['unusable']);
+        self::assertEquals($aligned ? [['start' => 99.0, 'end' => 99.5, 'word' => 'Amen', 'aligned_end' => 99.4]]
+            : [['start' => 99.0, 'end' => 103.0, 'word' => 'Amen']], $result['tokens']);
+        self::assertSame($aligned ? null : [[98.0, 110.0]], $result['unusable_stretches'] ?? null);
+        self::assertSame(0, $service->prepareWindows($log->fresh(), $windows)['decoded']);
+    }
+
     /**
      * RA3, 11-08: a window that asks for aligned word timing is decoded on the aligned server, its
      * aligned ends map to service time, and a plain decode of the same span never stands in for it.
@@ -2134,6 +2951,59 @@ class WordTimedOutputEdgesTest extends TestCase
 
         $this->assertEqualsWithDelta(2149.1, $plan['segments'][0]['start_time'], 0.001);
         $this->assertSame(2149.1, round($plan['cue_edge_widening'][0]['dead_feed']['time'], 3));
+    }
+
+    /** #1523: the check on an opening a dead feed exposed says so on the edge when it had no words to read. */
+    #[Test]
+    public function an_opening_after_a_dead_feed_records_that_its_words_were_missing(): void
+    {
+        $log = $this->laterLineStretchedOverADeadFeed();
+        $log->forceFill(['audio_timeline_path' => 'temp/timeline.json'])->save();
+        Storage::disk('local')->put('temp/timeline.json', AudioTimelineFixture::json([[0, 5000, 0.01, 0.9]], 5000.0));
+        ServiceSection::factory()->create(['media_processing_log_id' => $log->id, 'section_type' => ServiceSectionType::ShortTalk, 'start_time' => 2133.5, 'end_time' => 2200.0]);
+        $this->withLevels($log, [[2121.0, 2149.4, null], [2149.4, 2200.0, -30.0]]);
+        $opening = static fn (): array => app(CueSafeExtractionPlan::class)->forSpans($log->fresh(), [['start_time' => 2133.5, 'end_time' => 3735.0]])['cue_edge_widening'][0]['dead_feed'];
+
+        $this->assertSame('words_missing', $opening()['unchecked'] ?? null);
+
+        $evidence = app(OutputEdgeWordTimings::class);
+        $identity = $evidence->identity($log, $evidence->timingWindow($evidence->cues($log), 2149.1, 5000.0));
+        app(ServiceArtifactStorage::class)->putJson($log->processing_id, $evidence->kind($identity), ['identity' => $identity, 'compute_seconds' => 1.0, 'words' => [
+            ['start' => 2149.6, 'end' => 2150.0, 'word' => ' Well,'], ['start' => 2150.1, 'end' => 2150.5, 'word' => ' salt'], ['start' => 2150.5, 'end' => 2150.7, 'word' => ' in'],
+        ]]);
+
+        $this->assertArrayNotHasKey('unchecked', $opening());
+    }
+
+    /** #1523: a talk's opening after a dead feed is asked about, as a sermon's is. */
+    #[Test]
+    public function a_talks_opening_after_a_dead_feed_is_asked_about(): void
+    {
+        $log = $this->laterLineStretchedOverADeadFeed();
+        $talk = ServiceSection::factory()->create(['media_processing_log_id' => $log->id, 'section_type' => ServiceSectionType::ShortTalk, 'start_time' => 2133.5, 'end_time' => 2200.0]);
+        $openings = static fn (): array => array_values(array_filter(app(SpokenEdgeSentenceCheck::class)->outputEdges($log->fresh(), [$talk->fresh()], []),
+            static fn (array $edge): bool => ($edge[2] ?? null) === 'dead_feed_opening'));
+        $this->bankWindow($log, 2200.0, []);
+        $this->withLevels($log, [[2121.0, 2149.4, -62.0], [2149.4, 2210.0, -30.0]]);
+        $this->assertSame([], $openings());
+
+        $this->withLevels($log, [[2121.0, 2149.4, null], [2149.4, 2210.0, -30.0]]);
+
+        $this->assertCount(1, $openings());
+        $this->assertEqualsWithDelta(2149.1, $openings()[0][1], 0.001);
+    }
+
+    /** The line heard when the sound returns is stretched back into the silence, and is not the one the section opens on. */
+    private function laterLineStretchedOverADeadFeed(): MediaProcessingLog
+    {
+        $log = $this->logWithCues([
+            ['start' => 2133.5, 'end' => 2135.5, 'text' => 'Thank you.'],
+            ['start' => 2148.0, 'end' => 2153.4, 'text' => 'Well, salt in the Bible.'],
+            ['start' => 2190.0, 'end' => 2200.0, 'text' => 'And that is why it matters.'],
+        ]);
+        $this->bankWindow($log, 2133.5, [['start' => 2133.6, 'end' => 2134.0, 'word' => ' Thank'], ['start' => 2134.0, 'end' => 2135.0, 'word' => ' you.']]);
+
+        return $log;
     }
 
     /** A short word inside the dead stretch is sound: the start stops before it, so no word is lost. */
@@ -2324,7 +3194,7 @@ class WordTimedOutputEdgesTest extends TestCase
         config(['media-processing.segmentation.adaptive_thresholds.enabled' => false, 'media-processing.segmentation.rms_threshold' => -45.0]);
         $lines = [];
 
-        for ($tenth = 20000; $tenth < 43000; $tenth++) {
+        for ($tenth = (int) floor(10 * min([2000.0, ...array_column($stretches, 0)])); $tenth < 43000; $tenth++) {
             $time = $tenth / 10;
             $level = '-30.0';
 
@@ -2406,13 +3276,14 @@ class WordTimedOutputEdgesTest extends TestCase
      * The two decodes a spoken start reads: the words around its cue edge and the lead-in before it.
      *
      * @param  list<array{start: float, end: float, word: string}>  $words
+     * @param  list<array{start: float, end: float, word: string}>|null  $leadIn  What the lead-in decode heard, where it differs
      */
-    private function bankStart(MediaProcessingLog $log, float $start, array $words): void
+    private function bankStart(MediaProcessingLog $log, float $start, array $words, ?array $leadIn = null): void
     {
         $evidence = app(OutputEdgeWordTimings::class);
-        foreach ([$evidence->timingWindow($evidence->cues($log), $start, 5000.0), $evidence->leadInWindow($evidence->cues($log), $start, 5000.0)] as $window) {
+        foreach ([[$evidence->timingWindow($evidence->cues($log), $start, 5000.0), $words], [$evidence->leadInWindow($evidence->cues($log), $start, 5000.0), $leadIn ?? $words]] as [$window, $heard]) {
             $identity = $evidence->identity($log, $window);
-            app(ServiceArtifactStorage::class)->putJson($log->processing_id, $evidence->kind($identity), ['identity' => $identity, 'words' => $words, 'compute_seconds' => 1.0]);
+            app(ServiceArtifactStorage::class)->putJson($log->processing_id, $evidence->kind($identity), ['identity' => $identity, 'words' => $heard, 'compute_seconds' => 1.0]);
         }
     }
 
@@ -2429,5 +3300,110 @@ class WordTimedOutputEdgesTest extends TestCase
         $identity = app(OutputEdgeWordTimings::class)->identity($log, ['start' => max(0.0, $cue['start'] - 1), 'end' => $cue['end'] + 1]);
         $key = hash('sha256', json_encode($identity, JSON_THROW_ON_ERROR | JSON_PRESERVE_ZERO_FRACTION));
         app(ServiceArtifactStorage::class)->putJson($log->processing_id, 'edge-words-'.$key, ['identity' => $identity, 'words' => $words, 'compute_seconds' => 1.0]);
+    }
+
+    #[Test]
+    public function a_detached_opening_uses_verified_denoised_speech_when_the_first_line_is_stretched(): void
+    {
+        $log = $this->logWithCues([['start' => 3000.0, 'end' => 3016.0, 'text' => 'Please open your Bibles.']]);
+        $this->withLevels($log, []);
+        $this->bankStart($log, 3000.0, []);
+        $check = app(JoinSpeechEvidence::class);
+        $join = ['end' => 2500.0, 'start' => 3000.0, 'touching' => false, 'dead_start' => 14.0, 'dead_end' => 0.0, 'dead_speech' => 14.0, 'evidence' => 'complete', 'start_cuts_in' => false, 'evidence_identity' => $check->evidenceIdentity($log, 2500.0, 3000.0)];
+        $log->writeProcessingMetadata(static fn (array $m): array => [...$m, 'join_check' => ['rule' => $check::RULE, 'joins' => [$join]]]);
+        $plan = app(CueSafeExtractionPlan::class)->forSpans($log->fresh(), [['start_time' => 2100.0, 'end_time' => 2500.0], ['start_time' => 3000.0, 'end_time' => 4200.0]]);
+        self::assertSame(3013.0, $plan['segments'][1]['start_time']);
+        foreach ([['dead_speech' => 1.0], ['start_cuts_in' => true], ['evidence_identity' => 'stale'], ['end' => 2499.0]] as $change) {
+            $log->writeProcessingMetadata(static fn (array $m): array => [...$m, 'join_check' => ['rule' => $check::RULE, 'joins' => [[...$join, ...$change]]]]);
+            $kept = app(CueSafeExtractionPlan::class)->forSpans($log->fresh(), [['start_time' => 2100.0, 'end_time' => 2500.0], ['start_time' => 3000.0, 'end_time' => 4200.0]]);
+            self::assertSame(3000.0, $kept['segments'][1]['start_time']);
+        }
+    }
+
+    #[Test]
+    public function a_reading_that_returns_mid_verse_after_signal_loss_keeps_the_next_reading(): void
+    {
+        $log = $this->logWithCues([['start' => 3000.0, 'end' => 3028.0, 'text' => '...and peace.'], ['start' => 3029.0, 'end' => 3033.0, 'text' => 'And then Luke chapter 6 and verse 1.']]);
+        $this->withLevels($log, [[3000, 3025, -70], [3028, 3029, -65]]);
+        $this->bankStart($log, 3000.0, []);
+        $unconfirmed = app(CueSafeExtractionPlan::class)->forSpans($log->fresh(), [['start_time' => 3000.0, 'end_time' => 3100.0], ['start_time' => 3100.0, 'end_time' => 4200.0]]);
+        self::assertSame(3000.0, $unconfirmed['segments'][0]['start_time']);
+        ServiceSection::factory()->create(['media_processing_log_id' => $log->id, 'section_type' => ServiceSectionType::BibleReading, 'start_time' => 3000.0, 'end_time' => 3100.0]);
+        $plan = app(CueSafeExtractionPlan::class)->forSpans($log->fresh(), [['start_time' => 3000.0, 'end_time' => 3100.0], ['start_time' => 3100.0, 'end_time' => 4200.0]]);
+        self::assertEqualsWithDelta(3028.5, $plan['segments'][0]['start_time'], 0.11);
+    }
+
+    #[Test]
+    public function a_standalone_seating_request_goes_even_when_the_music_has_already_stopped(): void
+    {
+        $log = $this->logWithCues([['start' => 3000.0, 'end' => 3002.0, 'text' => 'Will you please sit down?'], ['start' => 3005.0, 'end' => 3010.0, 'text' => 'Can I invite you to turn to Romans?']]);
+        $this->withLevels($log, [[3002, 3005, -65]]);
+        $this->bankStart($log, 3000.0, []);
+        $plan = app(CueSafeExtractionPlan::class)->forSpans($log->fresh(), [['start_time' => 2100.0, 'end_time' => 2500.0], ['start_time' => 3000.0, 'end_time' => 4200.0]]);
+        self::assertEqualsWithDelta(3004.5, $plan['segments'][1]['start_time'], 0.11);
+        $single = app(CueSafeExtractionPlan::class)->forSpans($log->fresh(), [['start_time' => 3000.0, 'end_time' => 4200.0]]);
+        self::assertEqualsWithDelta(3004.5, $single['segments'][0]['start_time'], 0.11);
+    }
+
+    #[Test]
+    public function a_start_the_operator_answered_is_not_moved_past_a_seating_request(): void
+    {
+        $log = $this->logWithCues([['start' => 3000.0, 'end' => 3002.0, 'text' => 'Will you please sit down?'], ['start' => 3005.0, 'end' => 3010.0, 'text' => 'Can I invite you to turn to Romans?']]);
+        $this->withLevels($log, [[3002, 3005, -65]]);
+        $evidence = new OutputEdgeEvidence($log->fresh());
+        $spans = [['start_time' => 3000.0, 'end_time' => 4200.0]];
+        $unanswered = [];
+        self::assertEqualsWithDelta(3004.5, app(SpokenOpening::class)->apply($evidence, $evidence->cues(), $spans, $unanswered)[0]['start_time'], 0.11);
+
+        $answered = [EdgeDecision::placed(0, 'start', 2998.0, 3000.0, EdgeReason::OperatorAnsweredEdge)->toArray()];
+        self::assertSame($spans, app(SpokenOpening::class)->apply($evidence, $evidence->cues(), $spans, $answered));
+        self::assertCount(1, $answered);
+    }
+
+    #[Test]
+    #[TestWith(['That you know us better.', null, true])]
+    #[TestWith(['That you know us better.', -65, false])]
+    #[TestWith(['Our reading is Genesis 42.', null, false])]
+    #[TestWith(['Good morning everyone.', null, false])]
+    #[TestWith(['that you know us better.', null, true])]
+    #[TestWith(['In order that we might serve you well.', null, true])]
+    #[TestWith(['so that your people may be glad.', null, true])]
+    #[TestWith(['Whom we have come to worship this morning.', null, true])]
+    #[TestWith(['In order that we might serve you, we ask for your help.', null, false])]
+    #[TestWith(['That is our prayer this morning.', null, false])]
+    #[TestWith(['So that brings us to the sermon.', null, false])]
+    #[TestWith(['Whom shall we serve?', null, false])]
+    public function only_a_fragment_after_a_dead_feed_is_skipped(string $text, ?int $level, bool $skip): void
+    {
+        $log = $this->logWithCues([['start' => 3000.0, 'end' => 3002.0, 'text' => $text], ['start' => 3005.0, 'end' => 3010.0, 'text' => 'You know our needs.']]);
+        $this->withLevels($log, [[2997, 3000, $level], [3002, 3005, -65]]);
+        $evidence = new OutputEdgeEvidence($log->fresh());
+        $audit = [];
+        $spans = [['start_time' => 2999.5, 'end_time' => 4200.0]];
+        $result = app(SpokenOpening::class)->apply($evidence, $evidence->cues(), $spans, $audit);
+        self::assertEqualsWithDelta($skip ? 3004.5 : 2999.5, $result[0]['start_time'], 0.11);
+    }
+
+    #[Test]
+    #[TestWith(['Come and bring our Bible reading to us this morning.', 'Our reading is Genesis 42.', 3004.5])]
+    #[TestWith(['Come and bring our Bible reading to us this morning.', 'Good morning.', 2999.5])]
+    #[TestWith(['going to read for us now.', 'Our reading is Genesis 42.', 3004.5])]
+    #[TestWith(['To come up and bring it to us.', 'Our reading is Genesis 42.', 3004.5])]
+    #[TestWith(['Good morning everyone.', 'Our reading is Genesis 42.', 2999.5])]
+    #[TestWith(["Well, let's have our morning reading.", 'Our reading is Genesis 42.', 2999.5])]
+    #[TestWith(["Let me read to us from God's Word.", 'Our reading is Genesis 42.', 2999.5])]
+    #[TestWith(['Laurie will bring that to us.', 'Our reading is Genesis 42.', 2999.5])]
+    #[TestWith(['Reading about the brothers who sold Joseph.', 'Our reading is Genesis 42.', 2999.5])]
+    #[TestWith(['Reading from Genesis this morning.', 'Our reading is Genesis 42.', 2999.5])]
+    public function a_muted_handover_needs_a_second_announcement(string $handover, string $reading, float $expected): void
+    {
+        $log = $this->logWithCues([['start' => 3000.0, 'end' => 3002.0, 'text' => $handover],
+            ['start' => 3002.08, 'end' => 3003.0, 'text' => 'Thank you, Laurie.'],
+            ['start' => 3005.0, 'end' => 3010.0, 'text' => $reading]]);
+        $this->withLevels($log, [[2997, 3000, null], [3003, 3005, -65]]);
+        $evidence = new OutputEdgeEvidence($log->fresh());
+        $audit = [];
+        $result = app(SpokenOpening::class)->apply($evidence, $evidence->cues(), [['start_time' => 2999.5, 'end_time' => 4200.0]], $audit);
+        self::assertEqualsWithDelta($expected, $result[0]['start_time'], 0.11);
     }
 }

@@ -53,7 +53,7 @@ class AudioTranscriptionServiceValidationTest extends TestCase
 
         $storageService = app(TranscriptStorageService::class);
         $formatter = new TranscriptFormatterService(app(BritishEnglishConverter::class));
-        $this->mockChunkingService = $this->createMock(AudioChunkingService::class);
+        $this->mockChunkingService = $this->createStub(AudioChunkingService::class);
         $this->mockChunkingService->method('getAudioDuration')->willReturn(100.0);
         $this->mockChunkingService->method('needsChunking')->willReturn(false);
         $this->mockChunkingService->method('compressAudioForTranscription')->willReturnArgument(0);
@@ -214,7 +214,7 @@ class AudioTranscriptionServiceValidationTest extends TestCase
         // A chunking service whose compression step fails deterministically, so
         // we exercise the "compression failed" branch that surfaces the
         // operator-facing guidance — without falling through to the OpenAI client.
-        $failingChunkingService = $this->createMock(AudioChunkingService::class);
+        $failingChunkingService = $this->createStub(AudioChunkingService::class);
         $failingChunkingService->method('getAudioDuration')->willReturn(100.0);
         $failingChunkingService->method('needsChunking')->willReturn(false);
         $failingChunkingService->method('compressAudioForTranscription')

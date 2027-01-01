@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace Tests\Integration\Services;
 
+use App\Actions\FillRotaNotices;
 use App\Exceptions\CalendarSyncAlreadyRunning;
 use App\Models\CalendarEvent;
+use App\Models\CalendarSync;
 use App\Models\Meeting;
 use App\Services\Calendar\GoogleCalendarSyncService;
 use App\Services\Public\PublicMeetingReadModelCache;
@@ -357,6 +359,75 @@ class GoogleCalendarSyncServiceTest extends TestCase
     }
 
     #[Test]
+    public function it_records_the_uk_days_on_which_it_left_out_an_event(): void
+    {
+        $this->travelTo(Carbon::parse('2026-07-01 10:00:00'));
+        CalendarEvent::factory()->create(['google_event_id' => 'fails', 'start_datetime' => '2026-07-26 18:00:00', 'end_datetime' => '2026-07-26 19:00:00']);
+
+        // 11.30pm UTC on Saturday is 12.30am on Sunday here. It ends as Monday begins.
+        $private = $this->makeGoogleEvent('private', 'Private');
+        $private->googleEvent->setVisibility('private');
+        $private->googleEvent->getStart()->setDateTime('2026-07-04T23:30:00Z');
+        $private->googleEvent->getEnd()->setDateTime('2026-07-06T00:00:00+01:00');
+        $busy = $this->makeGoogleEvent('busy', 'Busy');
+        $busy->startDateTime = Carbon::parse('2026-07-08 18:00:00');
+        $busy->endDateTime = Carbon::parse('2026-07-08 19:00:00');
+        $allDay = new Event;
+        $allDay->id = 'all-day';
+        $allDay->name = 'Church weekend';
+        $allDay->startDate = Carbon::parse('2026-07-11');
+        $allDay->endDate = Carbon::parse('2026-07-13');
+        $fails = new Event;
+        $fails->id = 'fails';
+        $fails->name = 'Now all day';
+        $fails->startDate = Carbon::parse('2026-07-20');
+        $fails->endDate = Carbon::parse('2026-07-21');
+
+        $this->serviceReturning($private, $busy, $allDay, $fails,
+            $this->makeGoogleEvent('projector', '[projector:members-meeting] Members’ meeting'),
+            $this->makeGoogleEvent('visible', 'A public event'),
+        )->syncFromGoogleCalendar();
+
+        $sync = CalendarSync::query()->sole();
+        $this->assertSame('2026-07-01 10:00:00', $sync->synced_at->toDateTimeString());
+        $this->assertSame(['2026-07-05', '2026-07-08', '2026-07-11', '2026-07-12', '2026-07-20', '2026-07-26'], $sync->skipped_dates);
+
+        // The next full sync starts afresh.
+        $this->travel(4)->hours();
+        $this->serviceReturning()->syncFromGoogleCalendar();
+        $this->assertSame([], CalendarSync::query()->sole()->skipped_dates);
+    }
+
+    #[Test]
+    public function it_vouches_for_no_day_after_leaving_out_an_event_whose_day_it_cannot_read(): void
+    {
+        CalendarSync::factory()->create();
+        $undated = $this->makeGoogleEvent('undated', 'Busy');
+        $undated->googleEvent->getStart()->setDateTime('not a time');
+
+        $this->serviceReturning($undated)->syncFromGoogleCalendar();
+
+        $this->assertDatabaseCount('calendar_syncs', 0);
+    }
+
+    #[Test]
+    public function a_failed_fetch_leaves_the_last_sync_and_its_time_alone(): void
+    {
+        CalendarSync::factory()->create(['synced_at' => '2026-07-01 06:00:00', 'skipped_dates' => ['2026-07-05']]);
+        $service = $this->partiallyMockedService();
+        $service->shouldReceive('fetchEventsFromGoogle')->once()->andThrow(new \Exception('Google is unavailable'));
+
+        try {
+            $service->syncFromGoogleCalendar();
+        } catch (\Exception) {
+        }
+
+        $sync = CalendarSync::query()->sole();
+        $this->assertSame('2026-07-01 06:00:00', $sync->synced_at->toDateTimeString());
+        $this->assertSame(['2026-07-05'], $sync->skipped_dates);
+    }
+
+    #[Test]
     public function it_counts_projector_notices_with_unusable_times_as_skipped(): void
     {
         $missing = $this->makeGoogleEvent('missing', '[projector:members-meeting] Members');
@@ -430,6 +501,7 @@ class GoogleCalendarSyncServiceTest extends TestCase
         /** @var GoogleCalendarSyncService&Mockery\MockInterface $service */
         $service = Mockery::mock(GoogleCalendarSyncService::class, [
             app(PublicMeetingReadModelCache::class),
+            app(FillRotaNotices::class),
         ])
             ->makePartial()
             ->shouldAllowMockingProtectedMethods();

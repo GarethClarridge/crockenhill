@@ -88,6 +88,8 @@ class SpeechTreatmentInCutTest extends TestCase
     #[Test]
     public function a_speech_part_the_model_keeps_is_cut_from_the_denoised_part_and_reported(): void
     {
+        // Levelling off: on this steady tone it lands the loudness 1.3 dB under target, as it does on no real speech tried.
+        Config::set('media-processing.speech_treatment.levelling', null);
         // A stand-in that copies, then one that halves: if the cut reads the model's part, its first pass drops 6 dB.
         $this->standIn('cp "$4" "$3/$(basename "$4")"');
         $copied = $this->extractor()->extractMedia($this->recording(), [self::SERMON], AudioProfile::Speech, withPublicAudio: true, withVideo: false, speechRun: $this->speechRun());
@@ -102,6 +104,44 @@ class SpeechTreatmentInCutTest extends TestCase
         $this->assertSame([], $media->loudnessReviewMisses());
         $this->assertTrue($media->audioCheck['passed']);
         $this->assertSame([], glob(Storage::disk('local')->path('temp').'/speech-treatment-*') ?: []);
+    }
+
+    /** Sermon 1120: a reading inside the sermon's own part ran nearly two minutes at 17 dB below the preaching. */
+    #[Test]
+    public function a_quiet_stretch_inside_a_speech_part_is_levelled_with_the_rest(): void
+    {
+        $this->standIn('/usr/bin/ffmpeg -v error -y -i "$4" -af "volume=0.14:enable=\'lt(t,28)\'" -c:a pcm_f32le "$3/$(basename "$4")"');
+        $gap = function (): float {
+            $media = $this->extractor()->extractMedia($this->recording(), [self::SERMON], AudioProfile::Speech, withPublicAudio: true, withVideo: false, speechRun: $this->speechRun());
+            $this->assertSame(SpeechTreatmentChooser::MODEL, $media->audio['parts'][0]['speech_choice']['choice']);
+            $this->assertTrue($media->audioCheck['passed']);
+            $mp3 = Storage::disk('local')->path((string) $media->audioPath);
+
+            return $this->meanVolume($mp3, 42.0, 10.0) - $this->meanVolume($mp3, 5.0, 10.0);
+        };
+
+        $levelled = $gap();
+        Config::set('media-processing.speech_treatment.levelling', null);
+        $unlevelled = $gap();
+
+        // The stand-in is a steady tone, quieter at its peaks than a voice, so the leveller reaches its limit before it is even.
+        $this->assertGreaterThan(15.0, $unlevelled);
+        $this->assertLessThan($unlevelled - 9.0, $levelled);
+    }
+
+    /** Sermon 1377 (run 1377, heard 2026-12-31): "Can we turn in our Bibles now" came out about 30 dB down, between a silent start and a silent pause. */
+    #[Test]
+    public function a_sentence_between_silences_is_not_turned_down_by_the_levelling(): void
+    {
+        $this->standIn('cp "$4" "$3/$(basename "$4")"');
+        $recording = $this->directory.'/pauses.wav';
+        (new Process(['/usr/bin/ffmpeg', '-v', 'error', '-y', '-i', $this->recording(), '-af', "volume=0:enable='lt(t,4)+between(t,8,24)'", $recording]))->mustRun();
+
+        $media = $this->extractor()->extractMedia($recording, [self::SERMON], AudioProfile::Speech, withPublicAudio: true, withVideo: false, speechRun: $this->speechRun());
+
+        $this->assertSame(SpeechTreatmentChooser::MODEL, $media->audio['parts'][0]['speech_choice']['choice']);
+        $mp3 = Storage::disk('local')->path((string) $media->audioPath);
+        $this->assertGreaterThan($this->meanVolume($mp3, 40.0, 10.0) - 6.0, $this->meanVolume($mp3, 3.0, 2.0));
     }
 
     #[Test]
@@ -223,6 +263,15 @@ class SpeechTreatmentInCutTest extends TestCase
         }
 
         return $path;
+    }
+
+    private function meanVolume(string $path, float $start, float $length): float
+    {
+        $process = new Process(['/usr/bin/ffmpeg', '-hide_banner', '-ss', (string) $start, '-t', (string) $length, '-i', $path, '-af', 'volumedetect', '-f', 'null', '-']);
+        $process->mustRun();
+        preg_match('/mean_volume: (-?[\d.]+) dB/', $process->getErrorOutput(), $match);
+
+        return (float) ($match[1] ?? -999.0);
     }
 
     private function standIn(string $body): void

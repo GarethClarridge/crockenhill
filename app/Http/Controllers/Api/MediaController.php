@@ -68,7 +68,10 @@ class MediaController extends Controller
                     'parts' => array_map(static fn ($part): string => $part->getClientOriginalName(), $parts),
                 ]));
 
-                $result = $this->mediaProcessor->processServiceParts(array_values($parts));
+                $result = $this->mediaProcessor->processServiceParts(
+                    array_values($parts),
+                    options: ['process_again' => $request->boolean('process_again')],
+                );
 
                 return response()->json($result->toArray(), $result->success ? 202 : 422);
             }
@@ -312,6 +315,10 @@ class MediaController extends Controller
 
         if (($validated['processing_intent'] ?? null) === ProcessingIntent::WholeService->value) {
             $options['processing_intent'] = ProcessingIntent::WholeService->value;
+        }
+
+        if ((bool) ($validated['process_again'] ?? false)) {
+            $options['process_again'] = true;
         }
 
         return $options;

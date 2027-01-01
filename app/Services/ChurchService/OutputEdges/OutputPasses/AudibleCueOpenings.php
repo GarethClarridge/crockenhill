@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Services\ChurchService\OutputEdges\OutputPasses;
 
+use App\Enums\ServiceSectionType;
+use App\Models\ServiceSection;
 use App\Services\ChurchService\OutputEdges\DecodedWords;
 use App\Services\ChurchService\OutputEdges\EdgeReason;
 use App\Services\ChurchService\OutputEdges\EdgeTimings;
@@ -40,8 +42,8 @@ class AudibleCueOpenings
                 $lastStart[$entry['span_index']] = $entry;
             }
         }
-        foreach ($audit as $entry) {
-            if ($entry['edge'] !== 'start' || EdgeReason::of($entry) !== EdgeReason::WordPause || count($entry['cues']) !== 1) {
+        foreach ($audit as $key => $entry) {
+            if ($entry['edge'] !== 'start' || EdgeReason::of($entry) !== EdgeReason::WordPause || ! in_array(count($entry['cues']), [1, 2], true)) {
                 continue;
             }
             $index = (int) $entry['span_index'];
@@ -57,14 +59,30 @@ class AudibleCueOpenings
                 && ($lastStart[$index]['sentence_start'] ?? null) !== 'sentence_stop') {
                 continue;
             }
+            $split = count($entry['cues']) === 2;
+            if ($split && ($cut <= $original || $lastStart[$index] !== $entry)) {
+                continue;
+            }
             $window = $evidence->timingWindow($cues, $original);
             if ($window === null) {
                 continue;
             }
             $floor = max((float) $cue['start'], (float) ($spans[$index - 1]['end_time'] ?? 0.0), $this->songCutBefore->at($evidence, $cues, $original)['time'] ?? 0.0);
             $words = $evidence->decode($window)['spoken_words'];
-            $start = $this->audibleCueOpening($evidence, $cue, $words, $original, $cut, $floor, $lastStart[$index]);
-            if ($start === null || $start >= $cut - EdgeTimings::CUE_BOUNDARY_TOLERANCE) {
+            $reading = $original - $cue['start'] > EdgeTimings::FIRST_WORD_LEAD
+                && $cut >= $cue['end'] - EdgeTimings::CUE_BOUNDARY_TOLERANCE
+                && preg_match('/\b(?:reading|read|scripture|passage)\b/i', $cue['text']) === 1
+                && ! preg_match('/[.!?]\s+\S/', $cue['text'])
+                && $evidence->sections()->contains(static fn (ServiceSection $section): bool => $section->section_type === ServiceSectionType::BibleReading
+                    && (float) $section->start_time === $original);
+            $start = $split
+                ? $this->splitOpening($evidence, $cue, $entry['cues'][1], $words, $original, $floor, $cut)
+                : $this->audibleCueOpening($evidence, $cue, $words, $original, $cut, $floor, $lastStart[$index], $reading);
+            $held = $start === null || $start >= $cut - EdgeTimings::CUE_BOUNDARY_TOLERANCE;
+            if ($reading && ! $split) {
+                $audit[$key]['reading_opening'] = $held ? 'unconfirmed_words_or_sound' : 'restored';
+            }
+            if ($held) {
                 continue;
             }
             $spans[$index] = [...$span, 'start_time' => $start];
@@ -76,11 +94,46 @@ class AudibleCueOpenings
     }
 
     /**
+     * A full sentence can span both sides of the section boundary (1314). Only recover it
+     * when the decode agrees across the join and a gap in its stretched opening lies in quiet.
+     *
+     * @param  array{start: float, end: float, text: string}  $first
+     * @param  array{start: float, end: float, text: string}  $second
+     * @param  list<array{start: float, end: float, word: string}>  $words
+     */
+    private function splitOpening(OutputEdgeEvidence $evidence, array $first, array $second, array $words, float $original, float $floor, float $cut): ?float
+    {
+        if ($cut <= $original || $second['start'] !== $original || $first['end'] !== $original
+            || DecodedWords::endsSentence($first['text'])
+            || DecodedWords::normalize(implode(' ', array_column($words, 'word'))) !== DecodedWords::normalize($first['text'].' '.$second['text'])) {
+            return null;
+        }
+
+        foreach ($words as $i => $word) {
+            if ($word['end'] - $word['start'] <= EdgeTimings::LONGEST_SPOKEN_WORD || $word['end'] > $original) {
+                break;
+            }
+            $previous = $words[$i - 1] ?? null;
+            if ($previous === null || $previous['end'] < $floor || $word['start'] - $previous['end'] < EdgeTimings::OBSERVED_PAUSE) {
+                continue;
+            }
+            $levels = $evidence->levels();
+            if ($levels !== null
+                && $levels->quietThroughout($previous['end'], $word['start'])
+                && $levels->heardRuns($levels->between($word['start'], $word['end'])) !== []) {
+                return $word['start'];
+            }
+        }
+
+        return null;
+    }
+
+    /**
      * @param  array{start: float, end: float, text: string}  $cue
      * @param  list<array{start: float, end: float, word: string}>  $words
      * @param  array<string, mixed>  $lastStart
      */
-    private function audibleCueOpening(OutputEdgeEvidence $evidence, array $cue, array $words, float $original, float $cut, float $floor, array $lastStart): ?float
+    private function audibleCueOpening(OutputEdgeEvidence $evidence, array $cue, array $words, float $original, float $cut, float $floor, array $lastStart, bool $reading): ?float
     {
         $text = DecodedWords::normalize($cue['text']);
         $tokens = explode(' ', $text);
@@ -94,7 +147,7 @@ class AudibleCueOpenings
             return null;
         }
         $wholeCue = count($tokens) >= EdgeTimings::ANCHOR_RUN && $cut >= $cue['end'] - EdgeTimings::CUE_BOUNDARY_TOLERANCE
-            && $original - $cue['start'] <= EdgeTimings::FIRST_WORD_LEAD;
+            && ($reading || $original - $cue['start'] <= EdgeTimings::FIRST_WORD_LEAD);
         $before = trim((string) ($lastStart['word_before']['word'] ?? ''));
         $after = DecodedWords::normalize((string) ($lastStart['word_after']['word'] ?? ''));
         $falseStop = ($lastStart['sentence_start'] ?? null) === 'sentence_stop' && DecodedWords::endsSentence($before)

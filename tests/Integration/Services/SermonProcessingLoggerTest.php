@@ -94,16 +94,4 @@ class SermonProcessingLoggerTest extends TestCase
                 && isset($context['stack_trace']),
         );
     }
-
-    #[Test]
-    public function it_logs_warnings_with_context(): void
-    {
-        $this->logger->logWarning('proc-001', 'video', 'Quality reduced', ['quality' => 'low']);
-
-        Log::shouldHaveReceived('warning')->once()->withArgs(
-            fn (string $message, array $context): bool => str_contains($message, 'video')
-                && $context['warning_message'] === 'Quality reduced'
-                && $context['context']['quality'] === 'low',
-        );
-    }
 }

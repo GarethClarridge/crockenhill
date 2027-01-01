@@ -15,16 +15,16 @@ use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use PHPUnit\Framework\Attributes\Test;
-use PHPUnit\Framework\MockObject\MockObject;
+use PHPUnit\Framework\MockObject\Stub;
 use Tests\TestCase;
 
 class AudioCompressionServiceTest extends TestCase
 {
     private AudioCompressionService $service;
 
-    private MockObject&StorageAdapterHelper $storageHelper;
+    private Stub&StorageAdapterHelper $storageHelper;
 
-    private MockObject&FFMpeg $ffmpeg;
+    private Stub&FFMpeg $ffmpeg;
 
     protected function setUp(): void
     {
@@ -49,8 +49,14 @@ class AudioCompressionServiceTest extends TestCase
             'channels' => 1,
         ]);
 
-        $this->ffmpeg = $this->createMock(FFMpeg::class);
-        $this->storageHelper = $this->createMock(StorageAdapterHelper::class);
+        $this->useDoubles($this->createStub(StorageAdapterHelper::class), $this->createStub(FFMpeg::class));
+    }
+
+    /** The collaborators are stubs unless the test passes mocks to set expectations on. */
+    private function useDoubles(StorageAdapterHelper&Stub $storageHelper, FFMpeg&Stub $ffmpeg): void
+    {
+        $this->ffmpeg = $ffmpeg;
+        $this->storageHelper = $storageHelper;
         $this->storageHelper->method('createFFMpeg')->willReturn($this->ffmpeg);
 
         $this->service = new AudioCompressionService($this->storageHelper);
@@ -65,6 +71,7 @@ class AudioCompressionServiceTest extends TestCase
     #[Test]
     public function it_extracts_audio_and_validates_size_within_limit(): void
     {
+        $this->useDoubles($this->createMock(StorageAdapterHelper::class), $this->createMock(FFMpeg::class));
         Storage::disk('local')->makeDirectory('temp');
 
         $inputVideo = Storage::disk('local')->path('test_'.Str::random(8).'.mp4');
@@ -96,7 +103,7 @@ class AudioCompressionServiceTest extends TestCase
                 // Simulate FFmpeg creating the file
                 Storage::disk('local')->put('temp/output.mp3', str_repeat('x', 1024));
 
-                return $this->createMock(Video::class);
+                return $this->createStub(Video::class);
             });
 
         // Create the input file so file_exists check passes
@@ -116,6 +123,7 @@ class AudioCompressionServiceTest extends TestCase
     #[Test]
     public function it_applies_fallback_compression_when_file_exceeds_limit(): void
     {
+        $this->useDoubles($this->createStub(StorageAdapterHelper::class), $this->createMock(FFMpeg::class));
         Storage::disk('local')->makeDirectory('temp');
 
         Config::set('media-processing.audio_extraction.transcription_optimized.max_file_size', 500);
@@ -133,7 +141,7 @@ class AudioCompressionServiceTest extends TestCase
                 'use_temp_processing' => false,
             ]);
 
-        $video = $this->createMock(Video::class);
+        $video = $this->createStub(Video::class);
         $audio = $this->createMock(Audio::class);
 
         $this->ffmpeg->expects($this->exactly(2))
@@ -147,7 +155,7 @@ class AudioCompressionServiceTest extends TestCase
         $video->method('save')->willReturnCallback(function () use ($processingPath) {
             file_put_contents($processingPath, str_repeat('x', 1000)); // Exceeds 500 limit
 
-            return $this->createMock(Video::class);
+            return $this->createStub(Video::class);
         });
 
         $audio->expects($this->once())
@@ -156,7 +164,7 @@ class AudioCompressionServiceTest extends TestCase
             ->willReturnCallback(function () use ($compressedPath) {
                 file_put_contents($compressedPath, str_repeat('x', 400)); // Within 500 limit
 
-                return $this->createMock(Audio::class);
+                return $this->createStub(Audio::class);
             });
 
         file_put_contents($inputVideo, 'dummy content');
@@ -193,8 +201,8 @@ class AudioCompressionServiceTest extends TestCase
                 'use_temp_processing' => false,
             ]);
 
-        $video = $this->createMock(Video::class);
-        $audio = $this->createMock(Audio::class);
+        $video = $this->createStub(Video::class);
+        $audio = $this->createStub(Audio::class);
 
         $this->ffmpeg->method('open')->willReturnMap([
             [$inputVideo, $video],
@@ -205,13 +213,13 @@ class AudioCompressionServiceTest extends TestCase
         $video->method('save')->willReturnCallback(function () use ($processingPath) {
             file_put_contents($processingPath, str_repeat('x', 500));
 
-            return $this->createMock(Video::class);
+            return $this->createStub(Video::class);
         });
 
         $audio->method('save')->willReturnCallback(function () use ($compressedPath) {
             file_put_contents($compressedPath, str_repeat('x', 200)); // Still exceeds 100 limit
 
-            return $this->createMock(Audio::class);
+            return $this->createStub(Audio::class);
         });
 
         file_put_contents($inputVideo, 'dummy content');
@@ -243,8 +251,8 @@ class AudioCompressionServiceTest extends TestCase
                 'use_temp_processing' => false,
             ]);
 
-        $video = $this->createMock(Video::class);
-        $audio = $this->createMock(Audio::class);
+        $video = $this->createStub(Video::class);
+        $audio = $this->createStub(Audio::class);
 
         $this->ffmpeg->method('open')->willReturnMap([
             [$inputVideo, $video],
@@ -256,13 +264,13 @@ class AudioCompressionServiceTest extends TestCase
             // Simulate FFmpeg creating an empty file (0 bytes)
             Storage::disk('local')->put('temp/output.mp3', '');
 
-            return $this->createMock(Video::class);
+            return $this->createStub(Video::class);
         });
 
         $audio->method('save')->willReturnCallback(function () {
             Storage::disk('local')->put('temp/output_compressed.mp3', '');
 
-            return $this->createMock(Audio::class);
+            return $this->createStub(Audio::class);
         });
 
         file_put_contents($inputVideo, 'dummy content');

@@ -139,9 +139,9 @@ class AwaitHistoricSermonVideoStorage implements ShouldQueue
             ])->save();
         }
 
-        app(MediaProcessingRunTransitionService::class)->markAsFailed(
+        // The chain has failed the run; a retry starts from the storage.
+        app(MediaProcessingRunTransitionService::class)->updateStep(
             $this->processingLog->fresh() ?? $this->processingLog,
-            'Historic sermon video storage did not settle: '.$exception->getMessage(),
             ProcessingStep::SermonSubmitted->value,
         );
     }

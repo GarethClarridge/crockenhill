@@ -4,15 +4,13 @@ declare(strict_types=1);
 
 namespace App\Data;
 
-use Spatie\LaravelData\Data;
-
 /**
  * Outcome metrics for one OpenLP song-catalogue sync run.
  *
  * Counters are mutable: the sync coordinator increments them as it walks the
  * canonical song groups, then hands the finished report to callers.
  */
-class SongCatalogSyncReport extends Data
+final class SongCatalogSyncReport
 {
     public function __construct(
         public string $path,

@@ -64,6 +64,7 @@ class RetireHistoricRunCommand extends Command
                         match (true) {
                             ! $sermon instanceof Sermon => '(none)',
                             $entry['keeps_sermon'] => "#{$sermon->id} {$sermon->slug} (kept until replaced)",
+                            $entry['sermon_older_than_run'] => "#{$sermon->id} {$sermon->slug} (kept for the next run, without this run's files)",
                             $entry['sermon_before_run'] !== null => "#{$sermon->id} {$sermon->slug} (restored as before the run)",
                             default => "#{$sermon->id} ".$sermon->slug,
                         },
@@ -92,7 +93,8 @@ class RetireHistoricRunCommand extends Command
             $this->line('becomes dispatchable again. A historic run with a published sermon cannot be retired; a');
             $this->line("weekly run's published sermon stays live until release replaces it with the re-import's cut.");
             $this->line('A row the run was bound to re-cut is the incumbent: only the files the run put on it move,');
-            $this->line('and the row is restored as it stood before the run.');
+            $this->line('and the row is restored as it stood before the run. A sermon older than its run, with no');
+            $this->line('note of how it stood, keeps its title, web address, reference, series and preacher and loses the cut.');
 
             if (! $apply) {
                 $this->warn('DRY RUN: nothing was written and no file was moved. Re-run with --apply --yes for this exact selection.');

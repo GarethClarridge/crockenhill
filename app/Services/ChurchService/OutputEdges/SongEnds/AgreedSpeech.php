@@ -22,6 +22,32 @@ class AgreedSpeech
     ) {}
 
     /**
+     * Asks for what {@see self::before()} reads at a cut: its overlapping decodes, and its separated voice. Nothing where
+     * the rule does not apply, or the music has stopped at the cut and the rule would leave it whatever they say.
+     *
+     * @param  array<string, mixed>|null  $decision
+     */
+    public function ask(OutputEdgeEvidence $evidence, ?array $decision, ?AudioTimeline $timeline): void
+    {
+        if ($timeline === null || ! $this->applies($decision) || ! $this->songEndSpeechOnset->musicPlaysAfter((float) $decision['time'], $timeline)) {
+            return;
+        }
+
+        $evidence->ask($this->songEndSpeechOnset->windows((float) $decision['time'], $evidence->duration));
+        $evidence->stems($decision['time']);
+    }
+
+    /**
+     * @param  array<string, mixed>|null  $decision
+     *
+     * @phpstan-assert-if-true array<string, mixed> $decision
+     */
+    private function applies(?array $decision): bool
+    {
+        return EdgeReason::of($decision)?->fadesIntoSpeech() === true && isset($decision['last_sound']);
+    }
+
+    /**
      * A song faded into speech keeps everything up to the speech's first word (operator, 11-07):
      * the edge decode stretches that word back over the outro's last note, so the cut before it
      * fades the note out. Overlapping aligned decodes on the cut place the speech ({@see SongEndSpeechOnset}).
@@ -45,7 +71,7 @@ class AgreedSpeech
      */
     public function before(OutputEdgeEvidence $evidence, ?array $decision, ?AudioTimeline $timeline, ?string $lyrics, array $cues, ?array &$stems = null): ?array
     {
-        if (EdgeReason::of($decision)?->fadesIntoSpeech() !== true || ! isset($decision['last_sound'])) {
+        if (! $this->applies($decision)) {
             return $decision;
         }
 

@@ -75,7 +75,7 @@ class UnusableAddressValuesTest extends TestCase
         yield 'admin sermons' => ['/admin/sermons?last12Months=0&', 'search', fn () => Sermon::factory()->create(['title' => 'Zebra Row']), 'Zebra Row'];
         yield 'admin pages' => ['/admin/pages?', 'search', fn () => Page::factory()->create(['heading' => 'Zebra Row', 'navigation' => false]), 'Zebra Row'];
         yield 'admin meetings' => ['/admin/meetings?', 'search', fn () => Meeting::factory()->create(['who' => 'Zebra Row', 'slug' => 'striped-row']), 'striped-row'];
-        yield 'admin users' => ['/admin/users?', 'search', fn () => User::factory()->create(['name' => 'Zebra Row']), 'Zebra Row'];
+        yield 'admin users' => ['/admin/member-list?', 'search', fn () => User::factory()->create(['name' => 'Zebra Row', 'email_verified_at' => null]), 'Zebra Row'];
         yield 'admin calendar events' => ['/admin/calendar-events?', 'search', fn () => CalendarEvent::factory()->create(['title' => 'Zebra Row']), 'Zebra Row'];
         yield 'admin preachers' => ['/admin/preachers?', 'search', fn () => Preacher::factory()->create(['name' => 'Zebra Row']), 'Zebra Row'];
     }

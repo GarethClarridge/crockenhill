@@ -60,11 +60,13 @@ class SentenceStarts
             }
             $window = $evidence->leadInWindow($cues, $original);
             $time = (float) $spans[$index]['start_time'];
+            $reads = $evidence->rejectedReads();
             try {
                 $payload = $evidence->decode($window);
             } catch (OutputEdgeTimingsMissing) {
                 continue;
             }
+            EdgeDecision::recordRejectedWindows($audit, $index, 'start', $original, $time, $evidence->rejectedWindowsSince($reads));
             $words = DecodedWords::withoutSmear($payload['words'], $payload['tokens'] ?? $payload['words']);
             $offWindowStart = $this->offWindowStart($evidence, $audit, $index, $words, $time, $original);
             if ($offWindowStart !== null && $offWindowStart['time'] < $spans[$index]['end_time']) {
@@ -75,13 +77,13 @@ class SentenceStarts
             $floor = max($window['start'], (float) ($spans[$index - 1]['end_time'] ?? 0.0));
             // A start is not carried back into the sound of the song before it.
             $floor = max($floor, $this->songCutBefore->at($evidence, $cues, $original)['time'] ?? 0.0);
-            $result = SentenceStart::sentenceStartFor($words, $time, $floor, SentenceStart::transcriptSentenceEndsAt($cues, $time));
+            $result = SentenceStart::sentenceStartFor($words, $time, $floor, SentenceStart::transcriptSentenceEndsAt($cues, $time), $cues, $evidence->levels());
             // Detection put the start between two sentences, and the pause rule pulled it back inside the first (1137's
-            // "…as soon as | possible. Well, do have your Bibles open"): it goes back where detection put it. A sentence that opens
-            // after a long pause is the item's own (1259's "It's great going on holiday, isn't it?").
+            // "…as soon as | possible. Well, do have your Bibles open"): it goes back where detection put it. A sentence the
+            // transcript gives a line of its own before then is the item's own (1259's "It's great going on holiday, isn't it?").
             if ($result['kind'] !== 'kept' && $time < $original - EdgeTimings::SENTENCE_START_SLACK && SentenceStart::transcriptSentenceGapAt($cues, $original)
-                && ! ($result['kind'] === 'moved' && SentenceStart::opensAfterALongPause($cues, $result['time']))) {
-                $between = SentenceStart::sentenceStartFor($words, $original, $floor, SentenceStart::transcriptSentenceEndsAt($cues, $original));
+                && ! ($result['kind'] === 'moved' && SentenceStart::opensItsOwnLineBefore($cues, $result['time'], $original))) {
+                $between = SentenceStart::sentenceStartFor($words, $original, $floor, SentenceStart::transcriptSentenceEndsAt($cues, $original), $cues, $evidence->levels());
                 $result = $between['kind'] === 'kept' ? SentenceStart::sentenceStartResult('moved', $original, $between['word_before'], $between['word_after'], 'detected_gap') : $result;
             }
             // A decode that heard no speech never carries a start back or asks about it (1164, 12-10).
@@ -108,9 +110,13 @@ class SentenceStarts
                 $result = $waited['time'] > $time + 0.001 ? [...$waited, 'kind' => 'moved'] : $result;
             }
             if ($result['kind'] === 'kept') {
-                if ($result['word_after'] === null || ! DecodedWords::stackedAfter($words, (float) $result['word_after']['start'])) {
-                    $result = $this->onFirstHeardWord($evidence, $result, $time);
-                }
+                $result = $this->smearedStart->whereTheSpeechBegins($evidence, $payload['words'], $result, $time, $floor);
+            }
+            if ($result['kind'] === 'kept') {
+                // A drawn-out word before a stack is put on the stack itself, so it is counted with the rest.
+                $first = $result['word_after'];
+                $stacked = $first !== null && DecodedWords::stackedAfter($words, $first['start'] - (($first['smeared'] ?? false) ? EdgeTimings::SENTENCE_START_SLACK : 0.0));
+                $result = $this->onFirstHeardWord($evidence, $result, $time, $stacked);
                 if ($result['kind'] === 'kept') {
                     continue;
                 }
@@ -202,8 +208,8 @@ class SentenceStarts
         if ($levels === null || $sounding === null) {
             return $result;
         }
-        // A drawn-out next word was said at its end, so the pause runs on into it.
-        $until = $after['end'] - $after['start'] > EdgeTimings::LONGEST_SPOKEN_WORD ? $after['end'] - EdgeTimings::SMEARED_WORD_SECONDS : $after['start'];
+        // A drawn-out next word was said at its end, so the pause runs on into it as far as the sound it was said in.
+        $until = $after['end'] - $after['start'] > EdgeTimings::LONGEST_SPOKEN_WORD ? ($levels->soundBegan($after['start'], $after['end']) ?? $after['end']) : $after['start'];
         $quiet = $levels->firstQuiet($sounding['time'], min($until, $before['end'] + EdgeTimings::DROPPED_WORD_REACH), EdgeTimings::DROPPED_WORD_QUIET);
         if ($quiet !== null) {
             return [...$result, 'time' => max($result['time'], $quiet['start'])];
@@ -219,35 +225,35 @@ class SentenceStarts
      * J3 moves a spoken start towards the first word when the levels show a quiet lead-in.
      * A smeared decode can time several opening words over silence (960), so a strong frame in
      * a speech window limits how far the start moves. The classifier distinguishes speech
-     * from a song's outro or background noise (948 and 1091).
+     * from a song's outro or background noise (948 and 1091). A decode that stacked its words has no
+     * times to go by, only the sound: four sermons opened on up to 19 s of an empty room (18431).
      *
      * @param  array{kind: 'kept'|'moved'|'unresolved', time: float, word_before: array<string, mixed>|null, word_after: array<string, mixed>|null, rule?: string}  $result
      * @return array{kind: 'kept'|'moved'|'unresolved'|'first_word', time: float, word_before: array<string, mixed>|null, word_after: array<string, mixed>|null, rule?: string}
      */
-    private function onFirstHeardWord(OutputEdgeEvidence $evidence, array $result, float $time): array
+    private function onFirstHeardWord(OutputEdgeEvidence $evidence, array $result, float $time, bool $stacked): array
     {
         $after = $result['word_after'];
         if ($after === null || $after['start'] - $time <= EdgeTimings::FIRST_WORD_LEAD) {
             return $result;
         }
-        $smeared = ($after['smeared'] ?? false) === true;
-        $lead = $smeared ? EdgeTimings::SMEARED_WORD_SECONDS : EdgeTimings::FIRST_WORD_LEAD;
-        $placed = $after['start'] - $lead;
-        if ($placed <= $time) {
-            return $result;
-        }
         $levels = $evidence->levels();
-        if ($levels === null || (! $smeared && ! $levels->quietThroughout($time, $placed))) {
+        if ($levels === null) {
+            return $result;
+        }
+        $placed = $after['start'] - EdgeTimings::FIRST_WORD_LEAD;
+        $rule = 'quiet_lead_in';
+        if (($after['smeared'] ?? false) === true) {
+            $bounded = $this->smearedStart->boundBySound($evidence, $levels, $time, $after['end']);
+            if ($stacked && $bounded >= $after['end']) {
+                return $result;
+            }
+            [$placed, $rule] = $bounded < $after['end'] ? [$bounded, 'smeared_word_sound']
+                : [$this->smearedStart->beforeTheWord($evidence, $levels, $time, $after['end']) ?? $placed, 'smeared_word'];
+        } elseif ($stacked || ! $levels->quietThroughout($time, $placed)) {
             return $result;
         }
 
-        $bounded = $smeared ? $this->smearedStart->boundBySound($evidence, $levels, $time, $placed) : $placed;
-        if ($bounded <= $time) {
-            return $result;
-        }
-
-        $rule = $smeared ? 'smeared_word' : 'quiet_lead_in';
-
-        return [...$result, 'kind' => 'first_word', 'time' => $bounded, 'rule' => $bounded < $placed ? 'smeared_word_sound' : $rule];
+        return $placed <= $time ? $result : [...$result, 'kind' => 'first_word', 'time' => $placed, 'rule' => $rule];
     }
 }

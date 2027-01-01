@@ -660,8 +660,8 @@ recorded because either would have shipped silently:
 Items needing hands on production are tracked in
 [`PROD-ACTIONS-PENDING.md`](PROD-ACTIONS-PENDING.md) with the exact commands.
 
-- **Prod:** set `SPEAKER_IDENTIFICATION_ENABLED=false`, run
-  `speaker-profiles:deactivate-empty --apply`.
+- **Prod:** set `SPEAKER_IDENTIFICATION_ENABLED=false`. (The empty profiles need nothing:
+  #1508 removed the Resemblyzer method, its commands and its profiles' code on 25 December.)
 - **The 53 "Visiting Speaker" sermons** need correcting; §11.5 has the proposals.
 - **Three probable mislabels** (§11.6) need an ear, not a rerun.
 - **Re-enrolment before re-enabling.** Whenever live identification comes back it

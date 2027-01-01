@@ -21,8 +21,8 @@ class ConvergeHistoricChurchServiceTest extends TestCase
     #[Test]
     public function it_rejects_bundles_that_do_not_share_the_exact_media_identity_before_preflight(): void
     {
-        $mediaBundles = $this->createMock(HistoricProcessingResultBundle::class);
-        $convergenceBundles = $this->createMock(ChurchServiceConvergenceBundle::class);
+        $mediaBundles = $this->createStub(HistoricProcessingResultBundle::class);
+        $convergenceBundles = $this->createStub(ChurchServiceConvergenceBundle::class);
         $mediaImporter = $this->createMock(HistoricProcessingResultBundleImporter::class);
         $mediaBundles->method('validate')->willReturnArgument(0);
         $convergenceBundles->method('validate')->willReturnArgument(0);
@@ -31,10 +31,10 @@ class ConvergeHistoricChurchServiceTest extends TestCase
             $mediaBundles,
             $convergenceBundles,
             $mediaImporter,
-            $this->createMock(ChurchServiceConvergenceBundleImporter::class),
-            $this->createMock(HistoricProcessingResultAssetTransfer::class),
-            $this->createMock(HistoricProcessingResultInventory::class),
-            $this->createMock(IngestChurchServiceSourceRevision::class),
+            $this->createStub(ChurchServiceConvergenceBundleImporter::class),
+            $this->createStub(HistoricProcessingResultAssetTransfer::class),
+            $this->createStub(HistoricProcessingResultInventory::class),
+            $this->createStub(IngestChurchServiceSourceRevision::class),
         );
 
         $this->expectException(RuntimeException::class);

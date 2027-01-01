@@ -62,12 +62,11 @@ class SermonExposurePolicy
     /**
      * Check if a user is permitted to see talks of a given type.
      *
-     * Non-public types are guarded by the same verified-email requirement that
-     * defines the site's members-area boundary.
+     * Non-public types are for church members, as the members' area is.
      */
     public function canAccessType(TalkType $type, ?Authenticatable $user): bool
     {
-        return $this->isTypePublic($type) || ($user instanceof User && $user->hasVerifiedEmail());
+        return $this->isTypePublic($type) || ($user instanceof User && $user->canAccessMembersArea());
     }
 
     /**
@@ -134,17 +133,6 @@ class SermonExposurePolicy
         }
 
         return $this->videoVisibility($sermon);
-    }
-
-    /**
-     * Determine if the video thumbnail should be visible.
-     *
-     * Aligned with video exposure to prevent "ghost" thumbnails for
-     * rejected or hidden videos.
-     */
-    public function shouldExposeVideoThumbnail(Sermon $sermon): bool
-    {
-        return $this->shouldExposeThumbnail($sermon);
     }
 
     /**

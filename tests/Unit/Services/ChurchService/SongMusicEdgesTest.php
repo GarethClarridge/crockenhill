@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Unit\Services\ChurchService;
 
+use App\Services\ChurchService\OutputEdges\SoundLevels;
 use App\Services\ChurchService\SongMusicEdges;
 use App\Services\Media\Audio\AudioTimeline;
 use App\Services\Media\Audio\SustainedNotesTrack;
@@ -51,6 +52,65 @@ class SongMusicEdgesTest extends TestCase
     public function an_edge_that_is_right_is_left_alone(array $edge): void
     {
         $this->assertNull($this->place($edge), $edge['section'].': '.$edge['why']);
+    }
+
+    #[Test]
+    public function the_attack_before_the_first_sustained_note_has_room_to_sound(): void
+    {
+        $edge = [
+            'edge' => 'start', 'cut' => 16.0, 'songs' => [], 'cues' => [[3, 6, 'Please stand.']],
+            'windows' => [[0, 0.8, 0, 0], [0.7, 0.6, 0, 0], [0.8, 0.01, 0, 0], [0.8, 0.01, 0, 0]],
+            'notes' => array_map(static fn (int $i): float => $i < 85 ? 0.0 : 12.0 + $i % 17, range(0, 199)),
+            'levels' => new SoundLevels(array_map(static fn (int $i): array => ['time' => $i / 50, 'rms' => $i < 410 ? -90.0 : -25.0], range(0, 999)), -55.0),
+        ];
+        $this->assertEqualsWithDelta(8.0, $this->place($edge), 0.01);
+
+        $edge['cut'] = 10.0;
+        $this->assertEqualsWithDelta(8.0, $this->place($edge), 0.01);
+        $edge['cues'] = [[3, 9, 'Please stand.']];
+        $this->assertNull($this->place($edge));
+        $edge['cues'] = [];
+        $edge['songs'] = [[1, 8.4]];
+        $this->assertNull($this->place($edge));
+    }
+
+    #[Test]
+    public function only_confirmed_silence_before_an_instrumental_opening_is_shortened(): void
+    {
+        $edge = [
+            'edge' => 'start', 'cut' => 5.0, 'songs' => [], 'cues' => [],
+            'windows' => [[0, 0.8, 0, 0], [0.7, 0.01, 0, 0], [0.8, 0.01, 0, 0]],
+            'notes' => array_map(static fn (int $i): float => $i < 85 ? 0.0 : 12.0 + $i % 17, range(0, 149)),
+        ];
+        $this->assertNull($this->place($edge));
+        $samples = array_map(static fn (int $i): array => ['time' => $i / 50, 'rms' => $i < 410 ? -90.0 : -25.0], range(0, 749));
+        $edge['levels'] = new SoundLevels($samples, -55.0);
+        $this->assertEqualsWithDelta(8.0, $this->place($edge), 0.01);
+        $edge['levels'] = new SoundLevels(array_slice($samples, 350), -55.0);
+        $this->assertNull($this->place($edge));
+        $edge['levels'] = new SoundLevels(array_map(static fn (array $sample): array => [
+            'time' => $sample['time'], 'rms' => max(-60.0, $sample['rms']),
+        ], $samples), -55.0);
+        $this->assertNull($this->place($edge));
+        $samples[310]['rms'] = -30.0;
+        $edge['levels'] = new SoundLevels($samples, -55.0);
+        $this->assertNull($this->place($edge));
+    }
+
+    #[Test]
+    public function a_quiet_introduction_continues_through_low_music_scores_only_while_notes_continue_without_speech(): void
+    {
+        $edge = [
+            'edge' => 'start', 'cut' => 21.0, 'songs' => [], 'cues' => [],
+            'windows' => [[0.0, 0.7, 0, 0], [0.6, 0.02, 0, 0], ...array_fill(0, 4, [0.15, 0.03, 0, 0])],
+        ];
+        $edge['notes'] = array_map(static fn (int $i): float => $i < 50 ? 0.0 : 12.0 + $i % 17, range(0, 299));
+        $this->assertEqualsWithDelta(4.8, $this->place($edge), 0.01);
+        $edge['windows'][2][1] = 0.8;
+        $this->assertNull($this->place($edge));
+        $edge['windows'][2][1] = 0.03;
+        array_splice($edge['notes'], 100, 50, array_fill(0, 50, 0.0));
+        $this->assertNull($this->place($edge));
     }
 
     #[Test]
@@ -103,7 +163,7 @@ class SongMusicEdgesTest extends TestCase
 
             return $rule->start($timeline, $notes, $edge['cut'],
                 array_map(static fn (array $song): array => ['start' => $song[0], 'end' => $song[1]], $before),
-                array_map(static fn (array $cue): array => ['start' => $cue[0], 'end' => $cue[1], 'text' => $cue[2]], $edge['cues']))['time'] ?? null;
+                array_map(static fn (array $cue): array => ['start' => $cue[0], 'end' => $cue[1], 'text' => $cue[2]], $edge['cues']), $edge['levels'] ?? null)['time'] ?? null;
         }
 
         $after = array_filter(array_column($edge['songs'], 0), static fn (float|int $start): bool => $start >= $edge['cut'] - 3.0);

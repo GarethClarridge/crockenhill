@@ -8,7 +8,6 @@ use App\Contracts\ServiceTranscriptionInterface;
 use App\Data\ChurchServiceTranscript;
 use App\Data\SuspectTranscriptBlock;
 use App\Enums\ProcessingStep;
-use App\Enums\ServiceStructureMode;
 use App\Models\MediaProcessingLog;
 use App\Services\Media\Audio\JoinAwareServiceTranscription;
 use App\Services\Media\Audio\ServiceArtifactStorage;
@@ -194,17 +193,6 @@ class TranscribeFullService extends ProcessingJob implements ShouldQueue
                 'processing_id' => $this->processingLog->processing_id,
                 'error' => $throwable->getMessage(),
             ]);
-
-            // Shadow runs are evaluation-only, so transcription failures are
-            // recorded without failing the processing run.
-            if (ServiceStructureMode::fromConfig() === ServiceStructureMode::Shadow) {
-                $this->logStepSkipped(
-                    ChurchServiceProcessingTimeline::TRANSCRIBE_FULL_SERVICE,
-                    'Shadow transcription failed: '.$throwable->getMessage()
-                );
-
-                return;
-            }
 
             throw $throwable;
         } finally {

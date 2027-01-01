@@ -20,8 +20,10 @@ use App\Models\Sermon;
 use App\Models\SermonProcessingStep;
 use App\Models\User;
 use App\Services\HistoricMedia\HistoricProcessingResultReadinessService;
+use App\Services\HistoricMedia\HistoricRunExclusion;
 use App\Services\Media\Video\VideoSegmentationService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Storage;
 use Livewire\Livewire;
@@ -31,12 +33,8 @@ use Tests\Concerns\CreatesHistoricImportOperations;
 use Tests\TestCase;
 
 /**
- * An uploaded recording with no usable audio is kept and held for the operator (#1504).
- *
- * A historic one is a first-class, terminal exclusion — not a failure. AnalyzeSegments must record the evidence,
- * skip TranscribeFullService and DetectServiceStructure (there is nothing
- * for them to read), and still release the run's staging bytes rather than
- * stranding them the way a thrown exception would.
+ * A recording with no usable audio is kept and held for the operator (#1504, #1632). AnalyzeSegments
+ * records the evidence and stops there, as later steps have nothing to read.
  *
  * @see docs/archived-plans/SILENT-SOURCE-EXCLUSION-AND-ALERT-VISIBILITY-2026-09-01.md
  */
@@ -45,61 +43,55 @@ class AnalyzeSegmentsSilentSourceExclusionTest extends TestCase
     use CreatesHistoricImportOperations;
     use RefreshDatabase;
 
+    /** #1632: an archive recording used to be excluded and its run finished, where a weekly one was held. */
     #[Test]
-    public function it_excludes_a_silent_run_and_still_releases_its_staging_bytes(): void
+    public function a_weekly_and_an_archive_recording_are_held_alike(): void
     {
+        Mail::fake();
         Storage::fake('local');
-        Storage::disk('local')->put('temp/source-silent.mp4', 'not really a video');
+        $held = [];
 
-        $processingLog = MediaProcessingLog::factory()->livestream()->processing()->create([
-            'rms_log_path' => 'temp/rms.log',
-            'historic_import_operation_id' => $this->createHistoricImportOperation()->id,
-            'source_file_path' => 'temp/source-silent.mp4',
-            'sermon_start_time' => null,
-            'sermon_end_time' => null,
-        ]);
-
-        $mockService = Mockery::mock(VideoSegmentationService::class);
-        $mockService->shouldReceive('analyzeSegments')
-            ->once()
-            ->andReturn([
-                'segments' => [],
-                'threshold_metadata' => ['method' => 'not_applicable', 'threshold' => 0.0],
-                'silence_evidence' => ['frame_count' => 21012, 'rms_log_path' => 'temp/rms.log'],
+        foreach (['weekly' => null, 'archive' => $this->createHistoricImportOperation()->id] as $kind => $operationId) {
+            Storage::disk('local')->put("temp/{$kind}.mp4", 'silent recording');
+            $processingLog = MediaProcessingLog::factory()->livestream()->processing()->create([
+                'rms_log_path' => 'temp/rms.log',
+                'historic_import_operation_id' => $operationId,
+                'source_file_path' => "temp/{$kind}.mp4",
+                'sermon_start_time' => null,
+                'sermon_end_time' => null,
             ]);
+            $job = (new AnalyzeSegments($processingLog))->chain([new TranscribeFullService($processingLog)]);
 
-        $job = new AnalyzeSegments($processingLog);
-        $job->handle($mockService);
+            $job->handle($this->silentAnalysis());
 
-        $processingLog->refresh();
+            $processingLog->refresh();
+            Storage::disk('local')->assertExists("temp/{$kind}.mp4");
+            $held[$kind] = [
+                'status' => $processingLog->status,
+                'step' => $processingLog->current_step,
+                'message' => $processingLog->error_message,
+                'review' => Arr::except($processingLog->manualReviewMetadata(), 'flagged_at'),
+                'evidence' => $processingLog->processing_metadata->toArray()['silent_source'],
+                'excluded' => $processingLog->isExcluded(),
+                'held' => $processingLog->requiresManualSermonReview(),
+                'chained' => $job->chained,
+                'analysis' => SermonProcessingStep::query()->where('processing_id', $processingLog->processing_id)->where('step', 'analyzing_segments')->value('status'),
+            ];
+        }
 
-        // Terminal disposition: excluded runs complete (there is nothing to
-        // extract), never fail — and never touch Whisper or the LLM.
-        $this->assertSame(ProcessingStatus::Completed, $processingLog->status);
-        $this->assertTrue($processingLog->isExcludedSilentAudio());
+        $this->assertSame($held['weekly'], $held['archive']);
+        $this->assertTrue($held['archive']['held']);
+        $this->assertFalse($held['archive']['excluded']);
+        $this->assertSame([], $held['archive']['chained']);
+        $this->assertSame(ProcessingStatus::Completed, $held['archive']['analysis']);
         $this->assertEquals(
             ['frame_count' => 21012, 'rms_log_path' => 'temp/rms.log', 'source_path' => null, 'source_sha256' => null],
-            $processingLog->silentAudioExclusionEvidence(),
-        );
-        $this->assertNull($processingLog->sermon_start_time);
-        $this->assertNull($processingLog->sermon_end_time);
-
-        $this->assertSame(
-            ProcessingStatus::Completed,
-            SermonProcessingStep::query()
-                ->where('processing_id', $processingLog->processing_id)
-                ->where('step', 'analyzing_segments')
-                ->value('status'),
+            $held['archive']['evidence'],
         );
 
-        // The chain was cleared rather than left to run through jobs that
-        // assume a resolvable sermon baseline or authoritative sections.
-        $this->assertSame([], $job->chained);
-
-        // CleanupTemporaryFiles is dispatched directly (QUEUE_CONNECTION=sync
-        // in tests runs it inline) and actually released the staged source —
-        // the constraint the plan exists to prove, not just the disposition.
-        Storage::disk('local')->assertMissing('temp/source-silent.mp4');
+        // The weekly one is emailed; the import's is recorded.
+        Mail::assertQueuedCount(1);
+        $this->assertSame('held_source_audio_silent', HistoricImportAlert::query()->sole()->kind);
     }
 
     /** #1504: it used to be deleted, and the run listed as finished, with nobody told. */
@@ -162,13 +154,13 @@ class AnalyzeSegmentsSilentSourceExclusionTest extends TestCase
 
         (new AnalyzeSegments($processingLog->fresh()))->handle($mockService);
 
-        $evidence = $processingLog->fresh()->silentAudioExclusionEvidence();
+        $evidence = $processingLog->fresh()->processing_metadata->toArray()['silent_source'];
         $this->assertSame($map->sha256(), $evidence['source_map_sha256'] ?? null);
         $this->assertSame(['side-a', 'side-b'], array_column($evidence['source_parts'] ?? [], 'source_key'));
     }
 
     #[Test]
-    public function it_records_the_exclusion_through_the_historic_alert_channel(): void
+    public function it_records_the_hold_through_the_historic_alert_channel(): void
     {
         Storage::fake('local');
 
@@ -201,12 +193,12 @@ class AnalyzeSegmentsSilentSourceExclusionTest extends TestCase
 
         $this->assertSame(
             str_repeat('d', 64),
-            $processingLog->silentAudioExclusionEvidence()['source_sha256'] ?? null,
+            $processingLog->processing_metadata->toArray()['silent_source']['source_sha256'] ?? null,
         );
 
         $this->assertDatabaseHas('historic_import_alerts', [
             'historic_import_operation_id' => $operation->id,
-            'kind' => 'excluded_source_audio_silent',
+            'kind' => 'held_source_audio_silent',
             'severity' => 'warning',
         ]);
 
@@ -214,7 +206,7 @@ class AnalyzeSegmentsSilentSourceExclusionTest extends TestCase
         // alert channel is the only durable record of why the run stopped.
         $alert = HistoricImportAlert::query()
             ->where('historic_import_operation_id', $operation->id)
-            ->where('kind', 'excluded_source_audio_silent')
+            ->where('kind', 'held_source_audio_silent')
             ->firstOrFail();
 
         $this->assertSame(21012, $alert->payload['facts']['frame_count']);
@@ -246,9 +238,13 @@ class AnalyzeSegmentsSilentSourceExclusionTest extends TestCase
         $this->assertSame('exact_silence', $sermon->recording_metadata['no_recording']['reason']);
         $this->assertSame($sermon->id, $processingLog->fresh()->sermon_id);
 
-        // Review finding 5: the exclusion that stops speech analysis does not stop the record's export.
+        // Review finding 5: once a person has closed the run as silent, its record is still exported.
+        $silent = MediaProcessingLog::EXCLUSION_REASON_SOURCE_AUDIO_SILENT;
+        $exclusion = app(HistoricRunExclusion::class);
+        $operation = $processingLog->fresh()->historicImportOperation;
+        $exclusion->apply($operation, $exclusion->inspect($operation, [$processingLog->processing_id], $silent), $silent, 'There is no copy with sound.');
         $reasons = app(HistoricProcessingResultReadinessService::class)->audit($processingLog->fresh())->reasons;
-        $this->assertSame([], array_values(array_filter($reasons, static fn (string $reason): bool => str_contains($reason, 'excluded'))), implode("\n", $reasons));
+        $this->assertSame([], array_values(array_filter($reasons, static fn (string $reason): bool => str_contains($reason, 'excluded') || str_contains($reason, 'not completed'))), implode("\n", $reasons));
         $this->assertSame([], array_values(array_filter($reasons, static fn (string $reason): bool => str_starts_with($reason, 'Main sermon'))), implode("\n", $reasons));
     }
 
@@ -308,11 +304,8 @@ class AnalyzeSegmentsSilentSourceExclusionTest extends TestCase
         (new AnalyzeSegments($processingLog))->handle($this->silentAnalysis());
 
         $this->assertSame(0, Sermon::query()->count());
-        $this->assertTrue($processingLog->fresh()->isExcludedSilentAudio());
-        $this->assertSame(
-            ['Processing run is excluded (source_audio_silent); it is not exported.'],
-            app(HistoricProcessingResultReadinessService::class)->audit($processingLog->fresh())->reasons,
-        );
+        $this->assertTrue($processingLog->fresh()->requiresManualSermonReview());
+        $this->assertContains('Processing run is failed, not completed.', app(HistoricProcessingResultReadinessService::class)->audit($processingLog->fresh())->reasons);
     }
 
     private function silentAnalysis(): VideoSegmentationService
@@ -362,7 +355,7 @@ class AnalyzeSegmentsSilentSourceExclusionTest extends TestCase
         $processingLog->refresh();
 
         $this->assertFalse($processingLog->isExcludedSilentAudio());
-        $this->assertNull($processingLog->silentAudioExclusionEvidence());
+        $this->assertNull($processingLog->exclusionEvidence());
         $this->assertEqualsWithDelta(0.0, (float) $processingLog->sermon_start_time, 0.01);
         $this->assertEqualsWithDelta(600.0, (float) $processingLog->sermon_end_time, 0.01);
     }

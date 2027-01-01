@@ -6,9 +6,11 @@ namespace Tests\Feature;
 
 use App\Contracts\TranscriptionServiceInterface;
 use App\Enums\ProcessingStatus;
+use App\Jobs\CleanupTemporaryFiles;
 use App\Jobs\CreateSermonRecord;
 use App\Jobs\ProcessTranscriptWithAI;
 use App\Jobs\TranscribeAudio;
+use App\Jobs\ValidateAudioFile;
 use App\Models\MediaProcessingLog;
 use App\Models\Sermon;
 use App\Services\Media\Audio\AudioTranscriptionService;
@@ -20,6 +22,7 @@ use App\Services\Sermon\SermonAnalysisService;
 use App\Services\Sermon\SermonCreationService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
@@ -81,7 +84,7 @@ class SermonProcessingErrorHandlingTest extends TestCase
             'current_step' => 'sermon_record_created',
         ]);
 
-        $mockTranscriptionService = $this->createMock(TranscriptionServiceInterface::class);
+        $mockTranscriptionService = $this->createStub(TranscriptionServiceInterface::class);
         $job = new TranscribeAudio($processingLog);
 
         $this->expectException(\Exception::class);
@@ -143,7 +146,7 @@ class SermonProcessingErrorHandlingTest extends TestCase
             'current_step' => 'transcription_completed',
         ]);
 
-        $mockAnalysisService = $this->createMock(SermonAnalysisService::class);
+        $mockAnalysisService = $this->createStub(SermonAnalysisService::class);
 
         $job = new ProcessTranscriptWithAI($processingLog);
 
@@ -387,6 +390,10 @@ class SermonProcessingErrorHandlingTest extends TestCase
             'current_step' => 'transcribing_audio',
         ]);
 
+        // Work still queued means the run has not stopped.
+        Queue::fake();
+        dispatch(new CleanupTemporaryFiles(MediaProcessingLog::factory()->create()))->onQueue('livestream-processing');
+
         // Test retry
         $result = $service->retry('active-test-id');
 
@@ -443,6 +450,8 @@ class SermonProcessingErrorHandlingTest extends TestCase
     #[Test]
     public function it_can_retry_failed_processing_for_preparing_step(): void
     {
+        Queue::fake();
+
         // Create a failed processing log with 'preparing' step
         $processingLog = MediaProcessingLog::create([
             'processing_id' => 'retry-test-preparing',
@@ -458,11 +467,9 @@ class SermonProcessingErrorHandlingTest extends TestCase
         $this->assertTrue($result->success, 'Retry should succeed: '.$result->message);
         $this->assertEquals('Processing retry initiated successfully', $result->message);
 
-        // Check processing log was updated - for 'preparing' step, it should be marked for manual review
-        $processingLog->refresh();
-        $this->assertEquals(ProcessingStatus::Failed, $processingLog->status);
-        $this->assertEquals('manual_review_required', $processingLog->current_step);
-        $this->assertStringContainsString('Early processing failure detected', $processingLog->error_message);
+        // It starts again from the recording; it used to be marked for review instead (#1506).
+        Queue::assertPushed(ValidateAudioFile::class, 1);
+        $this->assertEquals(ProcessingStatus::Pending, $processingLog->refresh()->status);
     }
 
     #[Test]
@@ -511,8 +518,10 @@ class SermonProcessingErrorHandlingTest extends TestCase
     }
 
     #[Test]
-    public function it_routes_unknown_retry_steps_to_manual_review(): void
+    public function it_restarts_a_run_that_stopped_at_an_unknown_step(): void
     {
+        Queue::fake();
+
         $processingLog = MediaProcessingLog::create([
             'processing_id' => 'retry-test-unknown',
             'processing_type' => 'audio',
@@ -527,10 +536,8 @@ class SermonProcessingErrorHandlingTest extends TestCase
         $this->assertTrue($result->success, 'Retry should succeed: '.$result->message);
         $this->assertEquals('Processing retry initiated successfully', $result->message);
 
-        $processingLog->refresh();
-        $this->assertEquals(ProcessingStatus::Failed, $processingLog->status);
-        $this->assertEquals('manual_review_required', $processingLog->current_step);
-        $this->assertStringContainsString('Unknown processing step: legacy_unknown_phase.', $processingLog->error_message);
+        Queue::assertPushed(ValidateAudioFile::class, 1);
+        $this->assertEquals(ProcessingStatus::Pending, $processingLog->refresh()->status);
     }
 
     #[Test]

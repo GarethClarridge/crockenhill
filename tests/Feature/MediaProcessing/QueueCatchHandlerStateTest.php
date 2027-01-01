@@ -95,7 +95,7 @@ class QueueCatchHandlerStateTest extends TestCase
             'Audio processing failed: Transcription service unavailable',
             $processingLog->error_message
         );
-        $this->assertNull($processingLog->completed_at);
+        $this->assertNotNull($processingLog->completed_at);
     }
 
     #[Test]

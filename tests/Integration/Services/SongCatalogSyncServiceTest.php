@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Integration\Services;
 
+use App\Data\SongCatalogSyncReport;
 use App\Models\Song;
 use App\Services\Song\SongCatalogSyncService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -328,5 +329,14 @@ class SongCatalogSyncServiceTest extends TestCase
             songbook_id INTEGER,
             entry TEXT
         )');
+    }
+
+    #[Test]
+    public function a_report_json_form_keeps_every_counter_in_order(): void
+    {
+        $this->assertSame(
+            '{"path":"songs.sqlite","dryRun":true,"sourceSongs":0,"canonicalGroups":0,"duplicateGroups":0,"duplicateRows":0,"songsUpserted":0,"songsCreated":2,"songsUpdated":0,"songsRestored":0,"songAuthorsUpserted":0,"songBooksUpserted":0,"songAuthorLinksSynced":0,"songBookLinksSynced":0,"groupsWithParseWarnings":0}',
+            json_encode(new SongCatalogSyncReport('songs.sqlite', true, songsCreated: 2)),
+        );
     }
 }

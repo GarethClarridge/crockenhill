@@ -407,71 +407,11 @@ class RmsAnalysisService
     }
 
     /**
-     * Extract RMS values for specific target timestamps.
-     *
-     * Searches the RMS dataset for entries closest to each target timestamp
-     * within a defined tolerance. Used for point-in-time audio analysis.
-     *
-     * @param  list<array{time: float, rms: float}>  $rmsData  Dataset from extractRmsData()
-     * @param  list<float>  $timestamps  List of target timestamps in seconds
-     * @return list<float> List of matching RMS levels (dB)
-     */
-    public function extractRmsForTimestamps(array $rmsData, array $timestamps): array
-    {
-        $values = [];
-        /** Window in seconds to search for a matching RMS entry around a target timestamp. */
-        $tolerance = 5.0;
-
-        foreach ($timestamps as $targetTime) {
-            foreach ($rmsData as $data) {
-                if (abs($data['time'] - $targetTime) <= $tolerance && $data['rms'] > -999.0) {
-                    $values[] = $data['rms'];
-                    break;
-                }
-            }
-        }
-
-        return $values;
-    }
-
-    /**
-     * Extract all RMS values within a specific time region.
-     *
-     * Returns a flat list of all RMS levels recorded between the start and
-     * end times.
-     *
-     * @param  list<array{time: float, rms: float}>  $rmsData  Dataset from extractRmsData()
-     * @param  float  $startTime  Start timestamp in seconds
-     * @param  float  $endTime  End timestamp in seconds
-     * @return list<float> List of RMS levels (dB)
-     */
-    public function extractRmsForRegion(array $rmsData, float $startTime, float $endTime): array
-    {
-        $values = [];
-
-        foreach ($rmsData as $data) {
-            if ($data['time'] >= $startTime && $data['time'] <= $endTime && $data['rms'] > -999.0) {
-                $values[] = $data['rms'];
-            }
-        }
-
-        return $values;
-    }
-
-    /**
      * Get the default (fixed) RMS threshold from configuration.
      */
     public function getRmsThreshold(): float
     {
         return $this->rmsThreshold;
-    }
-
-    /**
-     * Get the minimum section duration from configuration.
-     */
-    public function getMinSectionDuration(): float
-    {
-        return $this->minSectionDuration;
     }
 
     private function parsePtsTime(string $line): ?float

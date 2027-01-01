@@ -111,20 +111,12 @@ class ValidateAudioFile implements ShouldQueue
                 'error' => $e->getMessage(),
             ]);
 
-            $processingRunTransitions->markAsFailed($this->processingLog, 'Audio validation failed: '.$e->getMessage());
-
             throw $e;
         } finally {
             if ($localTempPath !== null) {
                 $storageHelper->cleanupTempFile($localTempPath);
             }
         }
-    }
-
-    public function failed(\Throwable $exception): void
-    {
-        app(MediaProcessingRunTransitionService::class)
-            ->markAsFailed($this->processingLog, 'Audio validation job failed: '.$exception->getMessage());
     }
 
     private function resolveStoredFilePath(): string

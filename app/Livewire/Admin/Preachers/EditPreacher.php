@@ -4,13 +4,10 @@ declare(strict_types=1);
 
 namespace App\Livewire\Admin\Preachers;
 
-use App\Contracts\SpeakerIdentificationInterface;
 use App\Livewire\Traits\WithAdminSave;
 use App\Livewire\Traits\WithNotifications;
 use App\Models\Preacher;
 use App\Models\PreacherAlias;
-use App\Models\SpeakerProfile;
-use App\Models\SpeakerSample;
 use Illuminate\Support\Str;
 use Illuminate\View\View;
 use Livewire\Component;
@@ -149,83 +146,11 @@ class EditPreacher extends Component
         $this->preacher->refresh();
     }
 
-    public function recomputeProfile(int $profileId): void
-    {
-
-        $this->authorizeAdmin();
-
-        /** @var SpeakerProfile $profile */
-        $profile = SpeakerProfile::query()->where('id', $profileId)
-            ->where('preacher_id', $this->preacher->id)
-            ->firstOrFail();
-
-        $approvedEmbeddings = SpeakerSample::query()
-            ->where('speaker_profile_id', $profile->id)
-            ->where('approved', true)
-            ->pluck('embedding')
-            ->map(function ($embedding): array {
-                if (! is_array($embedding)) {
-                    return [];
-                }
-
-                return array_values(array_map('floatval', $embedding));
-            })
-            ->filter(fn (array $embedding) => $embedding !== [])
-            ->values()
-            ->all();
-        $approvedEmbeddings = array_values($approvedEmbeddings);
-
-        if ($approvedEmbeddings === []) {
-            $this->error('No approved samples to recompute from.');
-
-            return;
-        }
-
-        $speakerService = app(SpeakerIdentificationInterface::class);
-        $speakerService->updateProfile($profile, $approvedEmbeddings);
-
-        $this->success('Profile recomputed from '.count($approvedEmbeddings).' approved samples.');
-        $this->preacher->refresh();
-    }
-
-    /**
-     * Deactivate a speaker profile.
-     *
-     * Security: Log data is sanitized to prevent log injection from user-controlled metadata.
-     */
-    public function removeProfile(int $profileId): void
-    {
-        $this->adminSave(
-            save: function () use ($profileId): array {
-                $profile = SpeakerProfile::query()->where('id', $profileId)
-                    ->where('preacher_id', $this->preacher->id)
-                    ->first();
-
-                if ($profile) {
-                    $profile->update(['is_active' => false]);
-
-                    return [
-                        'preacher_id' => $this->preacher->id,
-                        'preacher_name' => $this->sanitizeForLog((string) $this->preacher->name),
-                        'profile_id' => $profile->id,
-                    ];
-                }
-
-                return ['preacher_id' => $this->preacher->id];
-            },
-            logAction: 'Speaker profile deactivated by admin',
-        );
-
-        $this->success('Speaker profile deactivated. This preacher will no longer be matched automatically.');
-        $this->preacher->refresh();
-    }
-
     public function render(): View
     {
         return view('livewire.admin.preachers.preacher-form', [
             'title' => 'Edit Preacher',
             'aliases' => $this->preacher->aliases,
-            'speakerProfiles' => $this->preacher->speakerProfiles()->orderByDesc('is_active')->orderByDesc('updated_at')->get(),
         ])->layout('layouts.admin', ['title' => 'Edit: '.$this->preacher->name, 'heading' => 'Edit Preacher']);
     }
 }

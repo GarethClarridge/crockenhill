@@ -7,18 +7,24 @@ namespace App\Services\Processing;
 use App\Actions\GetMediaProcessingStatus;
 use App\Contracts\ProvidesSafeMessage;
 use App\Data\ProcessingResult;
+use App\Data\RecordedPart;
+use App\Data\RecordedParts;
 use App\Data\SermonMetadata;
 use App\Data\StandardProcessingResponse;
 use App\Data\VideoProcessingOptions;
 use App\Enums\MediaType;
 use App\Enums\ProcessingIntent;
+use App\Enums\ProcessingStatus;
+use App\Enums\ProcessingStep;
 use App\Enums\SermonService;
 use App\Exceptions\InvalidFileException;
 use App\Models\MediaProcessingLog;
 use App\Services\HistoricMedia\HistoricStagingContextRegistry;
 use App\Services\Sermon\LivestreamSegmentationService;
+use App\Services\Sermon\PublicSermonProtection;
 use App\Traits\SanitizesLogData;
 use Illuminate\Contracts\Container\BindingResolutionException;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Auth;
@@ -53,7 +59,7 @@ class UnifiedMediaProcessor
      * @param  string  $type  The media type string (audio, video, livestream)
      * @param  UploadedFile  $file  The uploaded media file
      * @param  string|null  $clientFileDate  Optional date provided by the client
-     * @param  array{auto_trim?: bool, video_processing_mode?: string, processing_metadata?: array<string, mixed>, dedup_key?: string, skip_file_hash?: bool, processing_intent?: string}  $options  Processing configuration
+     * @param  array{auto_trim?: bool, video_processing_mode?: string, processing_metadata?: array<string, mixed>, dedup_key?: string, skip_file_hash?: bool, processing_intent?: string, process_again?: bool, replace_sermon?: bool}  $options  Processing configuration; process_again starts a new run for a file that already has one, and replace_sermon is a person's choice to replace the sermon its service has
      * @param  SermonService|null  $serviceOverride  Operator-selected service; when set, overrides automatic detection
      * @param  string|null  $serviceDateOverride  Server-derived service date; when set, overrides inferred recording dates
      * @return ProcessingResult The result of the initiation attempt
@@ -100,6 +106,7 @@ class UnifiedMediaProcessor
             );
         }
 
+        $processingMetadata = [...($options['processing_metadata'] ?? []), ...$this->replacementQuestion($options)];
         $fileHash = $this->shouldSkipHistoricFileHash($mediaType, $options)
             ? null
             : $this->computeFileHash($file);
@@ -110,7 +117,7 @@ class UnifiedMediaProcessor
             ? $options['dedup_key']
             : ($fileHash !== null ? $this->buildDedupKey($fileHash, $mediaType, $videoMode, $ownerUserId, $intent) : null);
 
-        $duplicate = $this->findActiveDuplicate($dedupKey);
+        $duplicate = $this->findActiveDuplicate($dedupKey) ?? $this->findEarlierRun($fileHash, $options);
 
         if ($duplicate !== null) {
             return $duplicate;
@@ -127,10 +134,10 @@ class UnifiedMediaProcessor
                         $dedupKey,
                         $serviceOverride,
                         $serviceDateOverride,
-                        $options['processing_metadata'] ?? [],
+                        $processingMetadata,
                         MediaType::Audio,
                     )
-                    : $this->processAudio($file, $clientFileDate, $fileHash, $dedupKey, $serviceOverride, $serviceDateOverride),
+                    : $this->processAudio($file, $clientFileDate, $fileHash, $dedupKey, $this->replacementQuestion($options), $serviceOverride, $serviceDateOverride),
                 MediaType::Video => $this->processDirectVideo($file, $clientFileDate, $fileHash, $options, $dedupKey, $serviceOverride, $serviceDateOverride),
                 MediaType::Livestream => $this->livestreamService()->startProcessing(
                     $file,
@@ -139,7 +146,7 @@ class UnifiedMediaProcessor
                     $dedupKey,
                     $serviceOverride,
                     $serviceDateOverride,
-                    $options['processing_metadata'] ?? [],
+                    $processingMetadata,
                 ),
             };
         } catch (UniqueConstraintViolationException) {
@@ -156,7 +163,7 @@ class UnifiedMediaProcessor
      * hash is that membership hash, never one part's.
      *
      * @param  list<UploadedFile>  $parts  in playing order
-     * @param  array{processing_metadata?: array<string, mixed>, dedup_key?: string}  $options
+     * @param  array{processing_metadata?: array<string, mixed>, dedup_key?: string, process_again?: bool}  $options
      *
      * @throws \Exception For underlying assembly, service or storage failures
      */
@@ -167,6 +174,7 @@ class UnifiedMediaProcessor
         ?SermonService $serviceOverride = null,
         ?string $serviceDateOverride = null,
     ): ProcessingResult {
+        $processingMetadata = [...($options['processing_metadata'] ?? []), ...$this->replacementQuestion($options)];
         $partHashes = [];
 
         foreach ($parts as $part) {
@@ -189,7 +197,7 @@ class UnifiedMediaProcessor
             ProcessingIntent::WholeService,
         );
 
-        $duplicate = $this->findActiveDuplicate($dedupKey);
+        $duplicate = $this->findActiveDuplicate($dedupKey) ?? $this->findEarlierRun($membershipHash, $options);
 
         if ($duplicate !== null) {
             return $duplicate;
@@ -204,7 +212,55 @@ class UnifiedMediaProcessor
                 $dedupKey,
                 $serviceOverride,
                 $serviceDateOverride,
-                $options['processing_metadata'] ?? [],
+                $processingMetadata,
+            );
+        } catch (UniqueConstraintViolationException) {
+            return $this->reuseRacedDuplicate($dedupKey);
+        }
+    }
+
+    /**
+     * Start a service whose recording was uploaded in parts, already inspected and in the order they were
+     * recorded. Its identity is that ordered membership, as in {@see self::processServiceParts()}, which joins
+     * inside the request; here joining is the run's first queued step.
+     *
+     * @param  array{processing_intent?: string, process_again?: bool, replace_sermon?: bool}  $options
+     *
+     * @throws \Exception For underlying storage or dispatch failures
+     */
+    public function processRecordedParts(
+        MediaType $type,
+        RecordedParts $parts,
+        ?string $clientFileDate = null,
+        array $options = [],
+        ?SermonService $serviceOverride = null,
+        ?string $serviceDateOverride = null,
+    ): ProcessingResult {
+        $membershipHash = MediaProcessingLog::serviceMembershipHash(array_map(static fn (RecordedPart $part): string => $part->sha256, $parts->parts));
+        $dedupKey = $this->buildDedupKey(
+            $membershipHash,
+            $type,
+            VideoProcessingOptions::resolveMode($options),
+            $this->authenticatedOwnerUserId(),
+            ProcessingIntent::WholeService,
+        );
+
+        $duplicate = $this->findActiveDuplicate($dedupKey) ?? $this->findEarlierRun($membershipHash, $options);
+
+        if ($duplicate !== null) {
+            return $duplicate;
+        }
+
+        try {
+            return $this->livestreamService()->startRecordedParts(
+                $parts,
+                $membershipHash,
+                $type,
+                $clientFileDate,
+                $dedupKey,
+                $serviceOverride,
+                $serviceDateOverride,
+                $this->replacementQuestion($options),
             );
         } catch (UniqueConstraintViolationException) {
             return $this->reuseRacedDuplicate($dedupKey);
@@ -315,11 +371,13 @@ class UnifiedMediaProcessor
      * Process an audio file through the complete automation pipeline.
      * Uses ProcessingInitiator for shared log-creation boundary (same as video/livestream).
      *
+     * @param  array<string, array{replace: true|null}>  $replacementQuestion
+     *
      * @throws UniqueConstraintViolationException If a duplicate race occurs
      * @throws InvalidFileException If the file fails initial validation
      * @throws \Exception For underlying service or storage failures
      */
-    private function processAudio(UploadedFile $file, ?string $clientFileDate, ?string $fileHash, ?string $dedupKey, ?SermonService $serviceOverride = null, ?string $serviceDateOverride = null): ProcessingResult
+    private function processAudio(UploadedFile $file, ?string $clientFileDate, ?string $fileHash, ?string $dedupKey, array $replacementQuestion, ?SermonService $serviceOverride = null, ?string $serviceDateOverride = null): ProcessingResult
     {
         try {
             Log::info('Starting audio processing', $this->sanitizeArrayForLog([
@@ -340,6 +398,7 @@ class UnifiedMediaProcessor
                 'source_file_path' => $storedFilePath,
                 'file_hash' => $fileHash,
                 'dedup_key' => $dedupKey,
+                'processing_metadata' => $replacementQuestion,
             ];
             $preExtractedMetadata = ['id3_metadata' => $id3Metadata];
 
@@ -509,6 +568,21 @@ class UnifiedMediaProcessor
         return null;
     }
 
+    /**
+     * What makes the run stop if its service already has a sermon from another recording, unless a person has
+     * chosen to replace it. Only the upload page can say so: the API accepts no `replace_sermon`, since a script
+     * sends its requests too. A caller that names its own job key decides for itself.
+     *
+     * @param  array<string, mixed>  $options
+     * @return array<string, array{replace: true|null}>
+     */
+    private function replacementQuestion(array $options): array
+    {
+        return is_string($options['dedup_key'] ?? null)
+            ? []
+            : [PublicSermonProtection::KEY => ['replace' => ($options['replace_sermon'] ?? false) === true ? true : null]];
+    }
+
     private function findActiveDuplicate(?string $dedupKey): ?ProcessingResult
     {
         if ($dedupKey === null) {
@@ -529,10 +603,52 @@ class UnifiedMediaProcessor
             'processing_type' => $existingLog->processing_type->value,
         ]));
 
-        return ProcessingResult::success(
-            processingId: $existingLog->processing_id,
+        return $this->existingRun($existingLog);
+    }
+
+    /**
+     * The latest run that has, or is getting, a result for this very file, whoever sent it and as whatever kind.
+     *
+     * Only a run that failed or was cancelled leaves its file free to be sent again; one waiting for a person
+     * has done its paid work. A run from before fingerprints were kept cannot be found. A historic dispatch is
+     * never stopped here: it names its own job key, and its manifest decides what runs again.
+     *
+     * @param  array<string, mixed>  $options
+     */
+    private function findEarlierRun(?string $fileHash, array $options): ?ProcessingResult
+    {
+        if ($fileHash === null || ($options['process_again'] ?? false) === true || is_string($options['dedup_key'] ?? null)) {
+            return null;
+        }
+
+        $earlierRun = MediaProcessingLog::query()
+            ->where('file_hash', $fileHash)
+            ->where(fn (Builder $query): Builder => $query
+                ->whereNotIn('status', [ProcessingStatus::Failed, ProcessingStatus::Cancelled])
+                ->orWhere(fn (Builder $query): Builder => $query
+                    ->where('status', ProcessingStatus::Failed)
+                    ->where('current_step', ProcessingStep::ManualReviewRequired)))
+            ->latest('id')
+            ->first();
+
+        if ($earlierRun === null) {
+            return null;
+        }
+
+        Log::info('File already has a processing run, not starting another', $this->sanitizeArrayForLog([
+            'existing_processing_id' => $earlierRun->processing_id,
+            'existing_status' => $earlierRun->status->value,
+        ]));
+
+        return $this->existingRun($earlierRun);
+    }
+
+    private function existingRun(MediaProcessingLog $run): ProcessingResult
+    {
+        return ProcessingResult::existingRun(
+            processingId: $run->processing_id,
             message: 'Duplicate upload detected. Returning existing processing run.',
-            statusUrl: route('api.media.processing.status', ['processingId' => $existingLog->processing_id])
+            statusUrl: route('api.media.processing.status', ['processingId' => $run->processing_id])
         );
     }
 
@@ -547,11 +663,7 @@ class UnifiedMediaProcessor
                     'existing_processing_id' => $racedLog->processing_id,
                 ]));
 
-                return ProcessingResult::success(
-                    processingId: $racedLog->processing_id,
-                    message: 'Duplicate upload detected. Returning existing processing run.',
-                    statusUrl: route('api.media.processing.status', ['processingId' => $racedLog->processing_id])
-                );
+                return $this->existingRun($racedLog);
             }
         }
 
@@ -596,6 +708,7 @@ class UnifiedMediaProcessor
                 'file_hash' => $fileHash,
                 'dedup_key' => $dedupKey,
                 'processing_metadata' => [
+                    ...$this->replacementQuestion($options),
                     'video_processing_mode' => $videoProcessingMode,
                     'trim_requested' => $videoProcessingMode === MediaProcessingLog::VIDEO_PROCESSING_MODE_AUTO_TRIM,
                 ],

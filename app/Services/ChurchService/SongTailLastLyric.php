@@ -103,20 +103,97 @@ class SongTailLastLyric
     }
 
     /**
+     * Whether two decodes heard the same one of the song's own words between two times, wherever they were made: a cut
+     * can sit many seconds past the song's detected end, beyond the windows {@see self::singsBetween()} reads
+     * (504522: 8 s). One decode alone smears an earlier line over the talking (its "just and true").
+     */
+    public function heardSinging(OutputEdgeEvidence $evidence, float $from, float $to, ?string $lyrics): bool
+    {
+        return $this->lastHeardSinging($evidence, $from, $to, $lyrics) !== null;
+    }
+
+    /** When the last of those words starts. A word is stretched over the rest after it, so only its start places it. */
+    public function lastHeardSinging(OutputEdgeEvidence $evidence, float $from, float $to, ?string $lyrics): ?float
+    {
+        if ($lyrics === null || trim($lyrics) === '') {
+            return null;
+        }
+        $last = null;
+        $phrases = $this->phrases($this->terms($lyrics));
+        $heard = [];
+
+        foreach ($evidence->decodedWindows() as $window) {
+            if ($window['start'] >= $to || $window['end'] <= $from) {
+                continue;
+            }
+            $words = $this->sungWords($phrases, $window['words'], $from, $to);
+
+            foreach ($words as $word) {
+                $agreed = array_filter($heard, static fn (array $other): bool => $other['text'] === $word['text'] && abs($other['start'] - $word['start']) <= self::AGREE);
+                $last = max([$last, ...($agreed === [] ? [] : [$word['start'], ...array_column($agreed, 'start')])]);
+            }
+            $heard = [...$heard, ...$words];
+        }
+
+        return $last;
+    }
+
+    /**
+     * When each word that two decodes agree on starts between two times, whatever the word is.
+     *
+     * @return list<float>
+     */
+    public function agreedWords(OutputEdgeEvidence $evidence, float $after, float $until): array
+    {
+        $heard = $agreed = [];
+
+        foreach ($evidence->decodedWindows() as $window) {
+            if ($window['start'] >= $until || $window['end'] <= $after) {
+                continue;
+            }
+            $words = array_filter(array_map(fn (array $word): array => ['text' => $this->term($word['word']), 'start' => $word['start']], $window['words']),
+                static fn (array $word): bool => $word['text'] !== '' && $word['start'] > $after && $word['start'] < $until);
+
+            foreach ($words as $word) {
+                foreach ($heard as $other) {
+                    if ($other['text'] === $word['text'] && abs($other['start'] - $word['start']) <= self::AGREE) {
+                        $agreed[] = min($word['start'], $other['start']);
+                    }
+                }
+            }
+            $heard = [...$heard, ...$words];
+        }
+        sort($agreed);
+
+        return $agreed;
+    }
+
+    /**
      * @param  array<string, list<string>>  $phrases
      * @param  list<array{start: float, end: float, word: string}>  $words
      */
     public function singsIn(array $phrases, array $words, float $from, float $to): bool
     {
+        return $this->sungWords($phrases, $words, $from, $to) !== [];
+    }
+
+    /**
+     * @param  array<string, list<string>>  $phrases
+     * @param  list<array{start: float, end: float, word: string}>  $words
+     * @return list<array{text: string, start: float}>
+     */
+    private function sungWords(array $phrases, array $words, float $from, float $to): array
+    {
         $lexical = $this->normaliseWords($words);
+        $sung = [];
         foreach ($lexical as $index => $word) {
             if ($index >= 2 && $word['end'] >= $from && $word['start'] <= $to
                 && $this->sung($phrases, $this->term($lexical[$index - 2]['word']), $this->term($lexical[$index - 1]['word']), $this->term($word['word']))) {
-                return true;
+                $sung[] = ['text' => $this->term($word['word']), 'start' => $word['start']];
             }
         }
 
-        return false;
+        return $sung;
     }
 
     /** A final lyric corroborated by the existing two-window/music checks refutes earlier voice removal.

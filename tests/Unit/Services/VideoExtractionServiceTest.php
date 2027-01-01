@@ -101,10 +101,6 @@ class VideoExtractionServiceTest extends TestCase
         $this->assertSame('fake-video', Storage::disk('local')->get($media->videoPath));
     }
 
-    // ---- extractSegment routing tests ----
-    // Note: extractSegment, extractSegmentAsFile, and extractSegmentAsUpload
-    // require real FFmpeg binaries. We test the logic that doesn't need FFmpeg.
-
     // ---- Output existence check uses disk-relative paths ----
 
     #[Test]
@@ -150,97 +146,6 @@ class VideoExtractionServiceTest extends TestCase
 
         $this->assertEquals(100, $startTime);
         $this->assertEquals(200, $endTime);
-    }
-
-    #[Test]
-    public function it_rejects_invalid_segment_times_for_upload_extraction(): void
-    {
-        // start >= end should throw
-        $segment = (object) ['startTime' => 200, 'endTime' => 100];
-
-        $this->expectException(VideoProcessingException::class);
-        $this->expectExceptionMessage('Invalid segment times');
-
-        $this->service->extractSegmentAsUpload('/nonexistent/video.mp4', $segment);
-    }
-
-    #[Test]
-    public function it_rejects_equal_start_and_end_times_for_upload_extraction(): void
-    {
-        $segment = (object) ['startTime' => 100, 'endTime' => 100];
-
-        $this->expectException(VideoProcessingException::class);
-        $this->expectExceptionMessage('Invalid segment times');
-
-        $this->service->extractSegmentAsUpload('/nonexistent/video.mp4', $segment);
-    }
-
-    // ---- extractAudio behavior (indirectly testing getProcessingOutputPath, fileExists, etc.) ----
-
-    #[Test]
-    public function extract_audio_uses_correct_paths_for_local_disk(): void
-    {
-        // Use a real-ish audio file path
-        $inputVideo = '/tmp/test_video.mp4';
-        $segment = (object) ['start_time' => 0, 'end_time' => 10];
-
-        // We can't easily run extractAudio because it calls requireFfmpeg()
-        // which returns null in tests, causing a crash if we try to use it.
-        // But we can verify the storage helper interaction.
-        $mockHelper = $this->createMock(StorageAdapterHelper::class);
-        $mockHelper->expects($this->once())
-            ->method('getProcessingOutputPath')
-            ->with(
-                $this->stringContains('_sermon.mp3'),
-                'sermons/audio',
-                'public',
-                'local',
-                'temp/audio_extraction'
-            )
-            ->willReturn([
-                'processing_path' => '/app/storage/app/public/sermons/audio/test.mp3',
-                'permanent_path' => 'sermons/audio/test.mp3',
-                'use_temp_processing' => false,
-            ]);
-
-        $service = new VideoExtractionService(app(AudioCompressionService::class), $mockHelper);
-
-        try {
-            $service->extractAudio($inputVideo, $segment);
-        } catch (VideoProcessingException $e) {
-            $this->assertStringContainsString('FFmpeg is unavailable', $e->getMessage());
-        }
-    }
-
-    #[Test]
-    public function extract_audio_uses_temp_path_for_s3_disk(): void
-    {
-        Config::set('filesystems.disks.s3_disk', ['driver' => 's3']);
-        Config::set('media-processing.storage.sermon_disk', 's3_disk');
-
-        $mockHelper = $this->createMock(StorageAdapterHelper::class);
-        $mockHelper->expects($this->once())
-            ->method('getProcessingOutputPath')
-            ->with(
-                $this->anything(),
-                'sermons/audio',
-                's3_disk',
-                'local',
-                'temp/audio_extraction'
-            )
-            ->willReturn([
-                'processing_path' => '/app/storage/app/temp/audio_extraction/test.mp3',
-                'permanent_path' => 'sermons/audio/test.mp3',
-                'use_temp_processing' => true,
-            ]);
-
-        $service = new VideoExtractionService(app(AudioCompressionService::class), $mockHelper);
-
-        try {
-            $service->extractAudio('/tmp/video.mp4', (object) ['start_time' => 0, 'end_time' => 10]);
-        } catch (VideoProcessingException $e) {
-            $this->assertStringContainsString('FFmpeg is unavailable', $e->getMessage());
-        }
     }
 
     // ---- Re-encode threshold (media-processing.video_extraction) ----

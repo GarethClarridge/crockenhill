@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Integration\Jobs;
 
+use App\Enums\ProcessingStatus;
 use App\Jobs\AwaitHistoricSermonVideoStorage;
 use App\Jobs\StoreSermonVideo;
 use App\Models\HistoricImportNestedJob;
@@ -135,7 +136,6 @@ class AwaitHistoricSermonVideoStorageTest extends TestCase
         $this->assertNotNull($nestedJob->settled_at);
 
         $log->refresh();
-        $this->assertSame('failed', $log->status->value);
-        $this->assertStringContainsString('did not settle', (string) $log->error_message);
+        $this->assertNotSame(ProcessingStatus::Failed, $log->status, 'The failure handler decides that, once no attempt is left.');
     }
 }

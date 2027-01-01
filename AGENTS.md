@@ -39,6 +39,8 @@ Each place has one job. Decided 2026-12-22.
 
 - **GitHub issues are the only to-do list for the website.** `P1` is now, `P2` is next, `P3` is
   later. Every open issue has exactly one of these labels. The maintainer sets the order.
+- **Don't start an issue labelled `parked`,** even if it is in a list you were given, unless the
+  maintainer names it. It keeps its priority label. Decided 2026-12-30.
 - **Plans** (`docs/plans/`) say how to do a bigger job and what it waits for. They have no order of
   their own. A plan with no open issue is not scheduled.
 - **The Trello "Website" board** holds ideas nobody has decided on, and jobs that are not code. When
@@ -56,7 +58,8 @@ in the pull request that finishes an issue.
 - **Page** — Static content with `PageArea` enum (christ, church, community, members, sermons).
 - **Meeting** — Events with `MeetingFrequency` enum (daily, weekly, monthly, annually).
 - **User** — Authentication for members area.
-- **Preacher**, **PreacherAlias**, **SpeakerProfile**, **SpeakerSample** — preacher identity and voice-fingerprinting.
+- **MemberEmail** — The members' list: addresses allowed into the members' area (`/admin/member-list`).
+- **Preacher**, **PreacherAlias**, **SpeakerEmbedding** — preacher identity and voice-fingerprinting.
 - **MediaProcessingLog**, **LivestreamSegment** — pipeline state.
 - **CalendarEvent** — Google-synced calendar entries.
 
@@ -79,7 +82,7 @@ in the pull request that finishes an issue.
 ### Processing Pipelines
 1. **Audio** — `UnifiedMediaProcessor` initialises the run; the queued chain validates and enhances audio, creates the sermon, identifies the speaker, transcribes, analyses, and cleans up.
 2. **Video** — Direct uploads extract audio and follow the sermon chain; auto-trim uploads first undergo segmentation and service classification while that pipeline awaits its LLM-first migration.
-3. **Livestream** — RMS analysis runs, then `ProcessingPipelineBuilder` selects the configured service-structure path. `primary` derives the service structure from a full-service transcript before projection, matching, sermon extraction, and publication preparation; `shadow` additionally persists a non-mutating LLM proposal to run metadata without replacing sections. **Production runs `primary`** (promoted 2026-07-19). The `off`/heuristic path and the visual-analysis stack were deleted by R9/R10 — `ServiceStructureMode` now has only `Shadow` and `Primary`. Runtime `shadow` is to be deleted (AM-D4 in the [architectural maintainability plan](docs/plans/ARCHITECTURAL-MAINTAINABILITY-DELIVERY-2026-08-12.md), decided 2026-12-24, #1507); do not build on it.
+3. **Livestream** — RMS analysis runs, then the chain derives the service structure from a full-service transcript before projection, matching, sermon extraction, and publication preparation. This is the only path: the heuristic one went with R9/R10 and the `shadow` trial mode with #1507. Try a new model offline with `structure:evaluate`.
 
 ### Storage Architecture
 - **Hybrid processing**: S3-compatible disks process locally then upload; local disks process directly.
@@ -292,6 +295,14 @@ Add a focused upgrade test to the PR when the migration changes existing rows, t
 
 ### Activate the `frontend-design` skill for any UI work
 It encodes the project-specific design system (brand tokens, component selection, legacy anti-patterns) and overrides generic design advice from the bundled Tailwind/Livewire skills.
+
+## Members' access
+
+- Ask `User::canAccessMembersArea()`, or `canAccessAdmin()` for admins, and put the `member` middleware
+  after `auth` and `verified` on members' routes. Never treat `hasVerifiedEmail()` as membership.
+- `App\Services\Members\MemberAccess` holds the rule. Until `MEMBERS_LIST_REQUIRED` is true, any
+  confirmed address is let in. `App\Actions\UpdateMemberList` is the only writer of the list.
+- `artisan members:recover-admin <email>` is the way back in when no admin can log in.
 
 ## Admin Livewire Authorisation (deliberate safety net)
 

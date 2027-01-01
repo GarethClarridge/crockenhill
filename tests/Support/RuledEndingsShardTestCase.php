@@ -64,12 +64,13 @@ abstract class RuledEndingsShardTestCase extends RuledEndingsTestCase
         }
         $plans['sermon'] = $this->planOrRefusal($log, null);
 
+        $actual = RuledEndingPlanSnapshots::normalise($plans);
         if (RuledEndingPlanSnapshots::updating()) {
             RuledEndingPlanSnapshots::write($capture, $plans);
         }
         $recorded = RuledEndingPlanSnapshots::read($capture);
         $this->assertNotNull($recorded, $capture.': no plan snapshot; see RuledEndingPlanSnapshots');
-        $differences = RuledEndingPlanSnapshots::differences($recorded, RuledEndingPlanSnapshots::normalise($plans));
+        $differences = RuledEndingPlanSnapshots::differences($recorded, $actual);
         $this->assertSame([], $differences, $capture.': '.count($differences)." differences from the recorded plans\n".implode("\n", array_slice($differences, 0, 20)));
     }
 

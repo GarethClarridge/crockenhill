@@ -9,13 +9,17 @@ use App\Actions\WithdrawRetiredRunEvidence;
 use App\Enums\MediaType;
 use App\Enums\ProcessingStatus;
 use App\Enums\SermonPublicationState;
+use App\Enums\SermonVideoQualityStatus;
 use App\Enums\ServiceSectionPublicationStatus;
 use App\Models\HistoricImportOperation;
 use App\Models\MediaProcessingLog;
 use App\Models\Sermon;
+use App\Models\SermonProcessingStep;
 use App\Models\ServiceSection;
 use App\Services\Processing\ProcessingNotificationRouter;
 use App\Services\Sermon\WeeklyPublicationGate;
+use App\Support\ChurchServiceProcessingTimeline;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
 use Throwable;
@@ -48,11 +52,27 @@ use Throwable;
  * recorded as awaiting replacement, until release swaps the re-import's cut into it
  * (R11, amended 10-31). An unpublished one is withdrawn as a historic run's is.
  *
+ * A sermon older than the run that re-cut it is not the run's to delete either. Where the run kept
+ * no note of how the sermon stood, it can't be restored, so it keeps its identity and loses the
+ * run's cut ({@see self::withoutTheRunsCut()}). The next run of the service then fills it.
+ *
  * Deletion trigger: Delete once the historic import operation is closed out and
  * no further source replacements can arrive.
  */
 class HistoricRunRetirement
 {
+    /**
+     * What a run writes about its own cut: the files, their measurements and the text drawn from their
+     * words. The title, web address, reference, series and preacher stay with the sermon.
+     */
+    private const array CUT_COLUMNS = [
+        'livestream_processing_id', 'asset_disk', 'audio_file_path', 'video_file_path', 'transcript_file_path',
+        'video_quality_status', 'video_quality_reason', 'video_quality_assessed_at',
+        'segment_start_time', 'segment_end_time', 'duration', 'audio_duration',
+        'thumbnail_file_path', 'thumbnail_generated_at', 'thumbnail_metadata',
+        'summary', 'points', 'meta_description',
+    ];
+
     public function __construct(
         private readonly ProcessingNotificationRouter $notificationRouter,
         private readonly HistoricSermonWithdrawal $sermonWithdrawal,
@@ -73,6 +93,7 @@ class HistoricRunRetirement
      *     sermon: ?Sermon,
      *     keeps_sermon: bool,
      *     sermon_before_run: ?array<string, mixed>,
+     *     sermon_older_than_run: bool,
      *     assets: list<array{role:string, disk:string, path:string, bytes:int}>,
      *     sections: int,
      *     published_sections: list<int>,
@@ -124,6 +145,7 @@ class HistoricRunRetirement
             $beforeRun = $sermon instanceof Sermon && ! $keepsSermon && $run->retirementRecord() === null
                 ? $this->sermonBeforeRun($run, $sermon)
                 : null;
+            $olderThanRun = $beforeRun !== null && $this->boundRowRecord($run, $sermon) === null;
             $this->guardBoundRowsOutsideTheMainSermon($run);
 
             $entries[] = [
@@ -135,6 +157,7 @@ class HistoricRunRetirement
                 'sermon' => $sermon,
                 'keeps_sermon' => $keepsSermon,
                 'sermon_before_run' => $beforeRun,
+                'sermon_older_than_run' => $olderThanRun,
                 'assets' => match (true) {
                     ! $sermon instanceof Sermon, $keepsSermon => [],
                     $beforeRun !== null => $this->runsOwnAssets($sermon, $beforeRun),
@@ -183,6 +206,7 @@ class HistoricRunRetirement
      *     sermon: ?Sermon,
      *     keeps_sermon: bool,
      *     sermon_before_run: ?array<string, mixed>,
+     *     sermon_older_than_run: bool,
      *     assets: list<array{role:string, disk:string, path:string, bytes:int}>,
      *     sections: int,
      *     published_sections: list<int>,
@@ -251,7 +275,14 @@ class HistoricRunRetirement
                             'asset_disk' => $sermon->asset_disk,
                             'publication_state' => $sermon->publication_state->value,
                             'awaiting_replacement' => $entry['keeps_sermon'],
-                            'restored_to_state_before_run' => $restored instanceof Sermon,
+                            'restored_to_state_before_run' => $restored instanceof Sermon && ! $entry['sermon_older_than_run'],
+                            ...($restored instanceof Sermon && $entry['sermon_older_than_run'] ? [
+                                'kept_for_next_run' => true,
+                                'cleared' => array_filter(
+                                    array_intersect_key($restored->getRawOriginal(), $beforeRun),
+                                    static fn (mixed $value): bool => $value !== null,
+                                ),
+                            ] : []),
                         ] : null,
                         'published_sections' => $entry['published_sections'],
                         'assets' => $moved,
@@ -298,7 +329,7 @@ class HistoricRunRetirement
             if ($restored instanceof Sermon) {
                 $this->sermonWithdrawal->writeInventory($operation, $run, $restored, $moved, 'retirement.json', [
                     'retired_at' => now()->toIso8601String(),
-                    'row_restored_to_state_before_run' => true,
+                    'row_restored_to_state_before_run' => ! $entry['sermon_older_than_run'],
                 ], $run->processing_id, $moved[0]['disk'] ?? null);
             }
 
@@ -350,14 +381,18 @@ class HistoricRunRetirement
     private function sermonBeforeRun(MediaProcessingLog $run, Sermon $sermon): ?array
     {
         $metadata = $run->processing_metadata?->toArray() ?? [];
-        $recorded = collect((array) ($metadata['bound_rows_before_run'] ?? []))
-            ->first(static fn (mixed $row): bool => is_array($row) && ($row['sermon_id'] ?? null) === $sermon->id);
+        $recorded = $this->boundRowRecord($run, $sermon);
 
         if ($recorded === null && ! in_array($sermon->id, $this->boundSermonIds($run), true)) {
             $weeklyGateRun = $sermon->recording_metadata[WeeklyPublicationGate::KEY]['processing_id'] ?? null;
             if (in_array($sermon->id, (array) ($metadata['created_sermon_ids'] ?? []), true)
-                || ($run->historic_import_operation_id === null && $weeklyGateRun === $run->processing_id)) {
+                || ($run->historic_import_operation_id === null && $weeklyGateRun === $run->processing_id)
+                || $this->eventsProveCreation($run, $sermon)) {
                 return null;
+            }
+
+            if ($this->replacedAnOlderSermon($run, $sermon)) {
+                return $this->withoutTheRunsCut();
             }
 
             throw new RuntimeException("Run [{$run->processing_id}] has no evidence that it created sermon [{$sermon->id}]; the sermon will not be deleted.");
@@ -376,6 +411,90 @@ class HistoricRunRetirement
         }
 
         return $recorded['attributes'];
+    }
+
+    private function boundRowRecord(MediaProcessingLog $run, Sermon $sermon): mixed
+    {
+        return collect((array) data_get($run->processing_metadata?->toArray(), 'bound_rows_before_run', []))
+            ->first(static fn (mixed $row): bool => is_array($row) && ($row['sermon_id'] ?? null) === $sermon->id);
+    }
+
+    /**
+     * Runs from before 30 November 2026 re-cut a sermon that was already there without noting how it
+     * stood. The sermon was there first if it is older than the run, and everything {@see self::CUT_COLUMNS}
+     * names is the run's if the sermon names only this run. A sermon with notes about its recording is
+     * refused: nothing says whether they describe this cut or were there before it.
+     */
+    private function replacedAnOlderSermon(MediaProcessingLog $run, Sermon $sermon): bool
+    {
+        return $run->historic_import_operation_id !== null
+            && $run->extracted_date !== null
+            && $run->extracted_service !== null
+            && $run->created_at !== null
+            && $sermon->created_at !== null
+            && $sermon->created_at->lt($run->created_at)
+            && $sermon->livestream_processing_id === $run->processing_id
+            && $sermon->historic_import_operation_id === $run->historic_import_operation_id
+            && $sermon->publication_state === SermonPublicationState::Quarantined
+            && $sermon->date->toDateString() === $run->extracted_date->toDateString()
+            && $sermon->service === $run->extracted_service
+            && blank($sermon->recording_metadata)
+            && ! $sermon->partial_recording
+            && ! ServiceSection::query()->where('published_sermon_id', $sermon->id)->exists()
+            && ! MediaProcessingLog::query()->whereKeyNot($run->id)->notSuperseded()->where('sermon_id', $sermon->id)->exists();
+    }
+
+    /**
+     * The sermon with no recording and nothing drawn from one, still withheld. With no disk named, the
+     * next run may put its files there, and an empty summary and points are filled from its words.
+     *
+     * @return array<string, mixed>
+     */
+    private function withoutTheRunsCut(): array
+    {
+        return [...array_fill_keys(self::CUT_COLUMNS, null), 'video_quality_status' => SermonVideoQualityStatus::Unassessed->value];
+    }
+
+    /**
+     * Runs from before 2 December 2026 kept no `created_sermon_ids`. The run still created the row if
+     * the row appeared after the run began cutting its sermon and names only that run, and no earlier
+     * run of the service existed to have made it. An earlier run that failed with no sermon and was
+     * withdrawn before the cut began can't have made it. Anything less is not proof, so the row stays.
+     */
+    private function eventsProveCreation(MediaProcessingLog $run, Sermon $sermon): bool
+    {
+        if ($run->historic_import_operation_id === null
+            || $run->extracted_date === null
+            || $run->extracted_service === null
+            || $sermon->created_at === null
+            || $sermon->livestream_processing_id !== $run->processing_id
+            || $sermon->historic_import_operation_id !== $run->historic_import_operation_id) {
+            return false;
+        }
+
+        $cutBegan = SermonProcessingStep::query()
+            ->where('processing_id', $run->processing_id)
+            ->where('step', ChurchServiceProcessingTimeline::EXTRACT_SERMON)
+            ->min('created_at');
+
+        if ($cutBegan === null || $sermon->created_at->lt($cutBegan)) {
+            return false;
+        }
+
+        return ! MediaProcessingLog::query()
+            ->whereKeyNot($run->id)
+            ->where(static fn (Builder $other): Builder => $other
+                ->where('sermon_id', $sermon->id)
+                ->orWhere(static fn (Builder $rival): Builder => $rival
+                    ->whereDate('extracted_date', $run->extracted_date)
+                    ->where('extracted_service', $run->extracted_service)
+                    ->where('created_at', '<=', $sermon->created_at)
+                    ->whereNot(static fn (Builder $spent): Builder => $spent
+                        ->where('status', ProcessingStatus::Failed)
+                        ->whereNull('sermon_id')
+                        ->whereNotNull('superseded_at')
+                        ->where('superseded_at', '<', $cutBegan))))
+            ->exists();
     }
 
     /**

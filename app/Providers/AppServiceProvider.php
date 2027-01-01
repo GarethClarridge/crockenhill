@@ -7,6 +7,7 @@ namespace App\Providers;
 use App\Contracts\HistoricReleaseObjectStore;
 use App\Contracts\HistoricSourceFilesystemInspector;
 use App\Http\Middleware\EnsureUserIsAdmin;
+use App\Http\Middleware\EnsureUserIsMember;
 use App\Models\ChurchService;
 use App\Models\ChurchServiceItem;
 use App\Models\ChurchServiceMergeProposal;
@@ -18,11 +19,17 @@ use App\Models\Sermon;
 use App\Models\SermonProcessingStep;
 use App\Models\ServiceSection;
 use App\Models\SongVideo;
+use App\Models\User;
 use App\Presenters\PageCardPresenter;
 use App\Presenters\PageImagePresenter;
 use App\Presenters\RelatedPagePresenter;
 use App\Seo\SermonArchiveSeoPresenter;
 use App\Seo\SermonItemListPresenter;
+use App\Services\Calendar\MeetingChangeNotices;
+use App\Services\ChurchService\OutputEdges\SongEnds\SpokenOutroRemoval;
+use App\Services\ChurchService\OutputEdges\SongEnds\SpokenOutroSearch;
+use App\Services\ChurchService\OutputEdges\SongEnds\VoiceLeftAtEnd;
+use App\Services\ChurchService\SongEndOutro;
 use App\Services\HistoricMedia\HistoricProcessingThroughput;
 use App\Services\HistoricMedia\HistoricStagingContextRegistry;
 use App\Services\HistoricMedia\HistoricStagingQueuePause;
@@ -32,6 +39,10 @@ use App\Services\Import\HistoricImportMutationFreeze;
 use App\Services\Import\LinuxHistoricSourceFilesystemInspector;
 use App\Services\Media\Audio\SermonTranscriptReader;
 use App\Services\Media\Audio\TranscriptStorageService;
+use App\Services\Media\Video\BoundedFfmpeg;
+use App\Services\Members\MemberAccess;
+use App\Services\Processing\ProcessingRunAttempt;
+use App\Services\Processing\ProcessingRunAttemptStack;
 use App\Services\Public\MeetingListCache;
 use App\Services\Public\PageImageCacheService;
 use App\Services\Public\PageListCache;
@@ -51,17 +62,24 @@ use Closure;
 use Faker\Factory as FakerFactory;
 use Faker\Generator as FakerGenerator;
 use Illuminate\Auth\Middleware\EnsureEmailIsVerified;
+use Illuminate\Auth\Notifications\ResetPassword;
+use Illuminate\Auth\Notifications\VerifyEmail;
+use Illuminate\Notifications\Messages\MailMessage;
+use Illuminate\Queue\Events\JobAttempted;
 use Illuminate\Queue\Events\JobExceptionOccurred;
 use Illuminate\Queue\Events\JobProcessed;
 use Illuminate\Queue\Events\JobProcessing;
+use Illuminate\Queue\Events\JobTimedOut;
 use Illuminate\Queue\Events\Looping;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Validation\Rules\Password;
 use Livewire\Livewire;
 use RuntimeException;
+use Sentry\Laravel\ServiceProvider as SentryServiceProvider;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -79,6 +97,9 @@ class AppServiceProvider extends ServiceProvider
         $this->app->singleton(PublicMeetingReadModelCache::class);
         $this->app->singleton(SermonArchiveSeoPresenter::class);
         $this->app->singleton(BibleCanon::class);
+
+        $this->app->bind(SongEndOutro::class, SpokenOutroSearch::class);
+        $this->app->bind(VoiceLeftAtEnd::class, SpokenOutroRemoval::class);
 
         /**
          * HIR7: every write to a public release destination goes through this
@@ -107,10 +128,12 @@ class AppServiceProvider extends ServiceProvider
          * so they should be shared within a single request / job lifecycle without
          * leaking state across long-running workers.
          */
+        $this->app->scoped(MemberAccess::class);
         $this->app->scoped(SermonRepository::class);
         $this->app->scoped(PageListCache::class);
         $this->app->scoped(PreacherListCache::class);
         $this->app->scoped(MeetingListCache::class);
+        $this->app->scoped(MeetingChangeNotices::class);
         $this->app->scoped(SermonExposurePolicy::class);
         $this->app->scoped(SermonStorageService::class);
         $this->app->scoped(SermonTranscriptReader::class);
@@ -121,6 +144,7 @@ class AppServiceProvider extends ServiceProvider
         $this->app->scoped(HistoricImportMutationFreeze::class);
 
         $this->registerDeterministicFakerForVisualRegression();
+        $this->registerErrorTracking();
 
         if ($this->app->runningInConsole()) {
             WorkerCode::recordBoot(RepositoryCommit::current());
@@ -131,16 +155,29 @@ class AppServiceProvider extends ServiceProvider
         }
     }
 
+    /**
+     * Load Sentry only where it has a key. composer.json stops Laravel discovering the package, so
+     * everywhere else none of it runs, and its performance tracing is never loaded at all.
+     */
+    private function registerErrorTracking(): void
+    {
+        if (filled(config('sentry.dsn'))) {
+            $this->app->register(SentryServiceProvider::class);
+        }
+    }
+
     public function boot(): void
     {
         $this->freezeClockForVisualRegression();
         $this->registerStaleWorkerExit();
+        $this->registerEncodeStopOnJobTimeout();
+        $this->registerProcessingRunAttempts();
         $this->registerHistoricStagingQueueContext();
         $this->registerHistoricImportMutationFreeze();
 
         // An open page's requests go to Livewire's own address. Livewire repeats the page's checks
         // there only for the middleware it is told about, and of ours it knows only `auth`.
-        Livewire::addPersistentMiddleware([EnsureEmailIsVerified::class, EnsureUserIsAdmin::class]);
+        Livewire::addPersistentMiddleware([EnsureEmailIsVerified::class, EnsureUserIsMember::class, EnsureUserIsAdmin::class]);
 
         if (! extension_loaded('gd')) {
             throw new RuntimeException(
@@ -152,6 +189,8 @@ class AppServiceProvider extends ServiceProvider
             $_SERVER['argv'] = ParallelTestingProcessLimiter::apply($_SERVER['argv']);
             $_SERVER['argc'] = count($_SERVER['argv']);
         }
+
+        $this->registerAccountEmails();
 
         Password::defaults(function () {
             return Password::min(12)
@@ -187,6 +226,23 @@ class AppServiceProvider extends ServiceProvider
     }
 
     /**
+     * The emails Laravel sends about an account, in the church's words.
+     */
+    private function registerAccountEmails(): void
+    {
+        VerifyEmail::toMailUsing(static fn (User $user, string $url): MailMessage => (new MailMessage)
+            ->subject('Confirm your email address')
+            ->markdown('emails.verify-email', ['url' => $url, 'minutes' => config()->integer('auth.verification.expire', 60)]));
+
+        ResetPassword::toMailUsing(static fn (User $user, string $token): MailMessage => (new MailMessage)
+            ->subject('Choose a new password')
+            ->markdown('emails.reset-password', [
+                'url' => route('password.reset', ['token' => $token, 'email' => $user->getEmailForPasswordReset()]),
+                'minutes' => config()->integer('auth.passwords.users.expire'),
+            ]));
+    }
+
+    /**
      * Stop a worker whose checkout has moved past the commit it booted on, before it takes
      * another job: it would run the old code under the new commit's name. Every worker
      * container restarts on exit (`restart: unless-stopped`; Horizon's supervisor in
@@ -211,6 +267,29 @@ class AppServiceProvider extends ServiceProvider
 
             return false;
         });
+    }
+
+    private function registerEncodeStopOnJobTimeout(): void
+    {
+        Event::listen(static fn (JobTimedOut $event) => BoundedFfmpeg::stopRunning());
+    }
+
+    /**
+     * Keep a run to its newest attempt. Registered ahead of the staging context, whose refusal fails
+     * a job: one already dropped here must not mark the newer attempt's run as failed.
+     */
+    private function registerProcessingRunAttempts(): void
+    {
+        $this->app->singleton(ProcessingRunAttemptStack::class);
+
+        Queue::createPayloadUsing(static fn (string $connection, ?string $queue, array $payload): array => ProcessingRunAttempt::payloadFor($payload));
+        Queue::before(static fn (JobProcessing $event) => ProcessingRunAttempt::jobStarting($event->job));
+        Event::listen(static fn (JobAttempted|JobTimedOut $event) => ProcessingRunAttempt::jobStopped($event->job));
+
+        foreach ([LivestreamSegment::class, MediaProcessingLog::class, Sermon::class, SermonProcessingStep::class, ServiceSection::class, SongVideo::class] as $model) {
+            $model::saving(static fn () => ProcessingRunAttempt::assertCurrent());
+            $model::deleting(static fn () => ProcessingRunAttempt::assertCurrent());
+        }
     }
 
     private function registerHistoricStagingQueueContext(): void

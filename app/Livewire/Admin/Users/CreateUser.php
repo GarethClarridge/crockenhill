@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace App\Livewire\Admin\Users;
 
+use App\Actions\UpdateMemberList;
 use App\Livewire\Traits\WithAdminSave;
 use App\Livewire\Traits\WithNotifications;
 use App\Models\User;
+use App\Services\Members\MemberAccess;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\Rules\Password;
 use Illuminate\View\View;
@@ -61,6 +63,12 @@ class CreateUser extends Component
 
         $validated = $this->validate();
 
+        if ($validated['isAdmin'] && ! app(MemberAccess::class)->mayBeAdmin($validated['email'])) {
+            $this->addError('isAdmin', 'Only somebody on the members\' list can be an admin. Add their address there first.');
+
+            return;
+        }
+
         $sendVerification = $this->sendVerification;
         $user = null;
 
@@ -76,6 +84,7 @@ class CreateUser extends Component
                 $user->is_admin = $validated['isAdmin'];
                 $user->email_verified_at = $sendVerification ? null : now();
                 $user->save();
+                app(UpdateMemberList::class)->grantAdvanceAdmin($user);
 
                 return [
                     'target_user_id' => $user->id,
@@ -91,7 +100,7 @@ class CreateUser extends Component
             $user->sendEmailVerificationNotification();
         }
 
-        $this->success('User created', redirectTo: route('admin.users.index'));
+        $this->success('User created', redirectTo: route('admin.member-list'));
     }
 
     public function render(): View

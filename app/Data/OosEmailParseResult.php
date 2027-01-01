@@ -62,15 +62,4 @@ readonly class OosEmailParseResult
             static fn (OosEmailServicePlan $plan): bool => $plan->isManuallyImportable(),
         ));
     }
-
-    public function planByKey(string $key): ?OosEmailServicePlan
-    {
-        foreach ($this->servicePlans as $plan) {
-            if ($plan->key() === $key) {
-                return $plan;
-            }
-        }
-
-        return null;
-    }
 }

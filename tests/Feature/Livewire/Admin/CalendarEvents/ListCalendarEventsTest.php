@@ -54,6 +54,15 @@ class ListCalendarEventsTest extends TestCase
     }
 
     #[Test]
+    public function it_says_how_to_enter_a_change_to_the_evening_service(): void
+    {
+        $this->actingAs($this->admin);
+
+        Livewire::test(ListCalendarEvents::class)
+            ->assertSeeInOrder(['No service:', 'Different time:', 'Joint service at another church:', 'leave the weekly one as it was']);
+    }
+
+    #[Test]
     public function it_lists_calendar_events(): void
     {
         $this->actingAs($this->admin);

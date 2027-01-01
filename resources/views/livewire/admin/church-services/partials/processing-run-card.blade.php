@@ -4,6 +4,8 @@
 @endphp
 
 <div id="processing-run-{{ $run->id }}" wire:key="processing-run-{{ $run->id }}" class="space-y-4">
+    @include('livewire.admin.church-services.partials.recorded-parts')
+
     @if($processingRunView->isWaitingForSections())
         <p class="rounded-lg bg-sky-50 px-4 py-3 text-sm text-sky-800" role="status">
             Sections are not available yet. Processing is still in progress.
@@ -27,7 +29,7 @@
         <div class="space-y-4 border-t border-gray-200 p-4">
             <p class="text-sm">Uploaded {{ $run->created_at?->format('j F Y H:i') }} · {{ $run->status->label() }}</p>
             @if($run->error_message)
-                <p class="break-words text-sm">{{ $run->error_message }}</p>
+                <p class="break-words text-sm">{{ $run->operatorFailureMessage() }}</p>
             @endif
             <dl class="grid gap-3 text-xs sm:grid-cols-2">
                 <div>

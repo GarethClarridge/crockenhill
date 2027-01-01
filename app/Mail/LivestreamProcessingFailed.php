@@ -30,7 +30,8 @@ class LivestreamProcessingFailed extends Mailable
         public string $processingId,
         \Throwable|string $exception,
         public string $step = 'unknown',
-        public ?array $processingMetadata = null
+        public ?array $processingMetadata = null,
+        public ?int $unpublishedSectionId = null,
     ) {
         // Extract only serializable scalar data from the exception immediately,
         // so the mailable can be safely queued without closure serialization issues.
@@ -50,7 +51,7 @@ class LivestreamProcessingFailed extends Mailable
     public function envelope(): Envelope
     {
         return new Envelope(
-            subject: 'Livestream Processing Failed - '.$this->processingId,
+            subject: ($this->unpublishedSectionId === null ? 'Recording Processing Failed - ' : 'Song or Talk Not Published - ').$this->processingId,
         );
     }
 
@@ -58,6 +59,7 @@ class LivestreamProcessingFailed extends Mailable
     {
         $data = [
             'processingId' => $this->processingId,
+            'unpublishedSectionId' => $this->unpublishedSectionId,
             'step' => $this->step,
             'metadata' => $this->processingMetadata,
             'errorMessage' => $this->errorMessage,

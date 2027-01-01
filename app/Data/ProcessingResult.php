@@ -15,7 +15,8 @@ readonly class ProcessingResult
         public string $message,
         public ?string $statusUrl = null,
         public ?string $errorCode = null,
-        public ?array $details = null
+        public ?array $details = null,
+        public bool $existingRun = false,
     ) {}
 
     /**
@@ -33,6 +34,20 @@ readonly class ProcessingResult
             message: $message,
             statusUrl: $statusUrl,
             details: $details
+        );
+    }
+
+    /**
+     * The file is already known, so nothing was started: this is the run that has it.
+     */
+    public static function existingRun(string $processingId, string $message, ?string $statusUrl = null): self
+    {
+        return new self(
+            success: true,
+            processingId: $processingId,
+            message: $message,
+            statusUrl: $statusUrl,
+            existingRun: true,
         );
     }
 
@@ -62,6 +77,10 @@ readonly class ProcessingResult
 
         if ($this->statusUrl) {
             $data['status_url'] = $this->statusUrl;
+        }
+
+        if ($this->existingRun) {
+            $data['existing_run'] = true;
         }
 
         if ($this->errorCode) {

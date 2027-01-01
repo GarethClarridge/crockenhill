@@ -1,6 +1,6 @@
 <x-admin.form-shell :title="$title" save-action="save">
     <x-slot:actions>
-        <x-button link="{{ route('admin.users.index') }}" variant="outline" inline>
+        <x-button link="{{ route('admin.member-list') }}" variant="outline" inline>
             Cancel
         </x-button>
         <x-form-button variant="primary" wire:click="save" icon="check">
@@ -18,7 +18,7 @@
 
     <x-card heading="Password">
         @if($isEditing)
-            <x-toggle label="Change Password" wire:model.live="changePassword" />
+            <x-toggle label="Change Password" wire:model.live="changePassword" hint="Changing it logs them out everywhere." />
         @endif
 
         @if(!$isEditing || $changePassword)

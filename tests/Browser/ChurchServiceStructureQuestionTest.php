@@ -235,7 +235,6 @@ class ChurchServiceStructureQuestionTest extends DuskTestCase
             'media-processing.storage.temp_disk' => 'local',
             'media-processing.storage.service_artifact_disk' => 'public',
             'media-processing.service_structure.detector' => 'mock',
-            'media-processing.service_structure.mode' => 'primary',
         ]);
         $service = ChurchService::factory()->create();
         $log = MediaProcessingLog::factory()->livestream()->pending()->create(['church_service_id' => $service->id]);

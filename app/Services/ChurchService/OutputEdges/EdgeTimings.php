@@ -80,13 +80,6 @@ final class EdgeTimings
      */
     public const LONGEST_SPOKEN_WORD = 1.0;
 
-    /**
-     * The time a smeared opening word is taken to have been said in, each, before the first word
-     * heard at speaking pace: 1250 §3131's "Marlene" before "is" (heard ≈1739.0, 10-29), 1326
-     * §4134's "Well, I'm just" before "having" (ruled 610.13).
-     */
-    public const SMEARED_WORD_SECONDS = 0.33;
-
     /** A decode window margin before a word at least this long shows nothing was said there. */
     public const OBSERVED_GAP = 0.1;
 
@@ -96,9 +89,6 @@ final class EdgeTimings
      * to 0.02 s before "In", 1108's "you" to 0.44 s before "Aled").
      */
     public const OBSERVED_PAUSE = 0.5;
-
-    /** A start in a pause this long, with the sentence's first word after it, is at a sentence start: speakers do not pause so within one. */
-    public const SENTENCE_START_LONG_PAUSE = 3.0;
 
     /** The quiet after an Amen that a start waits out: shorter ones sit inside speech. */
     public const AMEN_QUIET_SECONDS = 1.0;

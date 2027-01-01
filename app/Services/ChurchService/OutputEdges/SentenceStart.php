@@ -19,14 +19,16 @@ final class SentenceStart
      * The start is kept where the word before it closes a sentence and no word straddles it. Otherwise
      * the nearest earlier word after sentence-final punctuation is taken, within reach and not before
      * the floor; failing that, the nearest after a pause of about half a second. A pause alone is not
-     * enough for a start the rule is judging ("was | right."), so only a stop keeps one. A start inside a sentence's
+     * enough for a start the rule is judging ("was | right."): it is kept where the word before closes a sentence, or where
+     * {@see self::opensAfterAQuiet()} says the transcript and the sound agree a sentence opens. A start inside a sentence's
      * last word moves on to the next sentence's first word, where `sentenceEndsHere` says the transcript agrees
      * ({@see self::transcriptSentenceEndsAt()}).
      *
-     * @param  list<array{start: float, end: float, word: string}>  $words  Lexical words, punctuation joined
+     * @param  list<array{start: float, end: float, word: string, smeared?: bool}>  $words  Lexical words, punctuation joined
+     * @param  list<array{start: float, end: float, text: string}>  $cues
      * @return array{kind: 'kept'|'moved'|'unresolved', time: float, word_before: array{start: float, end: float, word: string}|null, word_after: array{start: float, end: float, word: string, smeared?: bool}|null, rule?: string}
      */
-    public static function sentenceStartFor(array $words, float $time, float $floor, bool $sentenceEndsHere = true): array
+    public static function sentenceStartFor(array $words, float $time, float $floor, bool $sentenceEndsHere = true, array $cues = [], ?SoundLevels $levels = null): array
     {
         usort($words, static fn (array $a, array $b): int => $a['start'] <=> $b['start']);
         $count = count($words);
@@ -47,9 +49,11 @@ final class SentenceStart
                 return self::sentenceStartResult('moved', $placed, $words[$next], $words[$next + 1], 'after_stop');
             }
         }
+        // Where a drawn-out word was put is an estimate, and cannot show that a start falls inside it (32790 §504723).
+        $inside = $inside && ! ($words[$next]['smeared'] ?? false);
         $previous = $words[$next - 1] ?? null;
         if (! $inside && ($previous === null || self::closesSentenceOrPrayer($previous['word'])
-            || ($words[$next]['start'] ?? $time) - $previous['end'] >= EdgeTimings::SENTENCE_START_LONG_PAUSE)) {
+            || self::opensAfterAQuiet($cues, $levels, $previous, $time))) {
             return self::sentenceStartResult('kept', $time, $previous, $words[$next] ?? null);
         }
 
@@ -76,6 +80,36 @@ final class SentenceStart
         }
 
         return self::sentenceStartResult('unresolved', $time, $previous, $words[$next] ?? null);
+    }
+
+    /**
+     * Whether the transcript opens a sentence at a start, and the sound went quiet between the word before and the start.
+     * How long the quiet lasts says nothing: 1016's speaker stops for breath inside a sentence, and 1040's "Last Sunday
+     * morning, Gareth | was preaching" is one sentence whose first words the decode timed over the silence before it. The
+     * transcript's line must begin after the word before, or that word belongs to a line already being said; and a line it
+     * marks as carried on ("...grace, seasoned with salt", 1308) opens nothing. A word timed over silence was not said there,
+     * so where it is drawn out as far as the start its own silence is the quiet (960's "receive").
+     *
+     * @param  list<array{start: float, end: float, text: string}>  $cues
+     * @param  array{start: float, end: float, word: string}  $wordBefore
+     */
+    private static function opensAfterAQuiet(array $cues, ?SoundLevels $levels, array $wordBefore, float $time): bool
+    {
+        $line = null;
+        $before = null;
+        foreach ($cues as $cue) {
+            if ($cue['end'] <= $time + EdgeTimings::SENTENCE_START_SLACK) {
+                $before = $before === null || $cue['end'] >= $before['end'] ? $cue : $before;
+            } elseif ($line === null || $cue['start'] < $line['start']) {
+                $line = $cue;
+            }
+        }
+
+        return $line !== null && $line['start'] >= $wordBefore['end'] - EdgeTimings::SENTENCE_START_SLACK
+            && preg_match('/^\s*(?:…|\.{2,})/u', $line['text']) !== 1
+            && (self::opensWithACapital($line['text']) || ($before !== null && self::closesSentenceOrPrayer($before['text'])))
+            && $levels !== null && ($levels->quietBetween($wordBefore['end'], $time)
+                || ($levels->quietBetween($wordBefore['start'], $time) && $levels->quietThroughout($wordBefore['start'], $time)));
     }
 
     /**
@@ -120,20 +154,23 @@ final class SentenceStart
             }
         }
 
-        return $before !== null && $after !== null && self::closesSentence($before['text']) && preg_match('/^\s*["\'\x{201C}\x{2018}]?\p{Lu}/u', $after['text']) === 1;
+        return $before !== null && $after !== null && self::closesSentence($before['text']) && self::opensWithACapital($after['text']);
     }
 
     /**
-     * Whether the transcript's first line from a time on follows a pause of {@see EdgeTimings::SENTENCE_START_LONG_PAUSE}.
+     * Whether the transcript has a line of its own between a sentence's start and the detected one, begun after the line
+     * before it had finished: 1259's "It's great going on holiday, isn't it?". A line that runs straight on from the one
+     * before it is the item before still speaking (1137's "…as soon as | possible.").
      *
      * @param  list<array{start: float, end: float, text: string}>  $cues
      */
-    public static function opensAfterALongPause(array $cues, float $time): bool
+    public static function opensItsOwnLineBefore(array $cues, float $time, float $detectedStart): bool
     {
-        $starts = array_column(array_filter($cues, static fn (array $cue): bool => $cue['start'] >= $time - EdgeTimings::SENTENCE_START_SLACK), 'start');
+        $starts = array_column(array_filter($cues, static fn (array $cue): bool => $cue['start'] >= $time - EdgeTimings::SENTENCE_START_SLACK
+            && $cue['start'] < $detectedStart - EdgeTimings::SENTENCE_START_SLACK), 'start');
         $ends = $starts === [] ? [] : array_column(array_filter($cues, static fn (array $cue): bool => $cue['start'] < min($starts)), 'end');
 
-        return $ends !== [] && min($starts) - max($ends) >= EdgeTimings::SENTENCE_START_LONG_PAUSE;
+        return $ends !== [] && min($starts) - max($ends) > EdgeTimings::SENTENCE_START_SLACK;
     }
 
     /**
@@ -177,6 +214,11 @@ final class SentenceStart
         $tokens = TranscriptCueEvidence::tokens($text);
 
         return self::closesSentence($text) || end($tokens) === 'amen';
+    }
+
+    private static function opensWithACapital(string $text): bool
+    {
+        return preg_match('/^\s*["\'\x{201C}\x{2018}]?\p{Lu}/u', $text) === 1;
     }
 
     public static function closesSentence(string $text): bool

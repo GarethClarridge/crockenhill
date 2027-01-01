@@ -13,7 +13,6 @@ use App\Mail\ManualReviewRequired;
 use App\Models\LivestreamSegment as LivestreamSegmentModel;
 use App\Models\MediaProcessingLog;
 use App\Models\Sermon;
-use App\Services\HistoricMedia\HistoricProcessingThroughput;
 use App\Services\Media\Video\VideoSegmentationService;
 use App\Services\Processing\MediaProcessingRunTransitionService;
 use App\Services\Processing\ProcessingNotificationRouter;
@@ -126,14 +125,11 @@ class AnalyzeSegments implements ShouldQueue
                 'trace' => $e->getTraceAsString(),
             ]);
 
-            $processingRunTransitions->markAsFailed($this->processingLog, 'Segment analysis failed: '.$e->getMessage());
             $processingStepTransitions->markAsFailed(
                 $this->processingLog->processing_id,
                 ProcessingStep::AnalyzingSegments->value,
                 'Segment analysis failed: '.$e->getMessage(),
             );
-
-            // Cleanup will be handled by the chain failure handler
 
             throw $e;
         }
@@ -233,17 +229,8 @@ class AnalyzeSegments implements ShouldQueue
      * silence, so the run stops here: TranscribeFullService and
      * DetectServiceStructure would have nothing to read.
      *
-     * An uploaded recording is held for the operator, who is told once and may
-     * have a copy with sound; the file is kept as a failed run's is.
-     *
-     * A historic one is a copy of an archive that has nothing better, so its
-     * run is excluded, not failed. CleanupTemporaryFiles is dispatched
-     * directly — mirroring PrepareSectionPublicationCandidates's standalone
-     * completion path — rather than relying on every downstream job (through
-     * ExtractSermon, which requires a resolvable sermon baseline) to notice
-     * and skip itself. Cleanup's own completion logic then marks the run
-     * Completed, matching every other run that legitimately found nothing to
-     * extract.
+     * The run is held for the operator, who is told once and may have a copy with sound; the file is
+     * kept as a failed run's is. An archive recording with nothing better is excluded by hand.
      *
      * @param  array{frame_count: int, rms_log_path: string}  $silenceEvidence
      */
@@ -274,20 +261,9 @@ class AnalyzeSegments implements ShouldQueue
             'evidence' => $evidence,
         ]);
 
-        if ($this->processingLog->historic_import_operation_id === null) {
-            $this->keepConfirmedSermonRecord();
-            $this->holdSilentRecording($processingRunTransitions);
-        } else {
-            $this->processingLog->putSilentAudioExclusion($evidence);
-            $this->keepConfirmedSermonRecord();
-
-            app(ProcessingNotificationRouter::class)->suppressIfHistoric(
-                $this->processingLog,
-                'excluded_source_audio_silent',
-                'warning',
-                $evidence,
-            );
-        }
+        $this->processingLog->writeProcessingMetadata(static fn (array $metadata): array => [...$metadata, 'silent_source' => $evidence]);
+        $this->keepConfirmedSermonRecord();
+        $this->holdSilentRecording($evidence, $processingRunTransitions);
 
         $processingStepTransitions->markAsCompleted(
             $this->processingLog->processing_id,
@@ -296,14 +272,10 @@ class AnalyzeSegments implements ShouldQueue
         );
 
         $this->chained = [];
-
-        if ($this->processingLog->isExcludedSilentAudio()) {
-            CleanupTemporaryFiles::dispatch($this->processingLog)
-                ->onQueue(app(HistoricProcessingThroughput::class)->queueForClass(CleanupTemporaryFiles::class));
-        }
     }
 
-    private function holdSilentRecording(MediaProcessingRunTransitionService $processingRunTransitions): void
+    /** @param  array<string, mixed>  $evidence */
+    private function holdSilentRecording(array $evidence, MediaProcessingRunTransitionService $processingRunTransitions): void
     {
         $reason = sprintf(
             'The recording is silent from start to end, so there is nothing to process. Check the sound feed and upload a copy with sound. This copy is kept for %d days.',
@@ -314,7 +286,7 @@ class AnalyzeSegments implements ShouldQueue
             $this->processingLog,
             MediaProcessingLog::EXCLUSION_REASON_SOURCE_AUDIO_SILENT,
             $reason,
-        )) {
+        ) || app(ProcessingNotificationRouter::class)->suppressIfHistoric($this->processingLog, 'held_source_audio_silent', 'warning', $evidence)) {
             return;
         }
 
@@ -421,12 +393,5 @@ class AnalyzeSegments implements ShouldQueue
                 'Segment analysis failed after '.$this->tries.' attempts: '.$exception->getMessage(),
             );
         }
-
-        app(MediaProcessingRunTransitionService::class)->markAsFailed(
-            $this->processingLog,
-            'Segment analysis failed after '.$this->tries.' attempts: '.$exception->getMessage()
-        );
-
-        // Cleanup will be handled by the chain failure handler
     }
 }

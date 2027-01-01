@@ -43,14 +43,4 @@ class RequiredMediaOutputs
     {
         return $this->mainOutputKind($run)->hasVideo();
     }
-
-    /**
-     * Whether a frame-grabbed thumbnail applies. A sermon cut as audio has no
-     * frame to grab; it uses the presentation fallback, and any stored artwork
-     * an incumbent already has is kept.
-     */
-    public function requiresVideoThumbnail(MediaProcessingLog $run): bool
-    {
-        return $this->requiresMainVideo($run);
-    }
 }

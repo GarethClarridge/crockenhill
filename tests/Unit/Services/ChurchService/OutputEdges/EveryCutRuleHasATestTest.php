@@ -10,6 +10,7 @@ use App\Services\ChurchService\OutputEdges\OutputPasses\AnswerIdentity;
 use App\Services\ChurchService\OutputEdges\OutputPasses\AudibleCueOpenings;
 use App\Services\ChurchService\OutputEdges\OutputPasses\DeadFeedOpeningCheck;
 use App\Services\ChurchService\OutputEdges\OutputPasses\DependentOpening;
+use App\Services\ChurchService\OutputEdges\OutputPasses\OpeningQuiet;
 use App\Services\ChurchService\OutputEdges\OutputPasses\OperatorEdges;
 use App\Services\ChurchService\OutputEdges\OutputPasses\OutOfDeadFeed;
 use App\Services\ChurchService\OutputEdges\OutputPasses\PastTheSongsLastNote;
@@ -18,8 +19,10 @@ use App\Services\ChurchService\OutputEdges\OutputPasses\SentenceStarts;
 use App\Services\ChurchService\OutputEdges\OutputPasses\SentenceTheRecordingJoins;
 use App\Services\ChurchService\OutputEdges\OutputPasses\SongChangeDip;
 use App\Services\ChurchService\OutputEdges\OutputPasses\SongsMusic;
+use App\Services\ChurchService\OutputEdges\OutputPasses\SpokenOpening;
 use App\Services\ChurchService\OutputEdges\OutputPasses\UnresolvedIntervals;
 use App\Services\ChurchService\OutputEdges\SongEnds\AgreedSpeech;
+use App\Services\ChurchService\OutputEdges\SongEnds\LastNote;
 use App\Services\ChurchService\OutputEdges\SongEnds\PlannedSongEvidence;
 use App\Services\ChurchService\OutputEdges\SongEnds\SilenceOrSpeech;
 use App\Services\ChurchService\OutputEdges\SongEnds\SongCutBefore;
@@ -29,9 +32,12 @@ use App\Services\ChurchService\OutputEdges\SongEnds\SongFade;
 use App\Services\ChurchService\OutputEdges\SongEnds\SoundDiesAway;
 use App\Services\ChurchService\OutputEdges\SongEnds\SpeechAfterSong;
 use App\Services\ChurchService\OutputEdges\SongEnds\SpeechOverMusic;
+use App\Services\ChurchService\OutputEdges\SongEnds\SpokenOutroRemoval;
+use App\Services\ChurchService\OutputEdges\SongEnds\SpokenOutroSearch;
 use App\Services\ChurchService\OutputEdges\SongEnds\SungWords;
 use App\Services\ChurchService\OutputEdges\SongEnds\TailSpeech;
 use App\Services\ChurchService\OutputEdges\SongEnds\VoiceLeftAtEnd;
+use App\Services\ChurchService\OutputEdges\SpokenEnds\ClosingSongAnnouncement;
 use App\Services\ChurchService\OutputEdges\SpokenEnds\KeptLine;
 use App\Services\ChurchService\OutputEdges\SpokenEnds\LastLineSounds;
 use App\Services\ChurchService\OutputEdges\SpokenEnds\LastWordSounds;
@@ -48,6 +54,7 @@ use App\Services\ChurchService\OutputEdges\WordEdges\HeardOpening;
 use App\Services\ChurchService\OutputEdges\WordEdges\HeardStart;
 use App\Services\ChurchService\OutputEdges\WordEdges\OpeningInvitation;
 use App\Services\ChurchService\OutputEdges\WordEdges\OpeningSentenceTail;
+use App\Services\ChurchService\OutputEdges\WordEdges\ReadingHandover;
 use App\Services\ChurchService\OutputEdges\WordEdges\SentenceCheckedEdge;
 use App\Services\ChurchService\OutputEdges\WordEdges\SmearedStart;
 use App\Services\ChurchService\OutputEdges\WordEdges\SongOpeningSentence;
@@ -74,6 +81,8 @@ use Tests\Integration\Services\ChurchService\WideOutputEdgeWindowsTest;
 use Tests\Integration\Services\ChurchService\WordTimedOutputEdgesTest;
 use Tests\Unit\Services\ChurchService\PrepareOutputEdgeEvidenceTest;
 use Tests\Unit\Services\ChurchService\SongEndFadeSpeechTest;
+use Tests\Unit\SpokenOutroRemovalTest;
+use Tests\Unit\SpokenOutroSearchTest;
 
 /**
  * Every rule of the cut planner is guarded by a test that fails when the rule does nothing.
@@ -92,9 +101,11 @@ class EveryCutRuleHasATestTest extends TestCase
         AudibleCueOpenings::class => [WordTimedOutputEdgesTest::class, 'an_early_spoken_cue_keeps_its_audible_opening'],
         DeadFeedOpeningCheck::class => [RuledEndingsRegressionTest::class, 'an_opening_mic_check_can_be_removed_without_losing_the_sermon_introduction'],
         DependentOpening::class => [WordTimedOutputEdgesTest::class, 'a_song_drops_only_a_matching_non_looping_linking_announcement'],
+        OpeningQuiet::class => [WordTimedOutputEdgesTest::class, 'a_talk_that_opens_on_a_long_silence_starts_just_ahead_of_the_voice'],
         OperatorEdges::class => [OperatorOutputEdgeTest::class, 'an_end_set_by_ear_is_not_moved_by_word_timings'],
         OutOfDeadFeed::class => [SongEndEdgesCandidateTest::class, 'only_a_verified_zero_prefix_moves_the_song_start'],
         PastTheSongsLastNote::class => [WordTimedOutputEdgesTest::class, 'a_spoken_start_waits_for_the_songs_last_note_to_die_away'],
+        SpokenOpening::class => [WordTimedOutputEdgesTest::class, 'a_detached_opening_uses_verified_denoised_speech_when_the_first_line_is_stretched'],
         RecordingEnd::class => [SongEndEdgesTest::class, 'a_section_ending_just_past_the_source_is_planned_to_the_source_end'],
         SentenceStarts::class => [WordTimedOutputEdgesTest::class, 'a_spoken_start_does_not_open_on_the_item_before_it'],
         SentenceTheRecordingJoins::class => [RuledEndingsRegressionTest::class, 'a_start_at_the_recordings_opening_is_not_moved_into_the_sentence_it_joins'],
@@ -102,6 +113,7 @@ class EveryCutRuleHasATestTest extends TestCase
         SongsMusic::class => [SongEndEdgesTest::class, 'a_song_opens_on_the_introduction_its_start_left_out'],
         UnresolvedIntervals::class => [UnresolvedIntervalInBothOutputsTest::class, 'an_interval_recovery_left_without_words_is_in_the_neighbouring_output_but_not_the_song'],
         AgreedSpeech::class => [SongEndEdgesTest::class, 'a_song_whose_outro_runs_under_the_talking_ends_when_the_outro_dies_with_the_talking_taken_out'],
+        LastNote::class => [SongEndEdgesTest::class, 'a_song_keeps_its_last_note_up_to_the_talking'],
         PlannedSongEvidence::class => [PrepareOutputEdgeEvidenceTest::class, 'song_end_cuts_include_a_tail_ends_replaced_cut'],
         SilenceOrSpeech::class => [SongEndEdgesTest::class, 'speech_already_begun_keeps_the_earlier_end_even_with_tail_stems'],
         SongCutBefore::class => [SongEndEdgesTest::class, 'a_spoken_part_after_a_song_starts_once_the_songs_sound_stops'],
@@ -111,9 +123,12 @@ class EveryCutRuleHasATestTest extends TestCase
         SoundDiesAway::class => [SongEndEdgesTest::class, 'a_song_ends_once_its_sound_has_died_away_before_the_cut'],
         SpeechAfterSong::class => [RuledEndingsRegressionTest::class, 'a_reading_after_a_song_does_not_use_its_last_lyric_as_the_speech_onset'],
         SpeechOverMusic::class => [RuledEndingsRegressionTest::class, 'song_ends_distinguish_held_words_from_the_following_speech'],
+        SpokenOutroRemoval::class => [SpokenOutroRemovalTest::class, 'the_shared_planner_can_remove_the_entire_confirmed_return'],
+        SpokenOutroSearch::class => [SpokenOutroSearchTest::class, 'the_shared_planner_can_follow_the_agreed_phrase_to_the_measured_return'],
         SungWords::class => [RuledEndingsRegressionTest::class, 'a_next_song_keeps_its_start_when_the_previous_song_ended_at_speech'],
         TailSpeech::class => [SongEndEdgesTest::class, 'without_lyrics_or_a_second_decode_the_tail_cut_stands'],
         VoiceLeftAtEnd::class => [SongEndEdgesTest::class, 'voice_left_before_a_silence_cut_is_taken_out_without_moving_the_cut'],
+        ClosingSongAnnouncement::class => [WordTimedOutputEdgesTest::class, 'a_talk_ends_before_a_bare_song_announcement'],
         KeptLine::class => [SpokenEndBesideSongTest::class, 'a_kept_line_not_heard_at_its_cue_ends_where_a_later_copy_of_it_is_heard'],
         LastLineSounds::class => [WordTimedOutputEdgesTest::class, 'a_spoken_end_no_decode_places_leaves_tail_room_after_its_line'],
         LastWordSounds::class => [WordTimedOutputEdgesTest::class, 'a_spoken_end_keeps_its_last_word_whole'],
@@ -131,6 +146,7 @@ class EveryCutRuleHasATestTest extends TestCase
         OpeningInvitation::class => [WordTimedOutputEdgesTest::class, 'a_start_moved_inward_keeps_an_opening_invitation_and_never_opens_inside_a_sentence'],
         OpeningSentenceTail::class => [WordTimedOutputEdgesTest::class, 'a_fragment_the_recording_opens_on_is_not_recovered'],
         SentenceCheckedEdge::class => [SpokenEdgeSentenceCheckTest::class, 'an_agreed_move_keeps_a_split_thought_whole'],
+        ReadingHandover::class => [WordTimedOutputEdgesTest::class, 'a_reading_can_leave_the_handover_with_the_previous_item'],
         SmearedStart::class => [JoinStartPlacementTest::class, 'a_start_over_a_smeared_first_word_begins_at_the_word_not_the_smear'],
         SongOpeningSentence::class => [RuledEndingsRegressionTest::class, 'a_song_start_inside_an_announcement_moves_after_its_sentence'],
         SongStartSentence::class => [RuledEndingsRegressionTest::class, 'a_song_start_inside_an_announcement_moves_after_its_sentence'],

@@ -57,7 +57,6 @@ final class HistoricImportTargetFingerprint
             ],
             'configuration' => [
                 'public_service_cutoff' => config('church.services.public_from'),
-                'service_structure_mode' => config('media-processing.service_structure.mode'),
                 'transcription_service' => config('media-processing.transcription.service'),
             ],
         ];

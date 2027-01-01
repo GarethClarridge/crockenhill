@@ -7,6 +7,7 @@ namespace App\Jobs;
 use App\Data\SermonCreationOptions;
 use App\Data\ServiceSermonAbsence;
 use App\Enums\ProcessingStep;
+use App\Enums\TalkType;
 use App\Models\HistoricImportNestedJob;
 use App\Models\MediaProcessingLog;
 use App\Models\Sermon;
@@ -15,6 +16,7 @@ use App\Services\Processing\MediaProcessingRunTransitionService;
 use App\Services\Processing\ProcessingRunOrchestrator;
 use App\Services\Processing\RequiredMediaOutputs;
 use App\Services\Sermon\BetterSermonRecording;
+use App\Services\Sermon\PublicSermonProtection;
 use App\Services\Sermon\SermonCreationService;
 use App\Traits\ChecksCancellation;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -55,7 +57,17 @@ class SubmitToProcessing implements ShouldQueue
                 'audio_path' => $this->processingLog->audio_file_path,
             ]);
 
-            if ($this->concludeWithoutSermon() || $this->concludeWithAdoptedSermon()) {
+            if ($this->concludeWithoutSermon()) {
+                return;
+            }
+
+            if (app(PublicSermonProtection::class)->hold($this->processingLog)) {
+                $this->chained = [];
+
+                return;
+            }
+
+            if ($this->concludeWithAdoptedSermon()) {
                 return;
             }
 
@@ -197,11 +209,7 @@ class SubmitToProcessing implements ShouldQueue
                 'sermon_id' => $sermonId,
                 // The run stays at this step until StoreSermonVideo finishes, so a retry stores the video.
                 'current_step' => $storesVideo ? ProcessingStep::SermonSubmitted->value : ProcessingStep::Transcription->value,
-                'processing_metadata' => array_merge(
-                    $this->processingLog->processing_metadata?->toArray() ?? [],
-                    ['sermon_creation_completed_at' => now()->toISOString()]
-                ),
-            ]);
+            ], static fn (array $metadata): array => [...$metadata, 'sermon_creation_completed_at' => now()->toISOString()]);
 
             Log::info('Sermon creation from livestream completed', [
                 'processing_id' => $this->processingLog->processing_id,
@@ -217,10 +225,6 @@ class SubmitToProcessing implements ShouldQueue
                 'trace' => $e->getTraceAsString(),
             ]);
 
-            $processingRunTransitions->markAsFailed($this->processingLog, 'Sermon creation from livestream failed: '.$e->getMessage());
-
-            // Cleanup will be handled by the chain failure handler
-
             throw $e;
         }
     }
@@ -232,13 +236,6 @@ class SubmitToProcessing implements ShouldQueue
             'error' => $exception->getMessage(),
             'attempts' => $this->attempts(),
         ]);
-
-        app(MediaProcessingRunTransitionService::class)->markAsFailed(
-            $this->processingLog,
-            'Sermon creation from livestream failed after '.$this->tries.' attempts: '.$exception->getMessage()
-        );
-
-        // Cleanup will be handled by the chain failure handler
     }
 
     /**
@@ -318,6 +315,7 @@ class SubmitToProcessing implements ShouldQueue
         return $sermon->fresh() ?? $sermon;
     }
 
+    /** The sermon this run already made. Its talks are saved as sermons too, and may come first (32823). */
     private function resolveExistingLivestreamSermon(): ?Sermon
     {
         $existingSermon = $this->processingLog->sermon;
@@ -328,6 +326,7 @@ class SubmitToProcessing implements ShouldQueue
 
         return Sermon::query()
             ->where('livestream_processing_id', $this->processingLog->processing_id)
+            ->where('content_type', TalkType::Sermon)
             ->latest('id')
             ->first();
     }

@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace App\Livewire\Admin\Users;
 
+use App\Actions\UpdateMemberList;
 use App\Livewire\Traits\WithAdminSave;
 use App\Livewire\Traits\WithNotifications;
 use App\Models\User;
+use App\Services\Members\MemberAccess;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\Rules\Password;
 use Illuminate\View\View;
@@ -61,7 +63,7 @@ class EditUser extends Component
         $this->user = $user;
         $this->name = $user->name;
         $this->email = $user->email;
-        $this->isAdmin = $user->is_admin;
+        $this->isAdmin = app(MemberAccess::class)->isOrWillBeAdmin($user);
     }
 
     /**
@@ -82,13 +84,22 @@ class EditUser extends Component
         $validated = $this->validate();
         $changePassword = $this->changePassword;
 
+        if ($validated['isAdmin'] && ! app(MemberAccess::class)->mayBeAdmin($validated['email'])) {
+            $this->addError('isAdmin', 'Only somebody on the members\' list can be an admin. Add their address there first.');
+
+            return;
+        }
+
+        $emailChanged = $this->user->email !== $validated['email'];
+
         $this->adminSave(
             save: function () use ($validated, $changePassword): array {
+                $oldEmail = $this->user->email;
+                $oldIsAdmin = app(MemberAccess::class)->isOrWillBeAdmin($this->user);
+                $newIsAdmin = (bool) $validated['isAdmin'];
+
                 $this->user->name = $validated['name'];
                 $this->user->email = $validated['email'];
-
-                $oldIsAdmin = $this->user->is_admin;
-                $newIsAdmin = (bool) $validated['isAdmin'];
 
                 // Set sensitive attributes via explicit assignment to bypass mass-assignment protection
                 $this->user->is_admin = $newIsAdmin;
@@ -98,6 +109,14 @@ class EditUser extends Component
                 }
 
                 $this->user->save();
+
+                // What the form says now replaces any decision still waiting on the members' list.
+                $updateMemberList = app(UpdateMemberList::class);
+                $updateMemberList->setAdmin($this->user->email, $newIsAdmin);
+
+                if ($oldEmail !== $this->user->email) {
+                    $updateMemberList->setAdmin($oldEmail, false);
+                }
 
                 if ($oldIsAdmin === $newIsAdmin) {
                     return ['target_user_id' => $this->user->id];
@@ -113,7 +132,16 @@ class EditUser extends Component
             logAction: 'User admin status changed via edit form',
         );
 
-        $this->success('User updated');
+        if ($changePassword && $this->user->is(auth()->user())) {
+            // Keeps this session open: a new password ends every session that still holds the old one.
+            auth()->setUser($this->user);
+        }
+
+        if ($emailChanged) {
+            $this->user->sendEmailVerificationNotification();
+        }
+
+        $this->success($emailChanged ? 'User updated. They must confirm the new address before they can use the members\' area.' : 'User updated');
         $this->changePassword = false;
         $this->password = '';
         $this->passwordConfirmation = '';

@@ -150,9 +150,9 @@ class StoreSermonVideo implements ShouldQueue
             ])->save();
         }
 
-        app(MediaProcessingRunTransitionService::class)->markAsFailed(
+        // The chain has failed the run; a retry starts from the storage.
+        app(MediaProcessingRunTransitionService::class)->updateStep(
             $this->processingLog->fresh() ?? $this->processingLog,
-            'Sermon video upload failed after '.$this->tries.' attempts: '.$exception->getMessage(),
             ProcessingStep::SermonSubmitted->value,
         );
     }

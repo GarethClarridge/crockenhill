@@ -47,11 +47,6 @@ class AuditBackfillsCommand extends Command
                     $report['songs_catalogue_missing'] ? 'yes' : 'no',
                     'service-tracking:sync-songs',
                 ],
-                [
-                    'Eligible preachers without an active speaker profile',
-                    $report['speaker_profiles_missing'] ? 'yes' : 'no',
-                    'speaker-profiles:bootstrap',
-                ],
             ]
         );
 
@@ -86,7 +81,6 @@ class AuditBackfillsCommand extends Command
      *     songs_missing_praise_numbers: int,
      *     song_link_drift: int,
      *     songs_catalogue_missing: bool,
-     *     speaker_profiles_missing: bool,
      *     sermons_missing_scripture_passage: int
      * }
      */
@@ -97,7 +91,6 @@ class AuditBackfillsCommand extends Command
             'songs_missing_praise_numbers' => 0,
             'song_link_drift' => 0,
             'songs_catalogue_missing' => false,
-            'speaker_profiles_missing' => false,
             'sermons_missing_scripture_passage' => 0,
         ];
     }

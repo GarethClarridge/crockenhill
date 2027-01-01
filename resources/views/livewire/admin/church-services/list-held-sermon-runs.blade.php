@@ -1,6 +1,6 @@
 <x-admin.list-shell
     title="Held for sermon review"
-    description="{{ $total }} held {{ Str::plural('run', $total) }}, oldest service first. Each is stopped until its question is answered: a segment choice on the run, anything else on its service page."
+    description="{{ $total }} held {{ Str::plural('run', $total) }}, oldest service first. Each is stopped until its question is answered: a choice on the run, anything else on its service page."
     :paginator="$runs"
     itemsName="held run"
 >
@@ -68,6 +68,10 @@
                                         Service
                                     </x-button>
                                 @endif
+                            @elseif($run->reason_code === \App\Models\MediaProcessingLog::REVIEW_REASON_SERMON_REPLACEMENT)
+                                <x-button :link="route('admin.recordings.sermon-segment', $run->processing_id)" variant="primary" size="xs" icon="arrow-right" iconPosition="trailing" inline>
+                                    Choose which recording to use
+                                </x-button>
                             @else
                                 @if($run->church_service_id !== null)
                                     <x-button :link="route('admin.services.show', $run->church_service_id)" variant="primary" size="xs" icon="arrow-right" iconPosition="trailing" inline>

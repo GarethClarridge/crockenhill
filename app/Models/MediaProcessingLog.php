@@ -13,6 +13,7 @@ use App\Data\ChurchServiceTranscript;
 use App\Data\HistoricStagingContext;
 use App\Data\ProcessingMetadata;
 use App\Data\ProcessingMetadataCast;
+use App\Data\RecordedParts;
 use App\Data\SermonAnalysis;
 use App\Data\SermonAnalysisCast;
 use App\Data\ServiceSermonAbsence;
@@ -39,6 +40,7 @@ use App\Services\Processing\ProcessingRunOrchestrator;
 use App\Services\Processing\SermonMetadataIntegrationService;
 use App\Services\Sermon\BetterSermonRecording;
 use App\Services\Sermon\SermonCandidateConfidenceService;
+use App\Support\MediaAssetPath;
 use App\Support\MediaProcessingVersion;
 use App\Support\ServiceArtifactDisk;
 use Database\Factories\MediaProcessingLogFactory;
@@ -50,6 +52,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
@@ -94,6 +97,7 @@ use InvalidArgumentException;
  * @property string|null $queue_name
  * @property string|null $job_id
  * @property int|null $attempt_count
+ * @property int $chain_attempt
  * @property Carbon|null $started_at
  * @property Carbon|null $completed_at
  * @property bool $is_degraded_completion
@@ -112,6 +116,9 @@ class MediaProcessingLog extends Model
 {
     /** @use HasFactory<MediaProcessingLogFactory> */
     use HasFactory;
+
+    /** `processing_metadata` key: the files the recording was uploaded in, when there was more than one. */
+    public const RECORDED_PARTS_KEY = 'recorded_parts';
 
     public const VIDEO_PROCESSING_MODE_FULL_VIDEO = 'full_video';
 
@@ -138,6 +145,9 @@ class MediaProcessingLog extends Model
      * sample in its log is digital silence. See {@see isExcludedSilentAudio()}.
      */
     public const EXCLUSION_REASON_SOURCE_AUDIO_SILENT = 'source_audio_silent';
+
+    /** Held until a person chooses whether the recording replaces the sermon its service already has (#1514). */
+    public const REVIEW_REASON_SERMON_REPLACEMENT = 'sermon_replacement_choice';
 
     /**
      * The source recording holds no sermon at all — it captured a different part
@@ -501,7 +511,7 @@ class MediaProcessingLog extends Model
      */
     public function scopeWithUnresolvedReviewObligation(Builder $query): Builder
     {
-        return $query->whereNull('superseded_at')->where(function (Builder $query): void {
+        return $query->where(self::notSupersededUnlessAskingToReplace(...))->where(function (Builder $query): void {
             $query
                 ->whereHas('serviceSections', function (Builder $query): void {
                     $query
@@ -555,6 +565,19 @@ class MediaProcessingLog extends Model
     }
 
     /**
+     * A run waiting to replace its service's sermon gives way to the recording in use, but still has to be answered.
+     *
+     * @param  Builder<MediaProcessingLog>  $query
+     */
+    private static function notSupersededUnlessAskingToReplace(Builder $query): void
+    {
+        $query->whereNull('superseded_at')
+            ->orWhere(fn (Builder $query): Builder => $query
+                ->where('status', ProcessingStatus::Failed->value)
+                ->where('processing_metadata->manual_review->reason_code', self::REVIEW_REASON_SERMON_REPLACEMENT));
+    }
+
+    /**
      * Every held run, including one whose hold recorded no reason: the held-runs page lists it as
      * "Held (older run)" rather than letting it drop out of sight.
      *
@@ -564,7 +587,7 @@ class MediaProcessingLog extends Model
     public function scopeAwaitingManualSermonReview(Builder $query): Builder
     {
         return $query
-            ->whereNull('superseded_at')
+            ->where(self::notSupersededUnlessAskingToReplace(...))
             // An excluded run is terminal: its hold is settled by the exclusion (plan §4.8, F2).
             ->whereNull('processing_metadata->exclusion->reason')
             ->where('status', ProcessingStatus::Failed->value)
@@ -618,6 +641,16 @@ class MediaProcessingLog extends Model
     public function isCancelled(): bool
     {
         return $this->status === ProcessingStatus::Cancelled;
+    }
+
+    /**
+     * Whether what this run makes stays private until it is released, rather than being published at
+     * the end of the run: every run of the import, and any run where the sermon disk only holds media
+     * ({@see MediaAssetPath::holdingDisk()}).
+     */
+    public function resultsAwaitRelease(): bool
+    {
+        return $this->historic_import_operation_id !== null || MediaAssetPath::holdingDisk() !== null;
     }
 
     public function historicImportJobKey(): ?string
@@ -789,6 +822,14 @@ class MediaProcessingLog extends Model
         });
     }
 
+    /** The recorded hash of the sermon transcript this run now holds, or null when none was recorded. */
+    public function recordedTranscriptHash(): ?string
+    {
+        $hash = data_get($this->processing_metadata?->toArray() ?? [], 'transcript_content.hash');
+
+        return is_string($hash) && $hash !== '' ? $hash : null;
+    }
+
     /**
      * Record the transcript that analysis actually consumed.
      *
@@ -904,15 +945,34 @@ class MediaProcessingLog extends Model
     {
         $metadata = $this->processing_metadata?->toArray() ?? [];
 
-        $current = data_get($metadata, 'transcript_content.hash');
+        $current = $this->recordedTranscriptHash();
 
-        if (! is_string($current) || $current === '') {
+        if ($current === null) {
             return false;
         }
 
         $analysed = data_get($metadata, 'analysed_transcript.hash');
 
         return ! is_string($analysed) || $analysed !== $current;
+    }
+
+    /**
+     * The banked analysis, when it is a real one of exactly this text; otherwise null.
+     *
+     * Compared with the text the analysis carries, not with a recorded hash: every analysed run
+     * carries its text, and most were analysed before hashes were recorded. A degraded completion
+     * banks the text too, with nothing worth keeping about it.
+     */
+    public function bankedAnalysisOf(string $transcript): ?SermonAnalysis
+    {
+        $analysis = $this->ai_analysis;
+
+        return $analysis instanceof SermonAnalysis
+            && ! $this->is_degraded_completion
+            && $analysis->hasValidTranscript()
+            && self::hashTranscriptContent($analysis->transcript) === self::hashTranscriptContent($transcript)
+                ? $analysis
+                : null;
     }
 
     /**
@@ -1625,26 +1685,31 @@ class MediaProcessingLog extends Model
      *
      * The mutation receives the fresh array and returns the array to store, so a
      * writer that removes a key expresses that as plainly as one that sets it.
-     * The re-read narrows the window rather than closing it; these writes are
-     * infrequent and sequential within a step, and a genuinely concurrent writer
-     * still needs a column-level merge.
-     *
-     * Public because the writers that still need converting are not all on this
-     * model: roughly thirty job- and service-level sites still read
-     * `processing_metadata`, mutate the array and save a held instance, and each
-     * is the same lost update waiting to happen. They convert to this.
+     * The row stays locked from the read to the save, so two writers at once
+     * each keep the other's part. Every write to a stored run's metadata goes
+     * through here; `ProcessingMetadataWritersTest` refuses a new one that does
+     * not (#1506).
      *
      * @param  callable(array<string, mixed>): array<string, mixed>  $mutate
+     * @param  array<string, mixed>  $attributes  Other columns to save with it
      */
-    public function writeProcessingMetadata(callable $mutate): void
+    public function writeProcessingMetadata(callable $mutate, array $attributes = []): void
     {
-        $stored = $this->exists
-            ? static::query()->whereKey($this->getKey())->first()?->processing_metadata?->toArray()
-            : null;
+        DB::transaction(function () use ($mutate, $attributes): void {
+            $stored = $this->exists
+                ? static::query()->whereKey($this->getKey())->lockForUpdate()->first()
+                : null;
 
-        $metadata = $mutate($stored ?? $this->processing_metadata?->toArray() ?? []);
+            if ($stored !== null) {
+                // Compared with the row rather than with this copy, or a change that puts back what
+                // this copy last read would look like no change and never be saved.
+                $this->original['processing_metadata'] = $stored->getRawOriginal('processing_metadata');
+            }
 
-        $this->forceFill(['processing_metadata' => $metadata])->save();
+            $metadata = $mutate(($stored ?? $this)->processing_metadata?->toArray() ?? []);
+
+            $this->forceFill([...$attributes, 'processing_metadata' => $metadata])->save();
+        });
     }
 
     /**
@@ -1972,18 +2037,6 @@ class MediaProcessingLog extends Model
     }
 
     /**
-     * The evidence recorded alongside a silent-audio exclusion — frame count,
-     * the RMS log path, and (when available) the source file's historic-import
-     * provenance — or null when the run was not excluded.
-     *
-     * @return array<string, mixed>|null
-     */
-    public function silentAudioExclusionEvidence(): ?array
-    {
-        return $this->exclusionEvidence();
-    }
-
-    /**
      * Withdraw this run's exclusion on an operator's word, keeping what was rescinded and why
      * beside the earlier rescissions, so the decision and its reversal both stay on record.
      */
@@ -2011,18 +2064,6 @@ class MediaProcessingLog extends Model
         $evidence = data_get($this->processing_metadata?->toArray() ?? [], 'exclusion.evidence');
 
         return is_array($evidence) ? $evidence : null;
-    }
-
-    /**
-     * Record that this run was excluded because its source audio is
-     * digitally silent, carrying the evidence for the operator to read back
-     * without hand-diagnosing the run.
-     *
-     * @param  array<string, mixed>  $evidence
-     */
-    public function putSilentAudioExclusion(array $evidence): void
-    {
-        $this->putExclusion(self::EXCLUSION_REASON_SOURCE_AUDIO_SILENT, $evidence);
     }
 
     /**
@@ -2255,6 +2296,19 @@ class MediaProcessingLog extends Model
         });
     }
 
+    /**
+     * The files this run's recording was uploaded in, when there was more than one, in playing order.
+     */
+    public function recordedParts(): ?RecordedParts
+    {
+        return RecordedParts::fromArray(data_get($this->processing_metadata?->toArray(), self::RECORDED_PARTS_KEY));
+    }
+
+    public function awaitsJoiningOfParts(): bool
+    {
+        return $this->recordedParts()?->joined === false;
+    }
+
     public function canUseManualSermonReview(): bool
     {
         return $this->usesSegmentationPipeline();
@@ -2302,6 +2356,21 @@ class MediaProcessingLog extends Model
             $this->owner_user_id,
             $this->processing_intent,
         );
+    }
+
+    /**
+     * Why this run failed, for the operator's own pages: the message that is safe to send anywhere,
+     * then what actually went wrong, which can name files and services.
+     */
+    public function operatorFailureMessage(): ?string
+    {
+        $cause = $this->status === ProcessingStatus::Failed
+            ? data_get($this->processing_metadata?->toArray(), 'failure.message')
+            : null;
+
+        return ! is_string($cause) || $cause === '' || $this->requiresManualSermonReview() || str_contains((string) $this->error_message, $cause)
+            ? $this->error_message
+            : trim("{$this->error_message} Cause: {$cause}");
     }
 
     public function processingPipelineProfile(): string
@@ -2352,6 +2421,8 @@ class MediaProcessingLog extends Model
         if (filled($this->source_file_path)) {
             $tempFiles[] = (string) $this->source_file_path;
         }
+
+        array_push($tempFiles, ...($this->recordedParts()?->paths() ?? []));
 
         if (filled($this->enhanced_audio_file_path)) {
             $tempFiles[] = (string) $this->enhanced_audio_file_path;

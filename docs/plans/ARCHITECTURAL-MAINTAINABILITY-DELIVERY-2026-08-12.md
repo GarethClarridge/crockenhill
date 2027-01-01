@@ -1,5 +1,9 @@
 # Architectural Maintainability Delivery Plan
 
+**29 December 2026 · Delivery boundaries.** AM7 and AM15 are delivered. Keep AM3 host
+verification with [#1406](https://github.com/GarethClarridge/crockenhill/issues/1406). The permanent processing changes in [#1431](https://github.com/GarethClarridge/crockenhill/issues/1431) wait for historic closeout.
+Use the [progress table](#progress) for implementation status and the numbered sections for design.
+
 > **Status (checked against the code 2026-12-22; AM8–AM10 and AM15 on 2026-12-24): partly delivered.** See
 > [Progress](#progress).
 >
@@ -21,7 +25,7 @@
 >
 > **AM15 added 2026-11-11** (verified against `52906772a`): the cut planner that turns a service's
 > sections into talk and song outputs, from the code review the maintainer asked for that day.
-> The last corpus-wide round closed on 9 December. AM15 is built and waits to be merged, before the re-cut batch ([#1471](https://github.com/GarethClarridge/crockenhill/issues/1471);
+> The last corpus-wide round closed on 9 December. AM15 was merged on 25 December, before the re-cut batch ([#1471](https://github.com/GarethClarridge/crockenhill/issues/1471);
 > AM-D5, answered 24 December).
 >
 > **AM3 Delivery 1 landed on 2026-12-21 (`86aaca642`), before the first six-service apply. Logs did not yet outlast a
@@ -30,8 +34,8 @@
 > need logs that last through a round and its review. The first round saved them by hand.
 > [Delivery 1b](#delivery-1b--keep-logs-through-a-release) went live on 23 December (#1439). It is still to be shown on the host.
 >
-> **Human authority required:** the maintainer must still decide original-recording retention (AM-D1,
-> [#1408](https://github.com/GarethClarridge/crockenhill/issues/1408)). Every other AM decision is answered or delivered. Production restore, rotation, rollback and startup acceptance checks are operator-run. No
+> **Human authority required:** every AM decision is answered or delivered. AM-D1 was answered on 30
+> December ([#1408](https://github.com/GarethClarridge/crockenhill/issues/1408)); its storage cost still needs the maintainer's yes before an account is created. Production restore, rotation, rollback and startup acceptance checks are operator-run. No
 > production command is authorised by this plan.
 >
 > **No other dependency changes are authorised.** AM14d's removal of Axios and Alpine was approved on
@@ -51,11 +55,12 @@ listed have not started.
 | AM4b | **Delivered by the [deployment plan](DEPLOYMENT-IMPROVEMENTS-2026-12-15.md) D5–D6.** Rollback accepts only recorded releases. The rehearsal is owed ([#1372](https://github.com/GarethClarridge/crockenhill/issues/1372)). |
 | AM5 | **Both deliveries built 2026-12-23** ([#1410](https://github.com/GarethClarridge/crockenhill/issues/1410)). Every title reaches the main layout raw, through `@push('title', $title)`, and is escaped there once. `App\Seo\DocumentHead` names the one event, `resources/js/document-head.js` is the one updater, and each listing sends its whole head once from `render()`. Site Search will use the same event. |
 | AM6 | **Built 2026-12-24** ([#1430](https://github.com/GarethClarridge/crockenhill/issues/1430)). `AdminLivewireComponentsUseTraitTest` records every action a browser can call as changing something or display only. It fails on an unrecorded action, on one that changes something without checking first, and if a non-admin can run one. |
-| AM8–AM10 | **Not started; reviewed 2026-12-24.** [AM8](#findings-of-the-24-december-review) lists what was found. The faults in retries and overlapping jobs are [#1506](https://github.com/GarethClarridge/crockenhill/issues/1506), and the tidying is [#1507](https://github.com/GarethClarridge/crockenhill/issues/1507). |
+| AM7 | **Built 2026-12-25** ([#1425](https://github.com/GarethClarridge/crockenhill/issues/1425)). `media-upload-controller.js` is the one owner of the progress bar, cancelling and the processing stream. Moving the bar sends nothing to the server, and leaving the page during an upload asks first, then stops the transfer. |
+| AM8–AM10 | **AM8's single owner and AM10.1 done 2027-01-01; AM9 and AM10.2 not started.** [AM8](#findings-of-the-24-december-review) lists what was found. The faults in retries and overlapping jobs are [#1506](https://github.com/GarethClarridge/crockenhill/issues/1506), and the tidying is [#1507](https://github.com/GarethClarridge/crockenhill/issues/1507). |
 | AM11 | **Built ([#1415](https://github.com/GarethClarridge/crockenhill/issues/1415)).** A skipped event fails the run and one sync runs at a time. The observation of a real scheduled run is owed after deployment. |
 | AM12 | **Partly done.** Playwright's package and image match, and production PHP is pinned. The image and CI share PHP 8.5 and Node 26, and `VersionMatrixTest` reports drift from the table in `docs/operations/production.md`. Still open: Caddy, MySQL and Redis float on major tags. |
 | AM14 | **Closed 2026-12-23.** The owner approved removing AM14d's two unused packages the same day. See [the decisions](#am14-decisions-2026-12-23-1435). |
-| AM15 | **Built 2026-12-25 on a branch, not merged** ([#1471](https://github.com/GarethClarridge/crockenhill/issues/1471)). All eight steps are done and no cut moved. See [the final replay](#am15-final-replay-25-december-2026). It must reach `master` before the re-cut batch (AM-D5). |
+| AM15 | **Delivered 2026-12-25** ([#1471](https://github.com/GarethClarridge/crockenhill/issues/1471), [#1525](https://github.com/GarethClarridge/crockenhill/pull/1525)). All eight steps are done and no cut moved. See [the final replay](#am15-final-replay-25-december-2026). |
 | EX-J | **Closed 2026-12-23.** R14 and R15 are done and the July plan is archived, so AM6 and AM14a no longer wait for it. |
 
 ## Outcome
@@ -88,7 +93,7 @@ the work it owns, but it does not duplicate executable steps already owned elsew
 | Generic exception capture, Sentry privacy/noise policy and release-tagged error events | [Sentry plan](SENTRY-ERROR-TRACKING.md) | AM3 owns log transport/rotation; AM8 owns terminal state; Sentry Delivery 2 reports only the final owner |
 | Broad PHPStan/config/dependency/test-notice cleanup | [Code-quality plan](CODE-QUALITY-REMEDIATION-2026-07-19.md) | AM9 coordinates with WP2.5 but does not absorb the wider quality backlog |
 | Brand tokens, shared visual components and visual baselines | [Design-system plan](DESIGN-SYSTEM-REFRESH-2026-07-20.md) | AM5 changes metadata behaviour, not visual design |
-| New `/search` behaviour and SEO rules | [Site-search plan](SITE-SEARCH-2026-07-20.md) | Site search consumes AM5's shared head updater instead of creating another one |
+| New `/search` behaviour and SEO rules | [Site-search plan](../archived-plans/SITE-SEARCH-2026-07-20.md) | Site search consumes AM5's shared head updater instead of creating another one |
 | Production source-recording durability, queue timing, logging, generic rollback, runtime versions and startup | This plan | Historic plans may add stricter operation-specific evidence but do not redefine these generic contracts |
 | Permanent processing, transcription, upload and admin-action ownership | This plan | Feature plans consume the settled seams |
 
@@ -131,7 +136,7 @@ Every implementation PR must state which invariant it makes true.
     is the measurement, not the cut. AM15 owns this.
 12. **The historic import only orchestrates the weekly logic (register G30, added 2026-12-24):** shared code does not
     ask whether a run is historic. The import sets the disk, queue, privacy and alerts when it starts a run. A fix is
-    made for every run. [#1503](https://github.com/GarethClarridge/crockenhill/issues/1503) lists today's exceptions. The test it asks for, not yet written, will keep that list from growing.
+    made for every run. [#1503](https://github.com/GarethClarridge/crockenhill/issues/1503) lists the differences. `HistoricImportStaysSeparateTest` lists every shared file that still knows about the import, and keeps that list from growing.
 
 ## Maintainer decisions
 
@@ -140,7 +145,7 @@ default, not permission to assume an answer.
 
 | ID | Decision | Recommendation | Blocks |
 |---|---|---|---|
-| AM-D1 | Are original livestream uploads permanent source evidence, or a recoverability cache with finite retention? | Prefer a finite, explicit retention period after all expected derived assets pass audit, unless the church wants to fund durable private archive storage and tested restores | AM1 |
+| AM-D1 | Are original livestream uploads permanent source evidence, or a recoverability cache with finite retention? | Prefer a finite, explicit retention period after all expected derived assets pass audit, unless the church wants to fund durable private archive storage and tested restores. **Answered 2026-12-30: keep a durable copy elsewhere (archive contract, AM1.2A). It shares a second company's store with the second copy of the live recordings ([#1590](https://github.com/GarethClarridge/crockenhill/issues/1590)). Size and cost are not yet measured or agreed ([#1408](https://github.com/GarethClarridge/crockenhill/issues/1408)).** | AM1 |
 | AM-D2 | What may the normal rollback workflow deploy? | Only the immediately previous successful release; anything older is a database/object restore procedure | AM4b |
 | AM-D3 | Which runtime/build matrix is supported? | PHP 8.4 remains the tested minimum/local runtime, PHP 8.5 the production runtime with production-image smoke coverage, and Node 22 the single frontend build version; pin exact Playwright package/image versions. **Answered 2026-12-23:** CI moves to PHP 8.5 now, local development stays on 8.4 until the historic import is finished, and Node 26 is the build version | AM12 |
 | AM-D4 | Is live production `ServiceStructureMode::Shadow` still used for model/prompt promotion? | Delete runtime Shadow if offline corpus evaluation has replaced it; otherwise retain it with an owner and a named reconsideration *event* (not a calendar date). **Answered 2026-12-24: delete it, and the speaker-naming shadow mode too (register G32, [#1507](https://github.com/GarethClarridge/crockenhill/issues/1507)).** | AM10 |
@@ -164,7 +169,7 @@ a soak, observation window or waiting period that silently blocks everything dow
 | Package | Outcome | Size | Gate |
 |---|---|---:|---|
 | AM0 | Baseline, decisions and invariant test homes | S | — |
-| AM1 | Original recordings have archive/restore or finite-retention proof | L | AM-D1 |
+| AM1 | Original recordings have archive and restore proof | L | AM-D1 answered; cost to agree |
 | AM2 | Queue/subprocess/overlap timing contradictions are impossible | M | — |
 | AM3 | Every production log stream has proved bounded rotation and outlasts a release | M | Delivery 1 landed 2026-12-21 and Delivery 1b 2026-12-23. **1b's proof on the host is owed before the second historic round (FR-D7)** |
 | AM4a | New migrations cannot couple to app code or silently mix DDL/DML | S | — |
@@ -179,7 +184,7 @@ a soak, observation window or waiting period that silently blocks everything dow
 | AM12 | Runtime/build versions are explicit and enforced | M | AM-D3 |
 | AM13 | Container startup cost is independent of retained data size | M | AM3; preferably AM12 |
 | AM14 | Low-priority residue is deleted, fixed or explicitly kept | S slices | Per slice |
-| AM15 | The cut planner is ordered, typed rules over evidence loaded once, with no change to any cut | S + L slices | None left. Built 25 December; merge it before the re-cut batch (AM-D5, register G31) |
+| AM15 | The cut planner is ordered, typed rules over evidence loaded once, with no change to any cut | S + L slices | None left. Merged 25 December, before the re-cut batch (AM-D5, register G31) |
 | EX-H | Historic hooks/compatibility architecture retire | L | External G9/WP10 owner |
 | EX-J | July R13–R15 close and agent guidance is current | M | External July owner |
 
@@ -283,7 +288,10 @@ documented, verified retention predicate.
 5. Extend `ProductionStoragePersistenceTest` (or a focused sibling) so a path cannot be labelled
    permanent/durable without an archive/backup policy, and a temporary path cannot omit retention.
 
-### AM1.2A — Archive implementation (only if AM-D1 chooses archive)
+### AM1.2A — Archive implementation (chosen, 30 December)
+
+The archive goes to the second company chosen for [#1590](https://github.com/GarethClarridge/crockenhill/issues/1590). Price it from the AM1.1 step 1
+measurement before creating the account.
 
 1. Reuse the existing Flysystem/S3-compatible storage stack; no new package. Define a private source
    archive disk/prefix through config and production secrets.
@@ -297,7 +305,7 @@ documented, verified retention predicate.
 5. Add a read-only audit that reports missing/mismatched archive objects without repairing them. If
    this is a recurring operator function, make it a normal command; do not create a one-shot.
 
-### AM1.2B — Finite-retention implementation (only if AM-D1 chooses retention)
+### AM1.2B — Finite-retention implementation (not chosen)
 
 1. Put the duration and deletion predicate in configuration; app code uses `config()`, not `env()`.
 2. Extend the existing media cleanup command/service rather than creating a second scheduler path.
@@ -665,6 +673,30 @@ server round trips.
 
 ## AM8 — One terminal media-processing failure owner
 
+**Ownership done 1 January 2027, before the five-service test** (the maintainer's decision; the gate below no longer applies to it).
+`ProcessingRunFailureHandler` alone decides that a started run has failed, for every kind of run. A job records its own step and
+throws. The run keeps the message that is safe to send in `error_message` and the real cause in the `failure` block of its
+metadata, which the admin pages show. Each attempt at a run is reported once. `RunFailureHasOneOwnerTest` covers
+recovery, exhaustion, a stopped worker, cancellation, review holds and a repeated callback, and refuses a job that fails its run itself.
+Two callers outside the jobs still fail a run that never started: the upload page, and the orchestrator when nothing was queued.
+The G12 follow-up below is [#1631](https://github.com/GarethClarridge/crockenhill/issues/1631).
+
+### Processing regression checks for [#1431](https://github.com/GarethClarridge/crockenhill/issues/1431), [#1506](https://github.com/GarethClarridge/crockenhill/issues/1506) and [#1514](https://github.com/GarethClarridge/crockenhill/issues/1514)
+
+Use disposable fixtures and fake external services. Capture the run state, related records,
+queued work and notifications before and after each transition. Exercise the same contract
+through the admin and API entry points where both exist.
+
+| Case | Required observation |
+|---|---|
+| Retryable failure then success | A retry is reported only when queued. No terminal alert on recovery. |
+| Exhaustion, timeout or cancellation | One final disposition. A late job cannot overwrite it or issue a second alert. |
+| Concurrent edits and job completion | Each writer keeps unrelated fields and the operator’s edits survive. |
+| Duplicate or corrected upload | Resolve the choice before paid work. Test simultaneous submissions, another service on the same day and a correction with hand edits. Preserve both originals until the owner chooses. |
+| Transcription and structure extraction | Compare saved output and review decisions before and after each extraction. Separate removal of shadow behaviour from moving orchestration. |
+
+Resolve duplicate handling before or with [#1513](https://github.com/GarethClarridge/crockenhill/issues/1513). Keep live reconciliation separate from tests.
+
 **Gate:** wait for historic G9 unless final readiness identifies this as necessary to make rehearsal
 or operation failure evidence correct. Sequence before Sentry Delivery 2 so reporting attaches once
 to the final owner.
@@ -783,13 +815,15 @@ outcomes and proposal comparison are testable without dispatching a job.
 
 ### AM10.1 — Resolve Shadow ownership
 
+**Done 1 January 2027.** Everything listed below is deleted.
+
 **Decided 24 December (AM-D4, register G32): delete it ([#1507](https://github.com/GarethClarridge/crockenhill/issues/1507)).** Production runs `primary`. Shadow compared the
 AI with a method since deleted, so a new recording run in it would get no sections. It asks one model once, where the live
 method combines four answers. None of this machine's 1,377 runs has a Shadow result; production was not queried. What goes:
 `ServiceStructureMode`, `runShadow()`, `detectShadowCandidate()` and the comparison code only they use, the Shadow branches in
 `TranscribeFullService` and `ClassifyServiceAudio`, `StructureShadowReportCommand`, the `mode` and `shadow_model` settings, and their
-tests. The offline evaluation commands stay. Speaker naming's `shadow` mode goes with it: `IdentifySpeaker`,
-`RecheckUnresolvedTalkSpeakers`, `TalkSpeakerService` and its `mode` setting, leaving the on/off switch.
+tests. The offline evaluation commands stay. Speaker naming's `shadow` mode and its `mode` setting went on 25 December,
+leaving the on/off switch.
 
 Steps 1 and 2 below are settled by that decision. Step 3 still applies.
 
@@ -1362,7 +1396,7 @@ times, the same ones both times. Only the order of the fields inside an audit en
 nothing hashes or compares a whole entry. A replay takes about seven minutes with seven workers.
 
 The replay shows that saved evidence gives the same cuts. It does not show the new gathering loop fetching evidence for a new
-recording. The five new services ([#1468](https://github.com/GarethClarridge/crockenhill/issues/1468)) are the first real use of that.
+recording. The five new services ([#1468](https://github.com/GarethClarridge/crockenhill/issues/1468)) were the first real use of that: all five finished on 25 December with no failed jobs.
 
 On the finished code the full suite passes (14,035 tests, 1 skipped), as do Dusk (96) and PHPStan (0 errors).
 

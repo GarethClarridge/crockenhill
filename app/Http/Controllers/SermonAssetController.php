@@ -97,7 +97,7 @@ class SermonAssetController extends Controller
             abort(404, 'Invalid video file path.');
         }
 
-        $disk = $this->assetDisk($sermon, (string) config('media-processing.storage.sermon_disk', 'public'));
+        $disk = $this->assetDisk($sermon, config()->string('media-processing.storage.sermon_disk', 'public'));
 
         if (! Storage::disk($disk)->exists($sermon->video_file_path)) {
             abort(404, 'Video file not found.');
@@ -131,7 +131,7 @@ class SermonAssetController extends Controller
             abort(404, 'Invalid thumbnail file path.');
         }
 
-        $disk = $this->assetDisk($sermon, (string) config('thumbnail-generation.storage.disk', 'public'));
+        $disk = $this->assetDisk($sermon, config()->string('thumbnail-generation.storage.disk', 'public'));
 
         if (! Storage::disk($disk)->exists($sermon->thumbnail_file_path)) {
             abort(404, 'Thumbnail file not found.');
@@ -161,7 +161,7 @@ class SermonAssetController extends Controller
             abort(404, 'Invalid thumbnail file path.');
         }
 
-        $disk = $this->assetDisk($sermon, (string) config('thumbnail-generation.storage.disk', 'public'));
+        $disk = $this->assetDisk($sermon, config()->string('thumbnail-generation.storage.disk', 'public'));
 
         if (! Storage::disk($disk)->exists($plainThumbnailPath)) {
             abort(404, 'Thumbnail file not found.');
@@ -194,7 +194,7 @@ class SermonAssetController extends Controller
             abort(404, 'Invalid thumbnail file path.');
         }
 
-        $disk = $this->assetDisk($sermon, (string) config('thumbnail-generation.storage.disk', 'public'));
+        $disk = $this->assetDisk($sermon, config()->string('thumbnail-generation.storage.disk', 'public'));
 
         if (! Storage::disk($disk)->exists($cardThumbnailPath)) {
             abort(404, 'Thumbnail file not found.');
@@ -227,7 +227,7 @@ class SermonAssetController extends Controller
      * Authorize access to a sermon asset based on content type and exposure policy.
      *
      * Security: Admins have unrestricted access for review. Children's Talk access
-     * is gated by verified email (when not public). Regular sermon video and
+     * is for church members (when not public). Regular sermon video and
      * thumbnail visibility is governed by automated quality assessment and
      * manual visibility overrides.
      */
@@ -245,7 +245,7 @@ class SermonAssetController extends Controller
             abort(404, 'Asset not available.');
         }
 
-        // Security: members-only talk types are gated by verified email.
+        // Security: members-only talk types are for church members.
         // This check takes precedence over other restrictions to ensure proper login redirection.
         if (! $this->exposurePolicy->canAccessType($sermon->content_type, $user)) {
             return redirect()->guest(route('login'));

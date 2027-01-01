@@ -2,7 +2,8 @@
 
 > **Status (2026-07-20): historical.** The shadow wiring check, primary promotion, historic
 > sample, and late-OOS reconcile exercise completed successfully on 2026-07-19. This runbook is
-> retained for its stage summaries and backfill reference; it is no longer an open gate.
+> retained for its stage summaries and backfill reference; it is no longer an open gate. The shadow mode
+> it describes was deleted in January 2027 (#1507); `SERVICE_STRUCTURE_MODE` no longer does anything.
 
 Written 2026-07-18. Step-by-step instructions for the revised promotion gate
 (decision D22) from

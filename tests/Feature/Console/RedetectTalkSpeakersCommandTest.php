@@ -4,11 +4,10 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Console;
 
-use App\Contracts\SpeakerIdentificationInterface;
 use App\Enums\ServiceSectionType;
 use App\Models\MediaProcessingLog;
 use App\Models\ServiceSection;
-use App\Models\SpeakerProfile;
+use App\Services\Preacher\EcapaSpeakerIdentificationService;
 use App\Support\MediaAssetPath;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Storage;
@@ -26,7 +25,7 @@ class RedetectTalkSpeakersCommandTest extends TestCase
     #[Test]
     public function it_withdraws_a_flag_left_by_a_condition_that_has_since_stopped_being_true(): void
     {
-        $this->mock(SpeakerIdentificationInterface::class)->shouldNotReceive('identify');
+        $this->mock(EcapaSpeakerIdentificationService::class)->shouldNotReceive('extractEmbedding');
         Storage::fake(MediaAssetPath::disk());
 
         $section = $this->childrensTalk([
@@ -57,7 +56,7 @@ class RedetectTalkSpeakersCommandTest extends TestCase
     #[Test]
     public function it_leaves_a_scored_open_question_alone_even_though_its_audio_is_gone(): void
     {
-        $this->mock(SpeakerIdentificationInterface::class)->shouldNotReceive('identify');
+        $this->mock(EcapaSpeakerIdentificationService::class)->shouldNotReceive('extractEmbedding');
         Storage::fake(MediaAssetPath::disk());
 
         $section = $this->childrensTalk([
@@ -83,7 +82,7 @@ class RedetectTalkSpeakersCommandTest extends TestCase
     #[Test]
     public function it_writes_nothing_without_the_execute_option(): void
     {
-        $this->mock(SpeakerIdentificationInterface::class)->shouldNotReceive('identify');
+        $this->mock(EcapaSpeakerIdentificationService::class)->shouldNotReceive('extractEmbedding');
         Storage::fake(MediaAssetPath::disk());
 
         $section = $this->childrensTalk([
@@ -103,7 +102,7 @@ class RedetectTalkSpeakersCommandTest extends TestCase
     #[Test]
     public function it_skips_sections_on_superseded_runs(): void
     {
-        $this->mock(SpeakerIdentificationInterface::class)->shouldNotReceive('identify');
+        $this->mock(EcapaSpeakerIdentificationService::class)->shouldNotReceive('extractEmbedding');
         Storage::fake(MediaAssetPath::disk());
 
         $section = $this->childrensTalk([
@@ -127,10 +126,7 @@ class RedetectTalkSpeakersCommandTest extends TestCase
         config([
             'media-processing.speaker_identification.enabled' => true,
             'media-processing.speaker_identification.min_duration' => 30,
-            'media-processing.speaker_identification.provider' => 'null',
         ]);
-
-        SpeakerProfile::factory()->create();
 
         $log = MediaProcessingLog::factory()->livestream()->create(
             $supersededRun ? ['superseded_at' => now()] : []

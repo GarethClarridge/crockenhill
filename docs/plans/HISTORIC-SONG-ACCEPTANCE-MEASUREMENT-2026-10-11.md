@@ -191,3 +191,23 @@ On protocol 8e5cb9ee3, outputs in `storage/scratch/song-acceptance-20261011/` (`
   pooled set in stage 2.
 - **Selection:** settled runs are those that needed no follow-up, so they skew clean (the discovery
   half's settled runs had 0 disagreements in 43 services). Stage 2 holds the harder cases.
+
+### Stage 2 (2026-12-25, after the last round closed)
+
+Same script and protocol commit, outputs in `storage/scratch/song-check-stage2-20261225/`. Read only.
+
+- **Frame:** 93 of 143 services measured (55 in stage 1 and on 11-27). Deferred: 25 (15 with an open question, 10 waiting to be put
+  together again). Excluded: 25 (E1 × 8, E2 × 1, E4 × 16: 14 failed runs and two dates with no run).
+- **M1:** 175 songs named. 162 agree with the workbook and 13 differ. **None of the 13 is a wrong name:**
+  - 1237 and 1224: ruled in stage 1, the pipeline was right.
+  - 1032: the same hymn, entered in the workbook with a tune note.
+  - 945 and 1215, five each: the same recorded hymns, played while the stream was paused, so the pianist's book does not list them (operator, 11-27).
+    Nine are marked as played recordings and make no clip (S18). **One is not: 1215 §2641**, an 18-second piece of "What a Friend We Have in
+    Jesus", still awaiting approval.
+- **Upper bound:** no errors in 175, so at most 1.7% wrong at 95% (rule of three, treating songs as independent).
+- **M2:** no wrong name, so none is unheld. Five song sections have no name.
+- **Left, and why:** the 25 deferred services can only be measured once their questions are answered or their runs processed again. M3
+  (workbook hymns with no clip) and M4 (40 services from 2020 to 2022, by ear) are not done: M4 needs its own listening page.
+- **Starts and ends by ear ([#1470](https://github.com/GarethClarridge/crockenhill/issues/1470), 25 December).** 28 songs drawn at random (seed 1470), as the present rules would cut
+  them. **All 28 starts and 26 of 28 ends are good.** The two ends keep talking: 939 ("then remaining stan…"), which `SongEndOutro::talkingInTheClip()` already holds
+  back from publication, and 2794 ("gents are we"), which nothing held and register E38 now mends. With 28 songs, up to about 1 end in 4 could still be wrong at 95%.

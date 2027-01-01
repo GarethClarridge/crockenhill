@@ -13,9 +13,9 @@ use App\Enums\ServiceSectionType;
 use App\Models\ChurchService;
 use App\Models\MediaProcessingLog;
 use App\Models\ServiceSection;
-use App\Models\SpeakerProfile;
 use App\Services\ChurchService\SectionPublication\TalkReplacementApproval;
 use App\Services\ChurchService\Structure\ServiceStructureValidator;
+use App\Services\Preacher\SpeakerVoiceLibrary;
 use App\Services\Processing\MediaProcessingIdentityResolver;
 use App\Support\BirthdaySong;
 use App\Support\ChurchServiceRunMatcher;
@@ -41,11 +41,12 @@ class ServiceReviewDashboardQuery
     /** @var array<string, ChurchService|null> */
     private array $serviceKeyLookupCache = [];
 
-    private ?bool $hasActiveSpeakerProfiles = null;
+    private ?bool $hasVoiceLibrary = null;
 
     public function __construct(
         private readonly MediaProcessingIdentityResolver $identityResolver,
         private readonly ChurchServiceRunMatcher $runMatcher,
+        private readonly SpeakerVoiceLibrary $voiceLibrary,
     ) {}
 
     /**
@@ -349,7 +350,7 @@ class ServiceReviewDashboardQuery
             && $section->publicationTalkSpeaker() === null
             && ! $section->isWithheldTalk()
             && $section->predictedTalkSpeaker() !== null
-            && $this->hasActiveSpeakerProfiles()
+            && $this->hasVoiceLibrary()
         ) {
             $reasons[] = [
                 'key' => 'speaker_review',
@@ -369,7 +370,7 @@ class ServiceReviewDashboardQuery
         if ($section->publication_status === ServiceSectionPublicationStatus::PendingApproval) {
             $reasons[] = [
                 'key' => 'pending_approval',
-                'label' => 'Pending approval',
+                'label' => isset($section->metadata?->publication->raw['failure']) ? 'Publishing failed' : 'Pending approval',
                 'classes' => 'bg-amber-100 text-amber-800',
             ];
         }
@@ -663,7 +664,7 @@ class ServiceReviewDashboardQuery
                                 self::TalkTypeSettledStatuses,
                             ));
                     })
-                    ->when($this->hasActiveSpeakerProfiles(), function (Builder $query): void {
+                    ->when($this->hasVoiceLibrary(), function (Builder $query): void {
                         $query->orWhere(function (Builder $query): void {
                             $query->where('section_type', ServiceSectionType::ShortTalk->value)
                                 ->whereNotNull('metadata->talk_speaker->predicted')
@@ -727,11 +728,10 @@ class ServiceReviewDashboardQuery
         return filled(data_get($section->metadata?->toArray() ?? [], 'manual_review.song_match_reviewed_at'));
     }
 
-    private function hasActiveSpeakerProfiles(): bool
+    /** Until a confirmed voice is in the library, a talk's prediction could propose nobody. */
+    private function hasVoiceLibrary(): bool
     {
-        return $this->hasActiveSpeakerProfiles ??= SpeakerProfile::query()
-            ->configuredForSpeakerIdentification()
-            ->exists();
+        return $this->hasVoiceLibrary ??= ! $this->voiceLibrary->isEmpty();
     }
 
     /**

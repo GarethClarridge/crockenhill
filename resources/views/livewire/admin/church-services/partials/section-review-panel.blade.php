@@ -7,11 +7,9 @@
     $isTalk = $section->section_type === \App\Enums\ServiceSectionType::ShortTalk;
     $reviewReasons = is_array($panel['reasons'] ?? null) ? $panel['reasons'] : [];
     $boundaryEvidence = $section->metadata?->toArray()['short_talk_boundary'] ?? null;
-    $boundaryTail = is_array($boundaryEvidence['tail'] ?? null) ? $boundaryEvidence['tail'] : [];
     $followingSections = is_array($boundaryEvidence['following_sections'] ?? null)
         ? $boundaryEvidence['following_sections']
         : [];
-    $boundaryTailText = is_string($boundaryTail['text'] ?? null) ? trim($boundaryTail['text']) : '';
     // One question at a time (17 December 2026): the page asks the first open question and shows
     // only the controls that answer it; each answer settles that question alone.
     $openQuestions = $this->openQuestionsFor($section);
@@ -256,18 +254,7 @@
         @endif
 
         @if($isTalk && $question !== $Q::Edge && ! ($panel['audio_url'] || $panel['video_url']))
-            @if(is_array($boundaryEvidence))
-                <h3 class="font-semibold">How the recording ends</h3>
-                @if($boundaryTailText !== '')
-                    <blockquote class="border-l-2 border-gray-300 pl-3">“{{ \Illuminate\Support\Str::length($boundaryTailText) > 280 ? '…'.\Illuminate\Support\Str::substr($boundaryTailText, -280) : $boundaryTailText }}”</blockquote>
-                @endif
-                @if(!empty($followingSections[0]['title']))
-                    <p>Next in the service · {{ $followingSections[0]['title'] }}</p>
-                @endif
-            @endif
-            <x-input label="Where should the talk finish?"
-                    wire:model="sectionEdits.{{ $section->id }}.end_time"
-                    hint="Use minutes:seconds from the service recording. Shortening the clip creates a new version for you to check before publication." />
+            @include('livewire.admin.church-services.partials.talk-ending')
         @endif
     </details>
     @endif

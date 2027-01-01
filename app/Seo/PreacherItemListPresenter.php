@@ -17,8 +17,8 @@ class PreacherItemListPresenter
      */
     public function toItemList(Collection $preachers): array
     {
-        $orgName = (string) config('church.name');
-        $appUrl = (string) config('app.url');
+        $orgName = config()->string('church.name');
+        $appUrl = config()->string('app.url');
         $orgId = $appUrl.'/#organization';
 
         $worksFor = [

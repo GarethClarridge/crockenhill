@@ -248,6 +248,31 @@ class HistoricProcessingResultReadinessServiceTest extends TestCase
         $this->assertContains('Main sermon publication is missing.', $readiness->audit($run->fresh())->reasons);
     }
 
+    /**
+     * 978 (#1505): a mission evening with a song clip and no sermon. The detector's word alone is not enough,
+     * because the output of a missed sermon looks the same.
+     */
+    #[Test]
+    public function a_service_confirmed_to_have_held_no_sermon_owes_none(): void
+    {
+        $service = ChurchService::factory()->create(['occasion_confirmed_at' => null]);
+        $run = MediaProcessingLog::factory()->livestream()->completed()->create([
+            'church_service_id' => $service->id,
+            'sermon_id' => null,
+            'processing_metadata' => ['service_structure' => [
+                'sections' => [],
+                'sermon_absence' => ['occasion' => 'carol_service', 'explanation' => 'Carols by candlelight.'],
+            ]],
+        ]);
+        $readiness = app(HistoricProcessingResultReadinessService::class);
+
+        $this->assertContains('Main sermon publication is missing.', $readiness->audit($run)->reasons);
+
+        $service->forceFill(['occasion_confirmed_at' => now()])->save();
+
+        $this->assertNotContains('Main sermon publication is missing.', $readiness->audit($run->fresh())->reasons);
+    }
+
     /** An excluded run (a rehearsal, a private occasion) is never exported, whatever its metadata holds. */
     #[Test]
     public function an_excluded_run_is_not_exported(): void

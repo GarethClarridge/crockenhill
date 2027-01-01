@@ -8,6 +8,7 @@ use App\Enums\ProcessingStatus;
 use App\Models\MediaProcessingLog;
 use App\Services\Media\Audio\ServiceArtifactStorage;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Storage;
 use PHPUnit\Framework\Attributes\Test;
@@ -280,5 +281,39 @@ class MediaProcessingLogTest extends TestCase
         $this->assertArrayHasKey('processing_id', $rules);
         $this->assertArrayHasKey('processing_type', $rules);
         $this->assertArrayHasKey('status', $rules);
+    }
+
+    #[Test]
+    public function writing_one_part_of_the_metadata_keeps_what_was_stored_since_this_copy_was_read(): void
+    {
+        $held = MediaProcessingLog::factory()->create(['processing_metadata' => ['mine' => 1]]);
+        $held->refresh();
+        MediaProcessingLog::query()->findOrFail($held->id)->writeProcessingMetadata(
+            static fn (array $metadata): array => [...$metadata, 'theirs' => 2],
+        );
+
+        $held->writeProcessingMetadata(
+            static fn (array $metadata): array => [...$metadata, 'mine' => 3],
+            ['current_step' => 'cleanup'],
+        );
+
+        $stored = $held->fresh();
+        $this->assertSame(3, $stored->processing_metadata['mine']);
+        $this->assertSame(2, $stored->processing_metadata['theirs']);
+        $this->assertSame('cleanup', $stored->current_step);
+    }
+
+    #[Test]
+    public function a_write_that_puts_back_what_this_copy_last_read_is_still_saved(): void
+    {
+        $held = MediaProcessingLog::factory()->create(['processing_metadata' => ['mine' => 1]]);
+        $held->refresh();
+        MediaProcessingLog::query()->findOrFail($held->id)->writeProcessingMetadata(
+            static fn (array $metadata): array => [...$metadata, 'manual_review' => ['status' => 'required']],
+        );
+
+        $held->writeProcessingMetadata(static fn (array $metadata): array => Arr::except($metadata, 'manual_review'));
+
+        $this->assertNull($held->fresh()->processing_metadata['manual_review'] ?? null);
     }
 }

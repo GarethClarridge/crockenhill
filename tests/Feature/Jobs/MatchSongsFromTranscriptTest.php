@@ -1733,7 +1733,6 @@ class MatchSongsFromTranscriptTest extends TestCase
     public function it_confirms_an_llm_proposed_song_title_without_rerunning_oos_alignment_in_primary_mode(): void
     {
         config([
-            'media-processing.service_structure.mode' => 'primary',
             'media-processing.song_matching.title_writeback_min_confidence' => 1.0,
         ]);
 
@@ -1799,7 +1798,6 @@ class MatchSongsFromTranscriptTest extends TestCase
     #[Test]
     public function it_flags_a_song_that_stays_unmatched_for_review(): void
     {
-        config(['media-processing.service_structure.mode' => 'primary']);
         Config::set('media-processing.song_matching.ocr_enabled', false);
 
         $log = MediaProcessingLog::factory()->livestream()->pending()->create();

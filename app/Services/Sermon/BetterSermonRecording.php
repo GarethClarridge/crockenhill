@@ -33,8 +33,9 @@ class BetterSermonRecording
         $quality = self::quality($run);
 
         // A run that already made its own sermon keeps it; replacing one is a re-cut's decision.
-        if ($run->church_service_id === null || $quality === null
-            || Sermon::query()->where('livestream_processing_id', $run->processing_id)->exists()) {
+        // A person who chose this recording has settled which is better.
+        if ($run->church_service_id === null || $quality === null || PublicSermonProtection::choseToReplace($run)
+            || Sermon::query()->where('livestream_processing_id', $run->processing_id)->where('content_type', TalkType::Sermon)->exists()) {
             return null;
         }
 
@@ -74,15 +75,14 @@ class BetterSermonRecording
      */
     public function adopt(MediaProcessingLog $run, array $adopted): void
     {
-        $metadata = $run->processing_metadata?->toArray() ?? [];
-        $metadata['sermon_adopted'] = [
+        $record = [
             'sermon_id' => $adopted['sermon']->id,
             'holder_processing_id' => $adopted['holder']->processing_id,
             'holder_quality' => self::quality($adopted['holder']),
             'own_quality' => self::quality($run),
             'adopted_at' => now()->toIso8601String(),
         ];
-        $run->forceFill(['processing_metadata' => $metadata])->save();
+        $run->writeProcessingMetadata(static fn (array $metadata): array => [...$metadata, 'sermon_adopted' => $record]);
     }
 
     /**

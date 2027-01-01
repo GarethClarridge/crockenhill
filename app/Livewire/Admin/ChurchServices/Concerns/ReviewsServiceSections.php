@@ -15,6 +15,7 @@ use App\Enums\SectionReviewQuestion;
 use App\Enums\ServiceSectionType;
 use App\Models\ChurchService;
 use App\Models\ChurchServiceItem;
+use App\Models\MediaProcessingLog;
 use App\Models\Preacher;
 use App\Models\ServiceSection;
 use App\Queries\ServiceReviewDashboardQuery;
@@ -22,6 +23,7 @@ use App\Services\ChurchService\CueSafeExtractionPlan;
 use App\Services\ChurchService\OutputEdgeAnswers;
 use App\Services\ChurchService\OutputEdgeCheck;
 use App\Services\ChurchService\OutputEdgeWordTimings;
+use App\Services\ChurchService\SectionPublication\TalkEndingWords;
 use App\Services\HistoricMedia\HistoricStagingContextRegistry;
 use App\Services\Media\Audio\ServiceArtifactStorage;
 use App\Support\PublicationCandidate;
@@ -98,6 +100,9 @@ trait ReviewsServiceSections
 
     /** @var array<int, array{edge: 'start'|'end', time: float, reason: string}|null> One plan per section per request. */
     private array $refusedEdges = [];
+
+    /** @var array<int, list<array{start: float, end: float, text: string}>> One read per recording per request. */
+    private array $transcriptCues = [];
 
     protected ServiceReviewDashboardQuery $dashboardQuery;
 
@@ -371,15 +376,7 @@ trait ReviewsServiceSections
 
         $log = $section->processingLog;
         $answers = OutputEdgeAnswers::recordsOf($section);
-        $readCues = static fn (): array => app(OutputEdgeWordTimings::class)->cues($log);
-
-        try {
-            $context = $log->historicStagingContext();
-            $cues = $context === null ? $readCues() : app(HistoricStagingContextRegistry::class)->within($context, $readCues);
-        } catch (\Throwable) {
-            $cues = [];
-        }
-
+        $cues = $this->transcriptCuesFor($log);
         $edges = [];
 
         foreach (['start' => (float) $output[0]->start_time, 'end' => (float) $output[count($output) - 1]->end_time] as $edge => $bound) {
@@ -396,6 +393,36 @@ trait ReviewsServiceSections
         $hasAudio = collect(ServiceArtifactStorage::recordedFor($log))->contains(static fn (array $entry): bool => $entry['kind'] === 'audio');
 
         return ['audio_url' => $hasAudio ? route('admin.recordings.service-audio', $log) : null, 'edges' => $edges];
+    }
+
+    /**
+     * The transcript's last lines in the talk's clip, or near its proposed ending when no clip can
+     * be matched to them. Null when there are none to show.
+     *
+     * @return array{recorded: bool, lines: list<array{text: string, crosses: bool}>}|null
+     */
+    public function talkEndingFor(ServiceSection $section): ?array
+    {
+        return TalkEndingWords::for($section, $this->transcriptCuesFor($section->processingLog));
+    }
+
+    /** @return list<array{start: float, end: float, text: string}> Empty when the transcript is missing or unreadable. */
+    private function transcriptCuesFor(MediaProcessingLog $log): array
+    {
+        if (array_key_exists($log->id, $this->transcriptCues)) {
+            return $this->transcriptCues[$log->id];
+        }
+
+        $readCues = static fn (): array => app(OutputEdgeWordTimings::class)->cues($log);
+
+        try {
+            $context = $log->historicStagingContext();
+            $cues = $context === null ? $readCues() : app(HistoricStagingContextRegistry::class)->within($context, $readCues);
+        } catch (\Throwable) {
+            $cues = [];
+        }
+
+        return $this->transcriptCues[$log->id] = $cues;
     }
 
     private function recordOutputEdge(int $sectionId, string $edge, ?string $at): void

@@ -35,7 +35,7 @@ implemented event contract or verified GA4 console setup changes.
    content grouping;
 5. records the completion date and any console naming differences in the operations guide.
 
-After [Site Search](SITE-SEARCH-2026-07-20.md) ships, add one follow-up console check: Enhanced
+With [Site Search](../archived-plans/SITE-SEARCH-2026-07-20.md) shipped, make one follow-up console check: Enhanced
 Measurement must recognise `q` as the site-search parameter without adding application analytics
 code. This check does not block search release.
 

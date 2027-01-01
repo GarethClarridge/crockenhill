@@ -222,21 +222,15 @@ class StorageAdapterHelper
     }
 
     /**
-     * Create an FFMpeg instance from config, or return null in the testing environment.
+     * Create an FFMpeg instance from config.
      *
      * Validates that both binaries exist and are executable before creating the instance,
      * so callers get a clear exception rather than a silent hang.
      *
-     * @throws VideoProcessingException when FFmpeg cannot be initialized outside of tests.
+     * @throws VideoProcessingException when FFmpeg cannot be initialized.
      */
-    public function createFFMpeg(): ?FFMpeg
+    public function createFFMpeg(): FFMpeg
     {
-        if (app()->environment('testing')) {
-            Log::debug('Skipping FFmpeg initialization in test environment');
-
-            return null;
-        }
-
         $ffmpegPath = config('media-processing.ffmpeg.ffmpeg_path');
         $ffprobePath = config('media-processing.ffmpeg.ffprobe_path');
 

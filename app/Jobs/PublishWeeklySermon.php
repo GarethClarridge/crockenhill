@@ -7,6 +7,7 @@ namespace App\Jobs;
 use App\Data\ServiceSermonAbsence;
 use App\Models\MediaProcessingLog;
 use App\Models\Sermon;
+use App\Services\Sermon\PublicSermonProtection;
 use App\Services\Sermon\WeeklyPublicationGate;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
@@ -48,6 +49,7 @@ class PublishWeeklySermon extends ProcessingJob implements ShouldQueue
         $this->initializeStepLogging($processingLog->processing_id);
 
         if ($this->isCancelled()) {
+            app(PublicSermonProtection::class)->giveBack($processingLog);
             Log::info('PublishWeeklySermon job cancelled', ['processing_id' => $processingLog->processing_id]);
 
             return;
@@ -68,6 +70,7 @@ class PublishWeeklySermon extends ProcessingJob implements ShouldQueue
         $this->logStepStart(self::STEP, 'Publishing the sermon unless a check holds it');
 
         $state = $gate->settle($sermon);
+        app(PublicSermonProtection::class)->finishReplacement($processingLog);
 
         match ($state) {
             WeeklyPublicationGate::PUBLISHED => $this->logStepComplete(self::STEP, 'Sermon published'),

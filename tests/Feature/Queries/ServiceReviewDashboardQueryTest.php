@@ -6,6 +6,7 @@ namespace Tests\Feature\Queries;
 
 use App\Actions\MarkPlayedRecordingSongs;
 use App\Enums\MediaOutputKind;
+use App\Enums\PreacherSource;
 use App\Enums\ProcessingIntent;
 use App\Enums\SermonService;
 use App\Enums\ServiceSectionPublicationStatus;
@@ -14,9 +15,10 @@ use App\Enums\ServiceSectionType;
 use App\Models\ChurchService;
 use App\Models\ChurchServiceItem;
 use App\Models\MediaProcessingLog;
+use App\Models\Preacher;
 use App\Models\Sermon;
 use App\Models\ServiceSection;
-use App\Models\SpeakerProfile;
+use App\Models\SpeakerEmbedding;
 use App\Queries\ServiceReviewDashboardQuery;
 use App\Services\ChurchService\Structure\ServiceStructureValidator;
 use App\Support\RetiredSectionReviewFlags;
@@ -584,12 +586,13 @@ class ServiceReviewDashboardQueryTest extends TestCase
     }
 
     #[Test]
-    public function childrens_talk_prediction_is_not_a_review_reason_without_a_compatible_profile(): void
+    public function childrens_talk_prediction_is_not_a_review_reason_while_the_voice_library_is_empty(): void
     {
-        config([
-            'media-processing.speaker_identification.provider' => 'resemblyzer',
-            'media-processing.speaker_identification.model_version' => 'v1.0',
-        ]);
+        // A measured voice whose preacher nobody confirmed is not in the library.
+        SpeakerEmbedding::factory()->for(Sermon::factory()->state([
+            'preacher_id' => Preacher::factory(),
+            'preacher_source' => PreacherSource::Default,
+        ]))->create();
 
         $section = ServiceSection::factory()->create([
             'section_type' => ServiceSectionType::ShortTalk,
@@ -609,16 +612,12 @@ class ServiceReviewDashboardQueryTest extends TestCase
     }
 
     #[Test]
-    public function childrens_talk_prediction_remains_a_review_reason_with_a_compatible_profile(): void
+    public function childrens_talk_prediction_remains_a_review_reason_once_the_voice_library_holds_a_confirmed_voice(): void
     {
-        config([
-            'media-processing.speaker_identification.provider' => 'resemblyzer',
-            'media-processing.speaker_identification.model_version' => 'v1.0',
-        ]);
-        SpeakerProfile::factory()->create([
-            'provider' => 'resemblyzer',
-            'model_version' => 'v1.0',
-        ]);
+        SpeakerEmbedding::factory()->for(Sermon::factory()->state([
+            'preacher_id' => Preacher::factory(),
+            'preacher_source' => PreacherSource::Manual,
+        ]))->create();
 
         $section = ServiceSection::factory()->create([
             'section_type' => ServiceSectionType::ShortTalk,
@@ -626,6 +625,7 @@ class ServiceReviewDashboardQueryTest extends TestCase
             'confidence' => 0.99,
             'publication_status' => ServiceSectionPublicationStatus::NotApplicable,
             'metadata' => [
+                'talk_type' => ['reviewed' => ['value' => 'childrens_talk']],
                 'talk_speaker' => [
                     'predicted' => ['outcome' => 'no_match'],
                 ],
@@ -634,6 +634,7 @@ class ServiceReviewDashboardQueryTest extends TestCase
 
         $this->assertTrue($this->query->isReviewCandidate($section));
         $this->assertSame('speaker_review', $this->query->reviewReasons($section)[0]['key']);
+        $this->assertTrue($this->query->reviewCandidateSectionsBaseQuery()->whereKey($section->id)->exists());
     }
 
     #[Test]

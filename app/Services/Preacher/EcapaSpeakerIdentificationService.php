@@ -5,15 +5,12 @@ declare(strict_types=1);
 namespace App\Services\Preacher;
 
 /**
- * Speaker identification using ECAPA-TDNN (`speechbrain/spkrec-ecapa-voxceleb`, 192 dimensions).
+ * Voice embeddings from ECAPA-TDNN (`speechbrain/spkrec-ecapa-voxceleb`, 192 dimensions).
  *
  * Five 60-second windows across the recording, averaged: the method measured at 7.1% EER and
  * 95.2% rank-1 on 104 sermons, and 9.1% EER over 944 labelled recordings
  * (SPEAKER-IDENTIFICATION-ROOT-CAUSE-2026-09-03 §§10–11). The weights are baked into the image at
  * a pinned revision and load offline.
- *
- * Its scores are on a different scale from Resemblyzer's (different speakers average 0.19 here,
- * 0.72 there), so profiles and thresholds from one encoder never apply to the other.
  */
 class EcapaSpeakerIdentificationService extends ScriptSpeakerIdentificationService
 {

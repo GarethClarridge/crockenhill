@@ -38,6 +38,7 @@ use PHPUnit\Framework\Attributes\Test;
 use RuntimeException;
 use Tests\Concerns\BuildsHistoricConvergenceCorpus;
 use Tests\Concerns\CreatesHistoricImportOperations;
+use Tests\Concerns\NumbersSermonsPastHeldOnes;
 use Tests\TestCase;
 
 /**
@@ -57,6 +58,7 @@ class HistoricAudioReleaseRehearsalTest extends TestCase
 {
     use BuildsHistoricConvergenceCorpus;
     use CreatesHistoricImportOperations;
+    use NumbersSermonsPastHeldOnes;
     use RefreshDatabase;
 
     private const SigningKey = 'rehearsal-key';

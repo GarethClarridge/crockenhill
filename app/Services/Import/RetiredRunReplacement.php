@@ -12,7 +12,6 @@ use App\Models\Sermon;
 use App\Models\ServiceSection;
 use App\Models\SongUsageReport;
 use App\Models\SongVideo;
-use App\Models\SpeakerSample;
 use App\Services\HistoricMedia\ProductionSermonBinding;
 use App\Support\NonPersonPreacherName;
 use Illuminate\Support\Collection;
@@ -132,7 +131,6 @@ final class RetiredRunReplacement
             $cut->scriptureFilters()->delete();
             MediaProcessingLog::query()->where('sermon_id', $cut->id)->update(['sermon_id' => $published->id]);
             ServiceSection::query()->where('published_sermon_id', $cut->id)->update(['published_sermon_id' => $published->id]);
-            SpeakerSample::query()->where('sermon_id', $cut->id)->update(['sermon_id' => $published->id]);
             $cut->delete();
 
             $record['sermon'] = [

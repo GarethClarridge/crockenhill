@@ -246,25 +246,18 @@ class ProcessingRunTimelineBuilderTest extends TestCase
     }
 
     #[Test]
-    public function timeline_steps_are_the_same_for_shadow_and_primary_modes(): void
+    public function the_timeline_covers_the_structure_steps(): void
     {
-        config(['media-processing.service_structure.mode' => 'shadow']);
-        $shadowKeys = ChurchServiceProcessingTimeline::stepKeys();
+        $keys = ChurchServiceProcessingTimeline::stepKeys();
 
-        config(['media-processing.service_structure.mode' => 'primary']);
-        $primaryKeys = ChurchServiceProcessingTimeline::stepKeys();
-
-        $this->assertSame($shadowKeys, $primaryKeys);
-        $this->assertContains(ChurchServiceProcessingTimeline::TRANSCRIBE_FULL_SERVICE, $primaryKeys);
-        $this->assertContains(ChurchServiceProcessingTimeline::DETECT_SERVICE_STRUCTURE, $primaryKeys);
-        $this->assertContains(ChurchServiceProcessingTimeline::EXTRACT_SERMON, $primaryKeys);
+        $this->assertContains(ChurchServiceProcessingTimeline::TRANSCRIBE_FULL_SERVICE, $keys);
+        $this->assertContains(ChurchServiceProcessingTimeline::DETECT_SERVICE_STRUCTURE, $keys);
+        $this->assertContains(ChurchServiceProcessingTimeline::EXTRACT_SERMON, $keys);
     }
 
     #[Test]
-    public function the_full_service_transcription_step_shows_as_running_in_primary_mode(): void
+    public function the_full_service_transcription_step_shows_as_running(): void
     {
-        config(['media-processing.service_structure.mode' => 'primary']);
-
         $run = MediaProcessingLog::factory()->processing()->create([
             'current_step' => 'transcribe_full_service',
         ]);

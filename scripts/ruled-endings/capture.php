@@ -48,6 +48,7 @@ use App\Services\ChurchService\DeadFeedExcision;
 use App\Services\ChurchService\OutputEdgeDecodeWindow;
 use App\Services\ChurchService\SermonSongIntroductionCheck;
 use App\Services\Media\Audio\ServiceArtifactStorage;
+use App\Services\Media\Audio\SustainedNotes;
 use App\Services\Sermon\SermonExtractionPlanResolver;
 use App\Support\ServiceArtifactDisk;
 use Illuminate\Contracts\Console\Kernel;
@@ -294,7 +295,14 @@ foreach ($ids as $id) {
     $hasDeadPicture = false;
 
     foreach (ServiceArtifactStorage::recordedFor($log) as $entry) {
-        if ($entry['kind'] !== DeadFeedExcision::ARTIFACT_KIND && ! preg_match('/^(edge-(words|sentence)|sermon-song-introduction)-/', $entry['kind'])) {
+        // The planner needs the two level series and the track reference, never the FLAC bytes.
+        if ($entry['kind'] === 'audio' || preg_match('/^song-end-stems-[a-f0-9]{64}-instruments$/D', $entry['kind'])) {
+            $keepArtifacts[$entry['path']] = true;
+
+            continue;
+        }
+        $songMeasurement = $entry['kind'] === SustainedNotes::ARTIFACT_KIND || preg_match('/^song-end-stems-[a-f0-9]{64}$/D', $entry['kind']);
+        if (! $songMeasurement && $entry['kind'] !== DeadFeedExcision::ARTIFACT_KIND && ! preg_match('/^(edge-(words|sentence)|sermon-song-introduction)-/', $entry['kind'])) {
             continue;
         }
         $raw = rescue(fn () => Storage::disk($entry['disk'])->get($entry['path']), null, false);

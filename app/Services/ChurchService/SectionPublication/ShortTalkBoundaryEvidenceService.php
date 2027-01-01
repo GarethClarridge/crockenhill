@@ -13,10 +13,12 @@ use Illuminate\Support\Facades\Storage;
 /**
  * Records the evidence around an inclusive children's-talk candidate.
  *
- * Children's-talk boundaries remain a mandatory human decision. This service
- * records the tail of the candidate and the sections which follow it so the
- * reviewer can decide whether a prayer or song introduction is editorially
- * integral. It never changes the candidate interval or publishes media.
+ * It records the tail of the section's detected bounds and the sections which
+ * follow, so a reviewer can decide whether a prayer or song introduction is
+ * editorially integral. The clip's own edges are placed later and can differ:
+ * {@see TalkEndingWords} reads its words. This never changes the candidate
+ * interval, publishes media or decides whether a talk needs approval, which is
+ * {@see TalkPublicationHandler::requiresApproval()} (G14).
  */
 class ShortTalkBoundaryEvidenceService
 {
@@ -49,7 +51,6 @@ class ShortTalkBoundaryEvidenceService
                 'duration' => max(0.0, $end - $start),
             ],
             'action' => 'retain_inclusive_candidate',
-            'mandatory_approval' => true,
             'recut' => [
                 'allowed' => true,
                 'field' => 'end_time',

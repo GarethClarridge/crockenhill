@@ -60,7 +60,17 @@ class SongEndOutro
     private const VOICE_HEARD_DB = -62.0;
 
     /** A pause between singing and talking lasts at least this long. */
-    private const PAUSE_SECONDS = 0.3;
+    public const PAUSE_SECONDS = 0.3;
+
+    /**
+     * Talking is followed back this far before a removal that starts partway through it (heard 25 December: 2794 kept
+     * "Gents, are we"). Of 936 songs, the six where it began up to 2.5 s before and nobody heard the song's own words
+     * were all talking; from 3.7 s on it was singing the decoder had misheard.
+     */
+    private const TALKING_BEFORE_REMOVAL = 3.0;
+
+    /** A breath is never louder than this on the voice track (216555's was −52 dB, the talking after it −25). */
+    public const BREATH_DB = -45.0;
 
     /** The voice track times the talking within this of the agreed onset. */
     private const PAUSE_TO_SPEECH = 1.0;
@@ -120,7 +130,7 @@ class SongEndOutro
     private const SOUND_GONE_FADE = 0.5;
 
     /** The fade starts no earlier than this before the speech (operator, 11-08). */
-    private const LEAD_IN = 4.0;
+    public const LEAD_IN = 4.0;
 
     /** Enough fade to avoid a click at a silence. */
     private const CLICK = 0.1;
@@ -725,12 +735,12 @@ class SongEndOutro
      * please") came back at 1286.23 s after a quiet, and the last sung word was placed 0.3 s into it, so the
      * removal let "do" through. A removal starting in held voice starts instead where that voice came back,
      * after {@see self::PAUSE_SECONDS} s below {@see self::VOICE_QUIET_DB}, if that is within
-     * {@see self::PAUSE_TO_SPEECH} s. A removal starting in quiet, or singing running unbroken into talking
+     * `$reach` s. A removal starting in quiet, or singing running unbroken into talking
      * (4451), is left as it is.
      *
      * @param  array{start: float, frame_seconds: float, voice_db: list<float>}  $stems
      */
-    private function whereTheVoiceCameBack(array $stems, float $from): float
+    private function whereTheVoiceCameBack(array $stems, float $from, float $reach = self::PAUSE_TO_SPEECH): float
     {
         $voice = $stems['voice_db'];
         $step = $stems['frame_seconds'];
@@ -744,12 +754,78 @@ class SongEndOutro
         }
         $pause = (int) round(self::PAUSE_SECONDS / $step);
         $quiet = array_slice($voice, max(0, $back - $pause), min($pause, $back));
-        if ($back === $at || ($at - $back) * $step > self::PAUSE_TO_SPEECH + 1e-6 || count($quiet) < $pause
+        if ($back === $at || ($at - $back) * $step > $reach + 1e-6 || count($quiet) < $pause
             || ! array_all($quiet, static fn (float $db): bool => $db <= self::VOICE_QUIET_DB)) {
             return $from;
         }
 
         return round($stems['start'] + $back * $step, 3);
+    }
+
+    /**
+     * Where talking the plan takes out only in part began, up to {@see self::TALKING_BEFORE_REMOVAL} s before the removal;
+     * null when the removal already starts with it. The caller says it is not singing.
+     *
+     * @param  array{start: float, frame_seconds: float, voice_db: list<float>}  $stems
+     */
+    public function talkingBeganBefore(array $stems, float $from): ?float
+    {
+        $began = $this->whereTheVoiceCameBack($stems, $from, self::TALKING_BEFORE_REMOVAL);
+
+        return $began < $from - 1e-6 ? $began : null;
+    }
+
+    /**
+     * An end whose removal starts where the talking began. The longer stretch leaves a longer trace, so the fade starts
+     * there too, and the song ends sooner where that trace would be heard ({@see self::endBeforeTheTalkingShows()}). Where
+     * that leaves next to nothing after it, the song ends before the talking and the breath taken for it.
+     *
+     * @param  array{start: float, frame_seconds: float, voice_db: list<float>}  $stems
+     * @param  array<string, mixed>  $decision
+     * @return array<string, mixed>
+     */
+    public function takenOutFrom(array $stems, array $decision, float $began): array
+    {
+        $cut = (float) $decision['time'];
+        $end = $this->endBeforeTheTalkingShows($stems, $began, $began, $cut);
+        // Too little left to fade: only the speaker's first sound would be heard (977, 25 December).
+        $stops = $end - $began < self::SOUND_GONE_FADE;
+        $before = $stops ? $this->beforeTheBreath($stems, $began) : $end;
+        // A fade already under way there still hides what it was hiding (2763).
+        $fading = $before - ($cut - ($decision['fade_out'] ?? 0.0));
+        $moved = $stops
+            ? [...array_diff_key($decision, ['voice_removal' => true]), 'time' => $before, 'fade_out' => round(max(self::CLICK, $fading), 3)]
+            : [...$decision, 'time' => $end, 'fade_out' => round($end - $began, 3), 'voice_removal' => [...$decision['voice_removal'], 'from' => $began]];
+
+        return $moved['time'] < $cut - 1e-6 ? [...$moved, 'fade_speech' => ['time' => $decision['fade_speech']['time'] ?? $cut, 'talking' => $began, 'basis' => 'talking_began']] : $moved;
+    }
+
+    /**
+     * Where the breath taken before the talking starts: the soft sound that follows a pause on the voice track, never
+     * as loud as a voice, so a last sung word is not taken for one. With none heard, a little before the talking.
+     *
+     * @param  array{start: float, frame_seconds: float, voice_db: list<float>}  $stems
+     */
+    private function beforeTheBreath(array $stems, float $began): float
+    {
+        $voice = $stems['voice_db'];
+        $step = $stems['frame_seconds'];
+        $at = (int) round(($began - $stems['start']) / $step);
+        $pause = (int) round(self::PAUSE_SECONDS / $step);
+
+        $quiet = 0;
+        for ($index = $at - 1; $index >= $pause && isset($voice[$index]) && $voice[$index] <= self::BREATH_DB; $index--) {
+            $quiet = $voice[$index] <= self::VOICE_QUIET_DB ? $quiet + 1 : 0;
+            if ($quiet > $pause) {
+                break;
+            }
+            if ($voice[$index] > self::VOICE_QUIET_DB
+                && array_all(array_slice($voice, $index - $pause, $pause), static fn (float $db): bool => $db <= self::VOICE_QUIET_DB)) {
+                return round($stems['start'] + $index * $step, 3);
+            }
+        }
+
+        return round($began - SongEndSpeechOnset::LEAD, 3);
     }
 
     /**

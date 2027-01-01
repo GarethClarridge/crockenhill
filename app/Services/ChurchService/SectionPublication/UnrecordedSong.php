@@ -12,11 +12,9 @@ use App\Services\Media\Audio\RmsAnalysisService;
 /**
  * A song the recording never captured: its section is only the announcement.
  *
- * Operator 11-04 (plan §4.1a item 7): a song with no sung audio keeps its title in the order of
- * service but makes no clip. Its section holds no music ({@see SongSectionWithoutMusic}), and the
- * recording gives the song nowhere else to be: it ends within {@see self::RECORDING_END_SECONDS}
- * of the section, or digital zero lasting {@see DeadFeedInsideSection::MINIMUM_SECONDS} or more
- * begins where the section ends (E14 moves a song's end back to such a run).
+ * With no music, the recording can end or go digitally silent just after the announcement.
+ * A long dropout inside the section can also cover the singing. The classifier may still
+ * hear a few seconds of music where the feed cuts out or returns (1138, 1198, 32792).
  *
  * Measured 2026-11-04 (`storage/scratch/item7/`): of the 24 timed song sections with no music
  * window, 14 meet this, and every one is the leader announcing the hymn ("Let's stand and sing").
@@ -33,6 +31,14 @@ final class UnrecordedSong
     /** A run of zeros begins a fraction of a second either side of the edge E14 placed on it. */
     private const float EDGE_TOLERANCE_SECONDS = 1.0;
 
+    /** One sustained dropout, not a sum of interruptions to a recorded performance. */
+    private const float MUTED_SHARE = 0.75;
+
+    private const float MINIMUM_MUTED_SECONDS = 60.0;
+
+    /** At most three five-second windows, as at the edges of 1138 §2124. */
+    private const float MAXIMUM_MUSIC_SECONDS = 15.0;
+
     public function __construct(
         private readonly SongSectionWithoutMusic $sectionWithoutMusic,
         private readonly DeadFeedInsideSection $deadFeed,
@@ -47,9 +53,17 @@ final class UnrecordedSong
     public function observe(ServiceSection $section): ?array
     {
         $log = $section->processingLog;
-        $music = $this->sectionWithoutMusic->observe($section, $this->timeline($log->storedAudioTimelineContents()));
+        $timeline = $this->timeline($log->storedAudioTimelineContents());
+        $music = $this->sectionWithoutMusic->observe($section, $timeline);
+        $start = (float) $section->start_time;
+        $end = (float) $section->end_time;
+        $duration = $end - $start;
 
-        if ($music === null || ! $music['risk']) {
+        if ($timeline === null || $music === null) {
+            return null;
+        }
+
+        if (! $music['risk'] && ($duration < self::MINIMUM_MUTED_SECONDS || $timeline->musicShare($start, $end) * $duration > self::MAXIMUM_MUSIC_SECONDS)) {
             return null;
         }
 
@@ -60,14 +74,27 @@ final class UnrecordedSong
             return null;
         }
 
-        $end = (float) $section->end_time;
         $recordingEnd = $samples[array_key_last($samples)]['time'];
 
-        if ($recordingEnd - $end <= self::RECORDING_END_SECONDS) {
+        if ($music['risk'] && $recordingEnd - $end <= self::RECORDING_END_SECONDS) {
             return ['reason' => 'recording_ends', 'detail' => sprintf(
                 'No music is heard in this song section, and the recording ends %.1f s after it: the song was never recorded.',
                 max(0.0, $recordingEnd - $end),
             )];
+        }
+
+        foreach ($this->deadFeed->dropoutRuns($samples) as [$from, $to]) {
+            $overlap = min($end, $to) - max($start, $from);
+            if ($overlap >= self::MINIMUM_MUTED_SECONDS && $overlap >= self::MUTED_SHARE * $duration) {
+                return ['reason' => 'feed_muted', 'detail' => sprintf(
+                    'The feed was muted for %.1f of %.1f seconds in the song section (%.1f–%.1f s).',
+                    $overlap, $duration, max($start, $from), min($end, $to),
+                )];
+            }
+        }
+
+        if (! $music['risk']) {
+            return null;
         }
 
         foreach ($this->deadFeed->digitalZeroRuns($samples) as [$from, $to]) {

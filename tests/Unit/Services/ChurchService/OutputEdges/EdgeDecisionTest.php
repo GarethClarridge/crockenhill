@@ -53,7 +53,7 @@ class EdgeDecisionTest extends TestCase
     {
         $having = static fn (string $question): array => array_column(array_filter(EdgeReason::cases(), static fn (EdgeReason $reason): bool => $reason->{$question}()), 'value');
 
-        $this->assertEqualsCanonicalizing(['ambiguous_cue_anchor', 'song_end_onset_unresolved', 'spoken_end_thought_unresolved', 'spoken_start_sentence_unresolved'], $having('isUnresolved'));
+        $this->assertEqualsCanonicalizing(['unusable_word_times', 'ambiguous_cue_anchor', 'song_end_onset_unresolved', 'spoken_end_thought_unresolved', 'spoken_start_sentence_unresolved'], $having('isUnresolved'));
         $this->assertEqualsCanonicalizing(['song_end_agreed_speech_onset', 'song_end_voice_track_talking'], $having('endsPastTheCut'));
         $this->assertEqualsCanonicalizing(['song_end_silence', 'song_end_speech', 'song_end_fade', 'song_end_speech_over_music'], $having('placesTheNextItem'));
         $this->assertEqualsCanonicalizing(['song_end_speech', 'song_end_fade'], $having('fadesIntoSpeech'));

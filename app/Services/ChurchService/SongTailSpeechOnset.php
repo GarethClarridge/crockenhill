@@ -81,7 +81,7 @@ class SongTailSpeechOnset
     private const OUTRO_DECODE_SECONDS = 14.0;
 
     /** The classifier hears speech under the music at least this much... */
-    private const OUTRO_SPEECH = 0.3;
+    public const OUTRO_SPEECH = 0.3;
 
     /** ...and singing and choir below this, there and to the audible end. */
     private const OUTRO_SINGING = 0.1;

@@ -221,10 +221,10 @@ class AudioEnhancementServiceTest extends TestCase
         Config::set('media-processing.audio_enhancement.skip_tolerance_lufs', 2.0);
         Config::set('media-processing.audio_enhancement.target_lufs', -16.0);
 
-        // Partial mock: make measureLoudness return stats within tolerance
-        $service = $this->getMockBuilder(AudioEnhancementService::class)
+        // Partial stub: make measureLoudness return stats within tolerance
+        $service = $this->getStubBuilder(AudioEnhancementService::class)
             ->onlyMethods(['measureLoudness'])
-            ->getMock();
+            ->getStub();
 
         $service->method('measureLoudness')->willReturn([
             'input_i' => -15.5, // within ±2 of -16.0

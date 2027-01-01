@@ -28,7 +28,6 @@ use App\Models\Page;
 use App\Models\Preacher;
 use App\Models\PreacherAlias;
 use App\Models\Sermon;
-use App\Models\SpeakerProfile;
 use App\Models\User;
 use App\Services\Calendar\CalendarService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -184,32 +183,6 @@ class AuditLoggingTest extends TestCase
             $context['preacher_id'] === $preacher->id &&
             $context['alias_id'] === $alias->id &&
             $context['alias'] === 'old alias'
-        );
-    }
-
-    #[Test]
-    public function it_logs_speaker_profile_deactivation(): void
-    {
-        Log::spy();
-        $preacher = Preacher::factory()->create(['name' => 'Preacher Name']);
-        $profile = SpeakerProfile::factory()->create([
-            'preacher_id' => $preacher->id,
-            'is_active' => true,
-        ]);
-
-        Livewire::actingAs($this->admin)
-            ->test(EditPreacher::class, ['preacher' => $preacher])
-            ->call('removeProfile', $profile->id);
-
-        $this->assertDatabaseHas('speaker_profiles', [
-            'id' => $profile->id,
-            'is_active' => false,
-        ]);
-
-        Log::assertLogged('warning', fn (string $message, array $context): bool => $message === 'Speaker profile deactivated by admin' &&
-            $context['admin_id'] === $this->admin->id &&
-            $context['preacher_id'] === $preacher->id &&
-            $context['profile_id'] === $profile->id
         );
     }
 

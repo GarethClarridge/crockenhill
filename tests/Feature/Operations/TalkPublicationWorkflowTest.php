@@ -82,7 +82,6 @@ class TalkPublicationWorkflowTest extends TestCase
             'media-processing.section_publishing.handlers' => ['short_talk' => TalkPublicationHandler::class],
             'media-processing.section_publishing.retain_unpublished_hours' => 48,
             'media-processing.speaker_identification.enabled' => true,
-            'media-processing.speaker_identification.mode' => 'enforce',
         ]);
 
         // Defer the dispatched publish job so we can run it deterministically below.

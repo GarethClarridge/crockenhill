@@ -778,6 +778,7 @@ final class HistoricVideoPassPerformance
         $text = strtolower(implode(' ', array_filter([
             $run->current_step,
             $run->error_message,
+            data_get($metadata, 'failure.message'),
             data_get($metadata, 'historic_import.failure_classification'),
         ], is_string(...))));
 

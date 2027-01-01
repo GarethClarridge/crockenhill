@@ -7,14 +7,11 @@ namespace Tests\Feature;
 use App\Enums\MediaType;
 use App\Enums\MeetingType;
 use App\Enums\ProcessingStatus;
-use App\Enums\SampleSource;
 use App\Enums\TalkType;
 use App\Models\InboundEmail;
 use App\Models\MediaProcessingLog;
 use App\Models\Meeting;
 use App\Models\Sermon;
-use App\Models\SpeakerProfile;
-use App\Models\SpeakerSample;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
@@ -174,36 +171,6 @@ class ModelValidationTest extends TestCase
         $this->assertContains('required', $rules['type']);
         $this->assertTrue($this->hasEnumRule($rules['type'], MeetingType::class));
 
-    }
-
-    /**
-     * Test that SpeakerSample validation rules are robust and actually work.
-     */
-    public function test_speaker_sample_validation_rules_are_robust(): void
-    {
-        $rules = SpeakerSample::validationRules();
-
-        $this->assertArrayHasKey('speaker_profile_id', $rules);
-        $this->assertContains('required', $rules['speaker_profile_id']);
-
-        $this->assertArrayHasKey('source', $rules);
-        $this->assertContains('required', $rules['source']);
-        $this->assertTrue($this->hasEnumRule($rules['source'], SampleSource::class));
-
-        // Functional test: invalid source fails
-        $data = SpeakerSample::factory()->raw(['source' => 'invalid-source']);
-        $validator = Validator::make($data, $rules);
-        $this->assertTrue($validator->fails());
-
-        // Functional test: valid data passes (assuming profile exists in DB via factory)
-        $profile = SpeakerProfile::factory()->create();
-        $data = SpeakerSample::factory()->raw([
-            'speaker_profile_id' => $profile->id,
-            'source' => 'manual_upload',
-            'duration_seconds' => 10.5,
-        ]);
-        $validator = Validator::make($data, $rules);
-        $this->assertFalse($validator->fails(), print_r($validator->errors()->all(), true));
     }
 
     /**

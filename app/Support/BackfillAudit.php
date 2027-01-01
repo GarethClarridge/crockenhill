@@ -6,12 +6,10 @@ namespace App\Support;
 
 use App\Enums\TalkType;
 use App\Models\ChurchServiceItem;
-use App\Models\Preacher;
 use App\Models\Sermon;
 use App\Models\Song;
 use App\Services\ChurchService\ChurchServiceSongLinker;
 use App\Services\Scripture\SermonScriptureFilterIndexService;
-use Illuminate\Database\Eloquent\Builder;
 
 /**
  * Verifies the postcondition of every one-off backfill command against the
@@ -33,7 +31,6 @@ class BackfillAudit
      *     songs_missing_praise_numbers: int,
      *     song_link_drift: int,
      *     songs_catalogue_missing: bool,
-     *     speaker_profiles_missing: bool,
      *     sermons_missing_scripture_passage: int
      * }
      */
@@ -44,7 +41,6 @@ class BackfillAudit
             'songs_missing_praise_numbers' => $this->songsMissingPraiseNumbers(),
             'song_link_drift' => $this->songLinkDrift(),
             'songs_catalogue_missing' => $this->songsCatalogueMissing(),
-            'speaker_profiles_missing' => $this->speakerProfilesMissing(),
             'sermons_missing_scripture_passage' => $this->sermonsMissingScripturePassage(),
         ];
     }
@@ -58,7 +54,6 @@ class BackfillAudit
      *     songs_missing_praise_numbers: int,
      *     song_link_drift: int,
      *     songs_catalogue_missing: bool,
-     *     speaker_profiles_missing: bool,
      *     sermons_missing_scripture_passage: int
      * }|null  $report
      */
@@ -69,8 +64,7 @@ class BackfillAudit
         return $report['sermons_missing_scripture_filters'] > 0
             || $report['songs_missing_praise_numbers'] > 0
             || $report['song_link_drift'] > 0
-            || $report['songs_catalogue_missing']
-            || $report['speaker_profiles_missing'];
+            || $report['songs_catalogue_missing'];
     }
 
     /**
@@ -134,36 +128,6 @@ class BackfillAudit
         }
 
         return ChurchServiceItem::query()->where('type', 'songs')->exists();
-    }
-
-    /**
-     * Postcondition of speaker-profiles:bootstrap, only meaningful where
-     * speaker identification is switched on and sermons exist to sample.
-     */
-    public function speakerProfilesMissing(): bool
-    {
-        if (! (bool) config('media-processing.speaker_identification.enabled')) {
-            return false;
-        }
-
-        if (! Sermon::query()->exists()) {
-            return false;
-        }
-
-        $provider = (string) config('media-processing.speaker_identification.provider', 'null');
-        $modelVersion = (string) config('media-processing.speaker_identification.model_version', 'v1.0');
-
-        return Preacher::query()
-            ->whereHas('sermons', function (Builder $query): void {
-                $query->whereNotNull('audio_file_path')
-                    ->where('audio_file_path', '!=', '');
-            }, '>=', 5)
-            ->whereDoesntHave('speakerProfiles', function (Builder $query) use ($provider, $modelVersion): void {
-                $query->where('is_active', true)
-                    ->where('provider', $provider)
-                    ->where('model_version', $modelVersion);
-            })
-            ->exists();
     }
 
     /**

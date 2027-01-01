@@ -92,6 +92,7 @@ class TranscribeAudio extends ProcessingJob implements ShouldQueue
 
             // Update processing log
             $this->processingLog->update(['transcript_file_path' => $transcriptPath]);
+            $this->processingLog->recordTranscriptContent(MediaProcessingLog::hashTranscriptContent($transcript));
 
             // Update sermon
             $sermon = $this->processingLog->sermon;
@@ -122,8 +123,7 @@ class TranscribeAudio extends ProcessingJob implements ShouldQueue
                 'error' => $e->getMessage(),
             ]);
 
-            // Write the terminal state first so it is never lost if cleanup throws.
-            $this->markProcessingRunAsFailed($this->processingLog, $e->getMessage(), 'transcribing_audio');
+            // Record the failure first so it is never lost if cleanup throws.
             $this->logStepFailed('transcribing', $e->getMessage());
 
             // Clean up partial transcript files; swallow errors so the status write above is preserved.
@@ -155,8 +155,6 @@ class TranscribeAudio extends ProcessingJob implements ShouldQueue
                 $transcriptionService->cleanupOnFailure($sermonIdForCleanup);
             }
 
-            // Update processing log with error and log step failure
-            $this->markProcessingRunAsFailed($this->processingLog, $e->getMessage(), 'transcribing_audio');
             $this->logStepFailed('transcribing', $e->getMessage());
 
             throw $e;
@@ -180,7 +178,7 @@ class TranscribeAudio extends ProcessingJob implements ShouldQueue
             ]);
         }
 
-        $this->markProcessingRunAsFailed($this->processingLog, $exception->getMessage(), 'transcribing_audio_failed');
+        $this->logStepFailed('transcribing', $exception->getMessage());
     }
 
     /**

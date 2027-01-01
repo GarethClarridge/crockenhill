@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Integration\Services;
 
 use App\Data\ChurchServiceTranscript;
+use App\Data\ServiceSectionMetadata;
 use App\Data\VideoDeadPictureCoverage;
 use App\Enums\AudioProfile;
 use App\Enums\MediaType;
@@ -14,11 +15,15 @@ use App\Models\MediaProcessingLog;
 use App\Models\ServiceSection;
 use App\Services\ChurchService\CueSafeExtractionPlan;
 use App\Services\ChurchService\DeadFeedExcision;
+use App\Services\ChurchService\PublicationPlanValidator;
 use App\Services\ChurchService\Structure\ServiceStructureValidator;
+use App\Services\ChurchService\Structure\UntranscribedSpeechBeforeSection;
 use App\Services\Media\Audio\AudioTreatmentSettings;
 use App\Services\Media\Audio\ServiceArtifactStorage;
+use App\Services\Media\Audio\UntranscribedSpeechRecovery;
 use App\Services\Media\Video\VideoDeadPictureProbe;
 use App\Services\Processing\StorageAdapterHelper;
+use App\Services\Sermon\SermonExtractionPlanResolver;
 use App\Support\MediaProcessingVersion;
 use App\Support\PublicationCandidate;
 use App\Support\SectionReviewFlagPolicy;
@@ -288,6 +293,41 @@ class DeadFeedExcisionTest extends TestCase
 
         $this->assertCount(3, $excisedVideo);
         $this->assertNull($excision->audioSegmentsAfter($this->log->fresh(), [$this->section->fresh()], $excisedVideo, $audio));
+    }
+
+    /**
+     * #1564 part 3: the classifier heard speech where the level and the picture say the feed was dead. The two disagree, so
+     * the cut waits for an answer rather than dropping the speech.
+     */
+    #[Test]
+    #[TestWith([ServiceSectionType::Sermon])]
+    #[TestWith([ServiceSectionType::ShortTalk])]
+    public function an_excision_through_speech_nobody_could_transcribe_is_asked_about(ServiceSectionType $type): void
+    {
+        $this->bank([[200, 240]]);
+        $this->bankNoWordOutputEdges($this->log);
+        $this->log->writeProcessingMetadata(static function (array $metadata): array {
+            $metadata[UntranscribedSpeechRecovery::METADATA_KEY] = [['start' => 190.0, 'end' => 210.0, 'words' => 0, 'cues' => 0]];
+
+            return $metadata;
+        });
+        $this->section->forceFill(['section_type' => $type, 'metadata' => ServiceSectionMetadata::fromArray(['confidence_level' => 'high',
+            'review_flags' => [ServiceStructureValidator::FLAG_UNTRANSCRIBED_SPEECH_BEFORE_SECTION],
+            'ai_notes' => [UntranscribedSpeechBeforeSection::note(190.0, 210.0)]])])->save();
+        $expected = [['kind' => 'unresolved_interval_left_out', 'section_ids' => [$this->section->id]]];
+
+        if ($type === ServiceSectionType::Sermon) {
+            $plan = app(SermonExtractionPlanResolver::class)->resolve($this->log->fresh());
+            $this->assertCount(2, $plan['segments']);
+            $this->assertSame($expected, $plan['metadata']['plan_violations']);
+            $this->assertTrue($plan['metadata']['requires_review']);
+
+            return;
+        }
+
+        $plan = app(CueSafeExtractionPlan::class)->forSection($this->section->fresh());
+        $this->assertCount(2, $plan['segments']);
+        $this->assertSame($expected, app(PublicationPlanValidator::class)->validate($this->log->fresh(), [$this->section->fresh()], $plan['segments'], $plan['cue_edge_widening'], $plan['unresolved_intervals'] ?? []));
     }
 
     /** @param list<array{int, int}>|null $intervals */

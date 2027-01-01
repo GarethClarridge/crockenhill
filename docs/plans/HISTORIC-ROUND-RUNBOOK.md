@@ -461,7 +461,7 @@ change frozen membership mid-pass. State the round's purpose and stopping condit
 4. Also check live:
    - the Staging drive's port and link speed: USB 3, about 158 MB/s; on USB 2 a cut's timing check
      read at 36 MB/s;
-   - `SPEAKER_IDENTIFICATION_ENABLED=true` with `SPEAKER_IDENTIFICATION_MODE=enforce` in the round
+   - `SPEAKER_IDENTIFICATION_ENABLED=true` in the round
      clone's `.env` (register P14, 12-05): re-cuts identify sermon and talk speakers as the weekly
      pipeline does. Hand-confirmed and ID3 names are never overwritten. `queue.worker` consumes
      `speaker-identification`. On the canary, read the run's speaker decision: `skipped_no_audio` or

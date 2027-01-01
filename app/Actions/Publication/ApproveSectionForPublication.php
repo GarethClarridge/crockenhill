@@ -55,6 +55,7 @@ class ApproveSectionForPublication
         $publicationMetadata = is_array($metadata['publication'] ?? null) ? $metadata['publication'] : [];
         $publicationMetadata['approved_signature'] = $section->classificationSignature();
         $publicationMetadata['approved_at'] = now()->toIso8601String();
+        unset($publicationMetadata['failure']);
 
         if ($auditMetadata !== null) {
             $batchApprovals = is_array($publicationMetadata['batch_approvals'] ?? null)

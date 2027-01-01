@@ -1,18 +1,17 @@
 # Plans index
 
-Plans outside the historic import were checked against the code **2026-12-22**. The historic and architecture plans and this
-index were brought up to date **2026-12-24**, after a review of the processing code. The whole index was last
-reconciled **2026-08-24**. The historic programme's three prior
-authorities were superseded by the single
-[incremental convergence plan](HISTORIC-IMPORT-INCREMENTAL-CONVERGENCE-2026-08-14.md) under
-maintainer decisions REV-D1–REV-D4 and archived as evidence records. This directory contains
-executable active plans only; completed or superseded decision records live in
-`docs/archived-plans/`.
+**29 December 2026.** [Open issues](https://github.com/GarethClarridge/crockenhill/issues?q=is%3Aissue+is%3Aopen)
+set priority and completion criteria. A plan explains implementation and dependencies. A recorded
+trial, a merge and a production verification are separate results. This reconciliation used repository
+code, issues and recorded evidence. No fresh production or corpus checks were run.
 
-The OoS email-parser redesign is archived and the shared semantic parser is the sole weekly/
-historic implementation. The historic programme and video plan are current worklists; their completed execution
-journals are archived evidence, not backlog. **Media-plan cleanup, 2026-11-06:** current work and
-acceptance were reconciled from recorded evidence; no fresh corpus or production census was run.
+- [Work by priority](#what-to-work-on-next) · [Dependencies](#what-each-piece-waits-for) · [Operator decisions](#decisions-and-operator-inputs)
+- [Active plans](#active-plans) · [Supporting records](#supporting-records) · [Archived work](#recently-archived-or-superseded)
+
+Before implementation, read the current issue and its latest comments, then the owning section below.
+Check the current branch and open PRs for work already in progress. Follow [AGENTS.md](../../AGENTS.md)
+for test isolation, data passes and deletion restrictions. If a gate lacks evidence, record the
+missing proof and keep the affected output on hold. An issue label grants no production access.
 
 ## Deploy-time actions
 
@@ -26,16 +25,18 @@ touched `.env` or production data. It is a running list, not a complete audit.
 The observation passed on 22 December and the deployment hold is lifted.
 Weekly processing remains paused. No further whole-video pass.
 
-**Edge faults and better sources, 22 December.** [Video plan §4.9](HISTORIC-VIDEO-DEFECT-DISCOVERY-AND-ACCEPTANCE-2026-08-29.md#49-edge-faults-better-sources-and-the-one-re-cut-batch-2026-12-22)
-owns the one re-cut batch ([#1467](https://github.com/GarethClarridge/crockenhill/issues/1467)): fixes live, new source files ready for 55 services, nothing
-re-processed. The trial of six waits for the operator's go. Part 6 holds the 23 December readiness review and its order.
-**Next, 25 December:** the recordings made since 30 August are on Sonnics and checked. The cut-planner tidy-up, AM15 ([#1471](https://github.com/GarethClarridge/crockenhill/issues/1471), register G31), was built on 25 December and waits to be merged. Then do [#1505](https://github.com/GarethClarridge/crockenhill/issues/1505), and try five of them with nothing published (R24; the list waits for the operator's yes).
+**Trial result, 27 December.** The [re-cut trial](https://github.com/GarethClarridge/crockenhill/issues/1467) ran locally. Only one of six sermons came out right automatically.
+The batch is on hold. Start at [video plan §4.9 part 8](HISTORIC-VIDEO-DEFECT-DISCOVERY-AND-ACCEPTANCE-2026-08-29.md#8-trial-of-six-and-decision-audit-2026-12-27) for the results, local evidence and next replay.
+[#1554](https://github.com/GarethClarridge/crockenhill/issues/1554) tracks reproducing decisions without hand answers, including editorial ones (register G33).
 
 **The import only orchestrates the weekly logic (operator, 24 December, register G30).** There should be as little separate logic as
-possible, so a fix goes into the code both use. [#1503](https://github.com/GarethClarridge/crockenhill/issues/1503) lists where the code falls short: [#1504](https://github.com/GarethClarridge/crockenhill/issues/1504) is needed before weekly
-services restart, and [#1505](https://github.com/GarethClarridge/crockenhill/issues/1505) before the re-cut batch.
+possible, so a fix goes into the code both use. [#1503](https://github.com/GarethClarridge/crockenhill/issues/1503) lists where the code falls short: [#1504](https://github.com/GarethClarridge/crockenhill/issues/1504) (done 25 December) was needed before weekly
+services restart, and [#1505](https://github.com/GarethClarridge/crockenhill/issues/1505) (also done) before the re-cut batch.
 
-**Post-round service review (2026-12-09).** The [service review backlog plan](SERVICE-REVIEW-BACKLOG-2026-12-09.md) owns the weekly pipeline and workbench changes to bring the local backlog of 1,948 attention entries below 100 outstanding human decisions. Its follow-on, [remove the old item sync](REMOVE-CHURCH-SERVICE-ITEM-SYNC-2026-12-10.md), routes livestream runs and admin saves through the evidence projector so that no new item is written without evidence.
+**Service review.** The [backlog plan](SERVICE-REVIEW-BACKLOG-2026-12-09.md) owns the
+review workload and recount. Its 1,948 entries are a dated baseline. The
+[item sync removal](REMOVE-CHURCH-SERVICE-ITEM-SYNC-2026-12-10.md) shipped steps 1–5.
+Production reconciliation and the later column retirement remain separate.
 
 **Historic work (reconciled 2026-11-06):** start with the
 [video worklist](HISTORIC-VIDEO-DEFECT-DISCOVERY-AND-ACCEPTANCE-2026-08-29.md) for post-round
@@ -79,9 +80,9 @@ Do not append another dated handoff below an obsolete one.
 | Permanent weekly/historic OoS email normalisation, semantic annotation, deterministic compilation, targeted repair and parser evaluation | Implemented; [archived OoS email parser redesign](../archived-plans/ORDER-OF-SERVICE-EMAIL-PARSER-REDESIGN-2026-08-19.md) records its acceptance | Historic IC3 supplies authoritative ground truth and consumes the parser; it still owns evidence tiers, finalisation policy and every historic round/release |
 | Generic exception capture, release tags and Sentry privacy/noise policy | `SENTRY-ERROR-TRACKING.md` | Independent layer, approved 2026-12-24; historic D7 accepted rotating logs for the import instead. It reports the architectural plan's final terminal-failure owner rather than defining state transitions |
 | Generic storage durability, queue timing, rotating logs, schema-compatible rollback, runtime versions/startup and permanent processing/UI ownership | `ARCHITECTURAL-MAINTAINABILITY-DELIVERY-2026-08-12.md` | Historic plans may impose stricter operation evidence; code-quality/design/search retain the narrower ownership listed here |
-| Public metadata keyword search and `/search` | `SITE-SEARCH` | Semantic sermon search later swaps only the sermon-archive ranking branch; site-wide search remains deterministic metadata search |
+| Public metadata keyword search and `/search` | [Shipped site search](../archived-plans/SITE-SEARCH-2026-07-20.md) | Semantic sermon search later swaps only the sermon-archive ranking branch; site-wide search remains deterministic metadata search |
 | Shared `EmbeddingServiceInterface`, `VectorMath`, embedding config and `themes` table, and whether embeddings use `laravel/ai` | `SONG-SCRIPTURE-AND-THEME-SEARCH` | Semantic sermon search consumes these contracts and adds only sermon chunks/pivots |
-| Song title cleanup, genuine alternative titles and naming ownership across OpenLP sync | [Song title curation](SONG-TITLE-CURATION-AND-OPENLP-SYNC-2026-09-22.md) | Search and historic matching consume effective names; historic relinking/publication remain with the historic plans |
+| Song title correction | OpenLP, per the maintainer on [#1416](https://github.com/GarethClarridge/crockenhill/issues/1416) | Website curation and export are withdrawn. Preserve current sync behaviour. |
 | Timestamped sermon indexing and semantic sermon ranking | `SEMANTIC-SERMON-SEARCH` | It consumes durable current/historic artifacts but does not alter acquisition or promotion |
 | Future live OBS sidecars | `LIVESTREAM-TRANSCRIPT-REUSE` | Never a historic-import shortcut; invalid/missing sidecars fall back to the normal full-service transcriber |
 | Brand tokens, shared component variants and broad visual baselines | `DESIGN-SYSTEM-REFRESH` | Feature plans own their information architecture, copy and behaviour; rebase onto final tokens |
@@ -93,24 +94,21 @@ The order is in GitHub issues, not here: [P1 now](https://github.com/GarethClarr
 [P3 later](https://github.com/GarethClarridge/crockenhill/issues?q=is%3Aopen+is%3Aissue+label%3AP3).
 A plan with no open issue is not scheduled.
 
-Each plan's issues are linked here or from its row below. The two largest plans have several:
-
-- **Historic import:** new recordings to try first ([#1468](https://github.com/GarethClarridge/crockenhill/issues/1468)), the re-cut batch ([#1467](https://github.com/GarethClarridge/crockenhill/issues/1467)) with its checks on finished cuts ([#1469](https://github.com/GarethClarridge/crockenhill/issues/1469))
-  and on songs ([#1470](https://github.com/GarethClarridge/crockenhill/issues/1470)), clips for services with no sermon ([#1505](https://github.com/GarethClarridge/crockenhill/issues/1505)), fixes before the second publishing batch ([#1406](https://github.com/GarethClarridge/crockenhill/issues/1406)), the remaining batches
-  ([#1407](https://github.com/GarethClarridge/crockenhill/issues/1407)), weekly processing ([#1409](https://github.com/GarethClarridge/crockenhill/issues/1409)) and what it needs first ([#1504](https://github.com/GarethClarridge/crockenhill/issues/1504), [#1473](https://github.com/GarethClarridge/crockenhill/issues/1473), [#1456](https://github.com/GarethClarridge/crockenhill/issues/1456)), new transcription models ([#1472](https://github.com/GarethClarridge/crockenhill/issues/1472)), older transcripts ([#1420](https://github.com/GarethClarridge/crockenhill/issues/1420)) and removing the import tools
-  ([#1434](https://github.com/GarethClarridge/crockenhill/issues/1434)). [#1503](https://github.com/GarethClarridge/crockenhill/issues/1503) covers making the import run the weekly process. The deferred 2003–2013 audio recordings are [#1419](https://github.com/GarethClarridge/crockenhill/issues/1419).
-- **Architecture:** AM1 [#1408](https://github.com/GarethClarridge/crockenhill/issues/1408), AM7 [#1425](https://github.com/GarethClarridge/crockenhill/issues/1425), AM8–AM10 [#1431](https://github.com/GarethClarridge/crockenhill/issues/1431) with [#1506](https://github.com/GarethClarridge/crockenhill/issues/1506) and [#1507](https://github.com/GarethClarridge/crockenhill/issues/1507) (which includes deleting both shadow modes, G32), AM12 [#1422](https://github.com/GarethClarridge/crockenhill/issues/1422),
-  AM13 [#1423](https://github.com/GarethClarridge/crockenhill/issues/1423), and AM15 [#1471](https://github.com/GarethClarridge/crockenhill/issues/1471). The issues for AM4a, AM5, AM6, AM11 and AM14 are closed.
-  AM3's remaining work is part of [#1406](https://github.com/GarethClarridge/crockenhill/issues/1406).
+| Work | Implementation boundaries |
+|---|---|
+| Trial and cuts | [#1554](https://github.com/GarethClarridge/crockenhill/issues/1554) owns the independent replay. [#1561](https://github.com/GarethClarridge/crockenhill/issues/1561) covers unusable timings and [#1564](https://github.com/GarethClarridge/crockenhill/issues/1564) covers retained speech and review. [#1545](https://github.com/GarethClarridge/crockenhill/issues/1545) groups [#1546](https://github.com/GarethClarridge/crockenhill/issues/1546), [#1547](https://github.com/GarethClarridge/crockenhill/issues/1547), [#1548](https://github.com/GarethClarridge/crockenhill/issues/1548) and [#1549](https://github.com/GarethClarridge/crockenhill/issues/1549). [#1523](https://github.com/GarethClarridge/crockenhill/issues/1523) and [#1524](https://github.com/GarethClarridge/crockenhill/issues/1524) cover missing evidence. [#1550](https://github.com/GarethClarridge/crockenhill/issues/1550) has a pilot only. |
+| Acceptance | [#1468](https://github.com/GarethClarridge/crockenhill/issues/1468) tracks the five-service follow-up, including [#1536](https://github.com/GarethClarridge/crockenhill/issues/1536) and [#1544](https://github.com/GarethClarridge/crockenhill/issues/1544). [#1541](https://github.com/GarethClarridge/crockenhill/issues/1541) awaits listening. [#1469](https://github.com/GarethClarridge/crockenhill/issues/1469) checks finished clips, [#1470](https://github.com/GarethClarridge/crockenhill/issues/1470) covers sampling and [#1560](https://github.com/GarethClarridge/crockenhill/issues/1560) uses the shared song repair. |
+| Production | [#1406](https://github.com/GarethClarridge/crockenhill/issues/1406) protects later batches. [#1457](https://github.com/GarethClarridge/crockenhill/issues/1457) protects originals. [#1467](https://github.com/GarethClarridge/crockenhill/issues/1467) covers re-cut material within [#1407](https://github.com/GarethClarridge/crockenhill/issues/1407). [#1409](https://github.com/GarethClarridge/crockenhill/issues/1409) owns restart, including [#1397](https://github.com/GarethClarridge/crockenhill/issues/1397), [#1408](https://github.com/GarethClarridge/crockenhill/issues/1408), [#1437](https://github.com/GarethClarridge/crockenhill/issues/1437), [#1456](https://github.com/GarethClarridge/crockenhill/issues/1456) and [#1473](https://github.com/GarethClarridge/crockenhill/issues/1473). [#1472](https://github.com/GarethClarridge/crockenhill/issues/1472) carries the February contingency. |
+| After the import | [#1434](https://github.com/GarethClarridge/crockenhill/issues/1434) owns tool retirement. [#1419](https://github.com/GarethClarridge/crockenhill/issues/1419) and [#1420](https://github.com/GarethClarridge/crockenhill/issues/1420) are separate decisions after weekly restart. [#1503](https://github.com/GarethClarridge/crockenhill/issues/1503) limits differences between weekly and historic processing. |
+| Processing architecture | [#1431](https://github.com/GarethClarridge/crockenhill/issues/1431) groups [#1506](https://github.com/GarethClarridge/crockenhill/issues/1506) and [#1507](https://github.com/GarethClarridge/crockenhill/issues/1507). [#1514](https://github.com/GarethClarridge/crockenhill/issues/1514) precedes or accompanies [#1513](https://github.com/GarethClarridge/crockenhill/issues/1513). [#1508](https://github.com/GarethClarridge/crockenhill/issues/1508), [#1509](https://github.com/GarethClarridge/crockenhill/issues/1509), [#1511](https://github.com/GarethClarridge/crockenhill/issues/1511) and [#1512](https://github.com/GarethClarridge/crockenhill/issues/1512) each have separate removal conditions. |
+| Operations | [#1399](https://github.com/GarethClarridge/crockenhill/issues/1399) covers the audit workflow, [#1460](https://github.com/GarethClarridge/crockenhill/issues/1460) stalled recordings, [#1461](https://github.com/GarethClarridge/crockenhill/issues/1461) disk space, [#1458](https://github.com/GarethClarridge/crockenhill/issues/1458) headers and [#1462](https://github.com/GarethClarridge/crockenhill/issues/1462) private follow-up. [#1388](https://github.com/GarethClarridge/crockenhill/issues/1388) is a rehearsal, separate from release work. |
+| Public information | [#1556](https://github.com/GarethClarridge/crockenhill/issues/1556) and [#1558](https://github.com/GarethClarridge/crockenhill/issues/1558) correct current details. [#1557](https://github.com/GarethClarridge/crockenhill/issues/1557) retires or hides meetings. [#1559](https://github.com/GarethClarridge/crockenhill/issues/1559) derives regular times. [#1553](https://github.com/GarethClarridge/crockenhill/issues/1553) and [#1555](https://github.com/GarethClarridge/crockenhill/issues/1555) cover exceptions. [#1403](https://github.com/GarethClarridge/crockenhill/issues/1403) verifies calendar access. [#1402](https://github.com/GarethClarridge/crockenhill/issues/1402) and [#1404](https://github.com/GarethClarridge/crockenhill/issues/1404) cover images. [#1405](https://github.com/GarethClarridge/crockenhill/issues/1405) covers seeded audio. |
 
 ### What each piece waits for
 
 These are technical dependencies, not priorities.
 
-- **Newcomer path** ([#1400](https://github.com/GarethClarridge/crockenhill/issues/1400)) and **site search** both change the header. Do one, then the other. Neither owns
-  a header refactor.
-- **Site search:** architecture AM5 and Delivery 1 are done, so only the complete `/search` page with its header entry
-  ([#1412](https://github.com/GarethClarridge/crockenhill/issues/1412)) is left. It needs no embeddings or new dependency.
+- **Header.** Both search deliveries shipped ([#1411](https://github.com/GarethClarridge/crockenhill/issues/1411) and [#1412](https://github.com/GarethClarridge/crockenhill/issues/1412)). Preserve the search entry when adding the newcomer path ([#1400](https://github.com/GarethClarridge/crockenhill/issues/1400)).
 - **Song search:** exact scripture-reference search and curated theme browsing come before any
   semantic infrastructure. The song familiarity picker follows its list and detail pages ([#1371](https://github.com/GarethClarridge/crockenhill/issues/1371)).
 - **Visual consolidation:** the style guide's migration order (§B11) follows the public header and page
@@ -120,9 +118,8 @@ These are technical dependencies, not priorities.
   sermon archive's `q` ranking branch needed, was built on 23 December.
 - **Waiting for a decision, so no issue yet:** GA5 Measurement Protocol, newcomer photographs (N3) and
   weekly content (N4).
-- **Sentry** ([#1432](https://github.com/GarethClarridge/crockenhill/issues/1432)): approved on 24 December. It waits for the maintainer to create the EU account. No package
-  is added during an import round or re-cut batch, because that changes the code revision.
-- **Unused-code check** ([#1517](https://github.com/GarethClarridge/crockenhill/issues/1517)): waits for [#1508](https://github.com/GarethClarridge/crockenhill/issues/1508) to [#1512](https://github.com/GarethClarridge/crockenhill/issues/1512), which delete what is already known.
+- **Sentry** ([#1432](https://github.com/GarethClarridge/crockenhill/issues/1432)): built on 25 December. It sends nothing until the maintainer creates the EU account and adds the key. Use production action 19.
+- **Unused-code check** ([#1517](https://github.com/GarethClarridge/crockenhill/issues/1517)): tried on 25 December; nothing deleted. Waits for the maintainer to decide whether to keep it.
 - **Issues that start with a decision:** a second step at admin sign-in ([#1516](https://github.com/GarethClarridge/crockenhill/issues/1516), which has no plan), live captions ([#1421](https://github.com/GarethClarridge/crockenhill/issues/1421)) and how long to keep
   original recordings ([#1408](https://github.com/GarethClarridge/crockenhill/issues/1408)).
 
@@ -131,25 +128,25 @@ not a launch dependency: as import rounds land (and finally at historic closeout
 stale/idempotent backfills and calibration so newly admitted sermons, songs and service evidence
 join the same features.
 
-## Parallel programme and maintenance lanes
+### Where to find implementation checks
 
-```text
-HISTORIC Email+OpenLP RG-A ──> thin round/video fixes ──> video ──> hymn ──> rounds/releases ──> IC8
-            │
-            └── current-era source back-fill after production remeasurement
+| Scope | Tests and stop conditions |
+|---|---|
+| Processing, retries and duplicate uploads | [Architecture AM8](ARCHITECTURAL-MAINTAINABILITY-DELIVERY-2026-08-12.md#am8--one-terminal-media-processing-failure-owner) |
+| Obsolete commands and readers | [Code quality](CODE-QUALITY-REMEDIATION-2026-07-19.md#removal-checks) |
+| Independent replay and quiet speech | [Video §4.9 part 8](HISTORIC-VIDEO-DEFECT-DISCOVERY-AND-ACCEPTANCE-2026-08-29.md#8-trial-of-six-and-decision-audit-2026-12-27) |
+| Comparison, reviewer evidence and word timings | [Output edge evidence](OUTPUT-EDGE-EVIDENCE-2026-12-25.md) |
+| Meeting details, cancellations and visitor journeys | [Newcomer UX](NEWCOMER-UX-BACKLOG-2026-07-11.md) |
+| Release and database rehearsals | [Deployment](DEPLOYMENT-IMPROVEMENTS-2026-12-15.md) |
 
-OOS PARSER D0-D5 deterministic build ──> D6 paid evaluation ──> D7 approved shared cutover
-                 └── consumes IC3 truth; does not own or block historic rounds by omission
+## Import dependencies
 
-ARCHITECTURE AM1-AM5/AM11 safety ────────────────────────────────────────────> independent value
-ARCHITECTURE AM8-AM10 permanent processing ──> waits for historic closeout unless a gate requires it
-ARCHITECTURE AM15 cut planner (#1471) ──> five new services ──> trial of six ──> re-cut batch (#1467) ──> weekly
-SHARED CODE (G30) #1505 before the re-cut batch; #1504 before weekly
-
-CODE QUALITY WP3 / independent WP4 slices ─> PHPStan level-9 sessions/flip
-```
-
-None of these lanes blocks public product work except where a plan explicitly says so.
+| Gate | Evidence before proceeding |
+|---|---|
+| Local trial | The five unseen services were heard. The next six were a separate trial. Only one automatic sermon initially passed. Resolve [#1554](https://github.com/GarethClarridge/crockenhill/issues/1554) and compare candidates by ear before requesting the [#1467](https://github.com/GarethClarridge/crockenhill/issues/1467) batch decision. |
+| Replacement | Reconcile the corrected fields, storage and recovery proof in [#1406](https://github.com/GarethClarridge/crockenhill/issues/1406). Check the independent copy under [#1457](https://github.com/GarethClarridge/crockenhill/issues/1457) before replacing public audio. A held re-cut remains excluded. |
+| Publication | Use programme §7 for quarantine and audit, then §8 for each release. Preserve exact membership and the reason for each hold. |
+| Weekly restart | Confirm [#1409](https://github.com/GarethClarridge/crockenhill/issues/1409) prerequisites and observe one ordinary upload before processing the backlog. Verify the single-recording repair path before IC8. |
 
 ## Active plans
 
@@ -182,8 +179,16 @@ start from it. What is still owed from it is carried by video §4.0 (W15) and §
 
 **Cut-planner refactor (planned 2026-11-11):** [architecture AM15](ARCHITECTURAL-MAINTAINABILITY-DELIVERY-2026-08-12.md#am15--cut-planner-ordered-typed-rules-over-evidence-loaded-once)
 owns the restructuring of the code that places each talk's and song's cut. It changes no cut. All of it
-([#1471](https://github.com/GarethClarridge/crockenhill/issues/1471)) is built and must be merged before the re-cut batch, so that the batch tests it (G31). Outputs may still
+([#1471](https://github.com/GarethClarridge/crockenhill/issues/1471)) was merged before the re-cut batch, so that the batch tests it (G31). Outputs may still
 overlap (E27, E28).
+
+**Song and speech boundaries.** [The investigation](OUTPUT-EDGE-INVESTIGATION-2026-12-25.md) records the baseline experiments. [Place cuts from evidence in the recording](OUTPUT-EDGE-EVIDENCE-2026-12-25.md)
+records the duration experiments and how to replace arbitrary limits in the shared planner
+([#1545](https://github.com/GarethClarridge/crockenhill/issues/1545)). The video plan still owns the re-cut batch and its acceptance.
+
+**Song endings (28 December, repair built).** [Keep talking out of song endings](SONG-ENDINGS-2026-12-28.md) measured a
+check on each finished ending ([#1469](https://github.com/GarethClarridge/crockenhill/issues/1469)), which failed its limit, and repaired the step that
+removes talking, which cleans 17 of the 41 known faults.
 
 The [post-round audit work package](HISTORIC-VIDEO-POST-ROUND-AUDIT-2026-10-22.md)
 records discovery stopped at 45 services on 11-05, supplemental review stopped after 100 services
@@ -194,17 +199,15 @@ changed hashes invalidate dependent checks.
 | Group | Plan | Verified status | Next independently useful slice |
 |---|---|---|---|
 | H0 | [Historic incremental convergence](HISTORIC-IMPORT-INCREMENTAL-CONVERGENCE-2026-08-14.md) | Six 2024 evenings applied, closed out and published on production, 21 December. Observation passed 22 December. 703 held for real review. G21 stands; the pipeline freeze is lifted (G27); weekly remains paused. | The [import review](HISTORIC-IMPORT-INCREMENTAL-CONVERGENCE-2026-08-14.md#21-december-import-review-findings-and-plan): part B is live and its proof on the host is owed; part C's list and rehearsal come before any pipeline-made replacement; part D before the bulk rounds. |
-| M0 | [Architectural maintainability delivery](ARCHITECTURAL-MAINTAINABILITY-DELIVERY-2026-08-12.md) | AM3 Delivery 1 landed 12-21 and Delivery 1b (logs that outlast a release) 12-23; 1b's proof on the host is owed before the second historic round. AM2, AM4a, AM4b, AM5, AM6 and AM14 are done, AM11 is built and AM12 is partly done; the rest is not started. The immediate safety lane and post-G9 permanent-core lane are explicitly separated. AM8–AM10 were reviewed 12-24 ([#1506](https://github.com/GarethClarridge/crockenhill/issues/1506), [#1507](https://github.com/GarethClarridge/crockenhill/issues/1507)). **AM15 (cut planner)** is planned; nothing built | All of AM15, starting with AM15.0 ([#1471](https://github.com/GarethClarridge/crockenhill/issues/1471)), before the re-cut batch. Only AM-D1 is still to be decided |
-| H1 | [Sentry error tracking](SENTRY-ERROR-TRACKING.md) | Dependency approved 2026-12-24; not installed ([#1432](https://github.com/GarethClarridge/crockenhill/issues/1432)) | Create the EU account (maintainer), then install errors-only capture and report refused email; sequence caught terminal processing reporting after architecture AM8 |
-| M1 | [Code-quality remediation](CODE-QUALITY-REMEDIATION-2026-07-19.md) | WP2 and WP6 done, except `podcast.enabled` (Q3); other items open; level 8 | WP3, WP4 and WP7 ([#1428](https://github.com/GarethClarridge/crockenhill/issues/1428)), and the WP8 dead-code trial ([#1517](https://github.com/GarethClarridge/crockenhill/issues/1517)) |
+| M0 | [Architecture](ARCHITECTURAL-MAINTAINABILITY-DELIVERY-2026-08-12.md) | AM7 and AM15 shipped on 25 December. AM11 needs scheduled-run observation. | AM3 host proof with [#1406](https://github.com/GarethClarridge/crockenhill/issues/1406), AM-D1 with [#1408](https://github.com/GarethClarridge/crockenhill/issues/1408), AM12 with [#1422](https://github.com/GarethClarridge/crockenhill/issues/1422). AM8–10 wait for historic closeout. |
+| H1 | [Sentry error tracking](SENTRY-ERROR-TRACKING.md) | Delivery 1 built 2026-12-25; off until it has a key ([#1432](https://github.com/GarethClarridge/crockenhill/issues/1432)) | Create the EU account and add the key (maintainer, production action 19); sequence caught terminal processing reporting after architecture AM8 |
+| M1 | [Code-quality remediation](CODE-QUALITY-REMEDIATION-2026-07-19.md) | WP2 and WP6 done, except `podcast.enabled` (Q3); WP3 done, except two test files; other items open; level 8 | WP4 and WP7 ([#1428](https://github.com/GarethClarridge/crockenhill/issues/1428)), and the decision after the WP8 dead-code trial ([#1517](https://github.com/GarethClarridge/crockenhill/issues/1517)) |
 | Product | [Google Analytics enhancement](GOOGLE-ANALYTICS-ENHANCEMENT-2026-06-19.md) | GA1-GA4 shipped; GA6 manual; GA5 optional | Register dimensions/key events in GA4; decide GA5 separately |
 | Product | [Talks acceptance and production follow-up](TALKS-AND-SHORT-TALK-DETECTION-2026-09-18.md) | PR1–PR4 recorded landed 09-23/24; separate PR3 evaluation/PR5 transferred to historic work. Implementation history archived 11-06. | Verify remaining visual baselines and production actions; reconcile current talk-type/identity candidates and historic detection acceptance. Do not rebuild the feature from its old plan ([#1414](https://github.com/GarethClarridge/crockenhill/issues/1414)) |
 | Product | [Service workbench redesign](SERVICE-WORKBENCH-REDESIGN-2026-07-23.md) | A-D shipped. Orphan partial deleted and the main actions covered by Dusk 2026-12-24 ([#1424](https://github.com/GarethClarridge/crockenhill/issues/1424)) | Visual fixture after design refresh ([#1413](https://github.com/GarethClarridge/crockenhill/issues/1413)) |
-| Product | [Design system refresh](DESIGN-SYSTEM-REFRESH-2026-07-20.md) | Not started; mostly superseded 2026-11-17 | Title ordinals are built; the repair of stored titles on production is owed. The combined [style guide](../design-style-guide.md) §B11 lists the other items that still stand; the migration order there replaces Phases 2–5 ([#1413](https://github.com/GarethClarridge/crockenhill/issues/1413)) |
+| Product | [Design system refresh](DESIGN-SYSTEM-REFRESH-2026-07-20.md) | Ordinals shipped. Wider refresh pending. | Title ordinals are built; the repair of stored titles on production is owed. The combined [style guide](../design-style-guide.md) §B11 lists the other items that still stand; the migration order there replaces Phases 2–5 ([#1413](https://github.com/GarethClarridge/crockenhill/issues/1413)) |
 | Product | [Newcomer UX](NEWCOMER-UX-BACKLOG-2026-07-11.md) | O19 built; the rest not started | O17/O20/O21 ([#1368](https://github.com/GarethClarridge/crockenhill/issues/1368)) and O16 ([#1398](https://github.com/GarethClarridge/crockenhill/issues/1398)); neither waits for the newcomer page ([#1400](https://github.com/GarethClarridge/crockenhill/issues/1400)) |
-| Product | [Site search](SITE-SEARCH-2026-07-20.md) | Delivery 1, sermon search, built 2026-12-23 ([#1411](https://github.com/GarethClarridge/crockenhill/issues/1411)) | Delivery 2: a complete linked `/search` release ([#1412](https://github.com/GarethClarridge/crockenhill/issues/1412)) |
-| Product | [Song familiarity](SONG-FAMILIARITY-RATING-2026-07-20.md) | List and detail pages built; picker badge not started | List/detail as one usable release ([#1371](https://github.com/GarethClarridge/crockenhill/issues/1371)); picker badge can follow independently |
-| Product | [Song title curation and OpenLP sync](SONG-TITLE-CURATION-AND-OPENLP-SYNC-2026-09-22.md) | Planned 2026-09-22; direction revised to one-off local correction and manual SQLite export back to authoritative OpenLP; no data changed | ST1 inventory, ST2 number/identity protection, local cleanup/research, then ST5 verified export and round trip ([#1416](https://github.com/GarethClarridge/crockenhill/issues/1416)) |
+| Product | [Song familiarity](SONG-FAMILIARITY-RATING-2026-07-20.md) | List and detail shipped | Picker badge unscheduled |
 | Product | [Song scripture/theme/semantic search](SONG-SCRIPTURE-AND-THEME-SEARCH-2026-07-20.md) | Not started | Exact tagged scripture search first, then themes; embeddings are a later shared foundation ([#1417](https://github.com/GarethClarridge/crockenhill/issues/1417), then [#1418](https://github.com/GarethClarridge/crockenhill/issues/1418)) |
 | Product | [Semantic sermon search](SEMANTIC-SERMON-SEARCH-AND-QA-2026-06-18.md) | Not started; old backlog gates cleared | Define/index the already-durable timestamped eligible corpus; do not wait for full archive re-transcription ([#1418](https://github.com/GarethClarridge/crockenhill/issues/1418)) |
 | Product | [OBS transcript reuse](LIVESTREAM-TRANSCRIPT-REUSE-FROM-OBS-2026-06-20.md) | Deferred pending real sidecar evidence | Operational live-caption trial + Phase 0 comparison; app plumbing only after go/no-go ([#1421](https://github.com/GarethClarridge/crockenhill/issues/1421)) |
@@ -217,7 +220,6 @@ These support the plans above. They are not worklists, apart from the remaining 
 |---|---|
 | [Remove the old item sync](REMOVE-CHURCH-SERVICE-ITEM-SYNC-2026-12-10.md) | Steps 1–5 done. The production step and the later column drop remain ([#1433](https://github.com/GarethClarridge/crockenhill/issues/1433)) |
 | [Service review](SERVICE-REVIEW-2026-12-12.md) | What the December review screen delivered, and the volunteer walkthrough still to run |
-| [Sermon 703 rehearsal](SERMON-703-REHEARSAL-HANDOVER-2026-12-21.md) | Completed 2026-12-21; outcome is in programme §0.4 |
 | [Hardware video encoding spike](HARDWARE-VIDEO-ENCODING-SPIKE-2026-10-11.md) | Why the Mac's hardware encoder was not enough on its own; cited in `config/media-processing.php` |
 | [Historic import findings](HISTORIC-IMPORT-FINDINGS-2026-09-04.md) | September findings; the programme plan supersedes its counts |
 | [Review queue causes](HISTORIC-REVIEW-QUEUE-CAUSES-2026-09-03.md) | September survey of why items needed review |
@@ -235,16 +237,24 @@ bound to.
 | Create the Sentry EU account and project, and choose where alerts go | Sentry only ([#1432](https://github.com/GarethClarridge/crockenhill/issues/1432)) |
 | Approve `laravel/fortify`, and choose codes, passkeys or both | Second step at admin sign-in only ([#1516](https://github.com/GarethClarridge/crockenhill/issues/1516)) |
 | Approve or refuse `laravel/ai`, for embeddings only, once Delivery 3 of the song plan has compared it | Search by meaning only ([#1418](https://github.com/GarethClarridge/crockenhill/issues/1418)) |
-| Architecture D1 source-recording archive/retention policy | Architecture AM1 only |
+| Architecture AM-D1 source-recording archive/retention policy | AM1 and the weekly restart decision |
 | Code quality Q3 (`podcast.enabled`) and Q4 (level-9 config flip) | Respective code-quality slices only |
 | Provide/approve song scripture import columns, theme vocabulary and calibration reports | Corresponding song data/flag flips |
-| Fresh operational OpenLP database and manual installation of the verified corrected SQLite copy | Song title ST5 handoff; inventory and local rehearsal can proceed |
-| Newcomer photographs/consent, weekly editor, Christianity Explored decision | N3/N4 and O18 ([#1401](https://github.com/GarethClarridge/crockenhill/issues/1401)) only |
+| Trial acceptance, price and dispatch | [#1467](https://github.com/GarethClarridge/crockenhill/issues/1467) only. Publication requires its own decision. |
+| Coffee Cup breaks | Calendar portion of [#1558](https://github.com/GarethClarridge/crockenhill/issues/1558) only |
+| Keep or drop the dead-code check | WP8 trial complete, [#1517](https://github.com/GarethClarridge/crockenhill/issues/1517) |
+| Newcomer photographs, consent, weekly editor and Christianity Explored decision | N3/N4 and O18 ([#1401](https://github.com/GarethClarridge/crockenhill/issues/1401)) only |
 | GA4 console access and key-event choice | GA6 |
 | Real OBS recordings + LocalVocal sidecars and preferred format | OBS Phase 0/1 |
 | Historic operator inputs: review consequential unresolved media questions; recover current-era sources after remeasurement; decide irreducible residue after the post-video census; approve exact era releases and verify the already-decided §8.4 access policy on production | Only the historic programme; see the incremental convergence plan §0 and §10 |
 
 ## Recently archived or superseded
+
+- [29 December · sermon 703 rehearsal](../archived-plans/SERMON-703-REHEARSAL-HANDOVER-2026-12-21.md) — The rehearsal ended on 21 December. Programme §0.4 owns disposition. Sermon 703 remains held for review.
+
+- [29 December · song title curation](../archived-plans/SONG-TITLE-CURATION-AND-OPENLP-SYNC-2026-09-22.md) — The maintainer chose OpenLP for corrections in [#1416](https://github.com/GarethClarridge/crockenhill/issues/1416). Do not run the website cleanup or SQLite export.
+
+- [29 December · site search](../archived-plans/SITE-SEARCH-2026-07-20.md) — Both deliveries shipped. Preserve the existing search route and navigation.
 
 - **2026-12-22:** [livestream/OpenLP merge handover](../archived-plans/LIVESTREAM-OOS-MERGE-FIX-HANDOVER-2026-08-28.md)
   (shipped in August) and

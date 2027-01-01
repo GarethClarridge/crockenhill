@@ -14,6 +14,8 @@ use App\Services\ChurchService\OutputEdges\EdgeReason;
 use App\Services\ChurchService\OutputEdges\EvidenceNeeds;
 use App\Services\ChurchService\OutputEdges\EvidenceStage;
 use App\Services\ChurchService\OutputEdges\OutputEdgeEvidence;
+use App\Services\ChurchService\OutputEdges\SoundLevels;
+use App\Services\ChurchService\OutputEdges\SpokenEnds\NextLine;
 use App\Services\ChurchService\OutputEdges\SpokenEnds\SermonBesideSong;
 use App\Services\ChurchService\OutputEdgeWordTimings;
 use App\Services\ChurchService\SermonSongIntroductionCheck;
@@ -40,6 +42,35 @@ class SpokenEndBesideSongTest extends TestCase
 {
     use BanksNoWordOutputEdges;
     use DatabaseTransactions;
+
+    #[Test]
+    #[TestWith(["Well, we're going to close with a hymn."])]
+    #[TestWith(["So we're going to sing a hymn that we haven't sung before."])]
+    #[TestWith(["Let's stand, shall we, and sing our concluding carol."])]
+    public function a_clear_hymn_handover_after_amen_can_precede_the_first_line_in_the_question(string $handover): void
+    {
+        $log = $this->service([
+            ['start' => 98.0, 'end' => 100.0, 'text' => 'In Jesus’ name. Amen.'],
+            ['start' => 101.0, 'end' => 102.0, 'text' => 'Amen. Amen.'],
+            ['start' => 104.0, 'end' => 108.0, 'text' => $handover],
+            ['start' => 115.0, 'end' => 120.0, 'text' => 'It is in the hymn book.'],
+        ], [['sermon', 0.0, 185.0], ['song', 185.0, 320.0]]);
+        $spans = [['start_time' => 0.0, 'end_time' => 185.0]];
+        $check = app(SermonSongIntroductionCheck::class);
+        $this->assertSame(100.0, $check->read($log, $spans)['end'] ?? null);
+        $this->assertFalse($check->prepare($log, $spans)['asked']);
+    }
+
+    #[Test]
+    public function a_reading_closed_by_thanks_before_an_instruction_to_sing_needs_no_vote(): void
+    {
+        $log = $this->service([
+            ['start' => 95.0, 'end' => 100.0, 'text' => 'We thank God for the reading of his word.'],
+            ['start' => 101.0, 'end' => 104.0, 'text' => "Let's stand, shall we, again, as we sing number 737."],
+        ], [['bible_reading', 0.0, 100.0], ['song', 101.0, 200.0], ['sermon', 201.0, 400.0]]);
+        $spans = [['start_time' => 0.0, 'end_time' => 100.0], ['start_time' => 201.0, 'end_time' => 400.0]];
+        $this->assertSame(100.0, app(SermonSongIntroductionCheck::class)->read($log, $spans, 0)['end'] ?? null);
+    }
 
     /** The K16 tail must not include the first syllable of the following line (10-28 review). */
     #[Test]
@@ -656,6 +687,54 @@ class SpokenEndBesideSongTest extends TestCase
 
         $this->assertGreaterThan(1510.54, $plan['segments'][0]['end_time'], json_encode($plan['cue_edge_widening'], JSON_THROW_ON_ERROR));
         $this->assertLessThan(1511.3, $plan['segments'][0]['end_time']);
+    }
+
+    #[Test]
+    #[TestWith([98.5, 100.0, 100.0])]
+    #[TestWith([100.3, 99.5, 99.9])]
+    public function continuous_speech_cannot_be_settled_by_a_pause_inside_the_next_line(float $start, float $cut, float $expected): void
+    {
+        $word = ['start' => 99.2, 'end' => 99.9, 'word' => ' Amen.', 'window_start' => 96.0];
+        $cues = [
+            ['start' => 95.0, 'end' => 100.0, 'text' => 'Amen.'],
+            ['start' => $start, 'end' => 115.0, 'text' => 'Please stand and we will sing our next hymn together.'],
+        ];
+        $samples = [];
+        for ($i = 950; $i < 1150; $i++) {
+            $samples[] = ['time' => $i / 10, 'rms' => $i >= 1069 && $i < 1072 ? -80.0 : -25.0];
+        }
+
+        $end = app(NextLine::class)->before(
+            ['time' => $cut, 'word_before' => $word], $cues,
+            ['end' => 100.0, 'ties_to_sermon' => null, 'line' => 'Amen.'], [$word], new SoundLevels($samples, -50.0),
+        );
+
+        self::assertSame($expected, $end['time']);
+        self::assertTrue($end['end_by_sound']['continuous_sound']);
+    }
+
+    #[Test]
+    public function a_quiet_after_the_entire_next_cue_cannot_finish_an_overlapping_word(): void
+    {
+        $cues = [
+            ['start' => 98.0, 'end' => 100.0, 'text' => 'Amen.'],
+            ['start' => 98.5, 'end' => 101.0, 'text' => 'Please stand.'],
+        ];
+        $word = ['start' => 99.2, 'end' => 99.9, 'word' => ' Amen.', 'window_start' => 96.0];
+        $levels = new SoundLevels([
+            ['time' => 99.9, 'rms' => -25.0],
+            ['time' => 100.0, 'rms' => -25.0],
+            ['time' => 101.0, 'rms' => -25.0],
+            ['time' => 101.1, 'rms' => -80.0],
+            ['time' => 101.3, 'rms' => -25.0],
+        ], -50.0);
+        $end = app(NextLine::class)->before(
+            ['time' => 100.0, 'word_before' => $word], $cues,
+            ['end' => 100.0, 'ties_to_sermon' => null, 'line' => 'Amen.'], [$word], $levels,
+        );
+
+        self::assertSame(100.0, $end['time']);
+        self::assertTrue($end['end_by_sound']['continuous_sound']);
     }
 
     /**

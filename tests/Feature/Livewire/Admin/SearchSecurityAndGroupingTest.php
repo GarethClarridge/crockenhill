@@ -12,7 +12,6 @@ use App\Livewire\Admin\Meetings\ListMeetings;
 use App\Livewire\Admin\Pages\ListPages;
 use App\Livewire\Admin\Preachers\ListPreachers;
 use App\Livewire\Admin\Sermons\ListSermons;
-use App\Livewire\Admin\Users\ListUsers;
 use App\Models\CalendarEvent;
 use App\Models\ChurchService;
 use App\Models\Meeting;
@@ -64,20 +63,6 @@ class SearchSecurityAndGroupingTest extends TestCase
             ->set('search', '_')
             ->assertSee('Jane _ Doe')
             ->assertDontSee('John Doe');
-    }
-
-    #[Test]
-    public function it_escapes_wildcards_in_users_search(): void
-    {
-        $this->actingAs($this->admin);
-
-        User::factory()->create(['name' => 'Alice']);
-        User::factory()->create(['name' => 'Bob %']);
-
-        Livewire::test(ListUsers::class)
-            ->set('search', '%')
-            ->assertSee('Bob %')
-            ->assertDontSee('Alice');
     }
 
     #[Test]
@@ -176,30 +161,6 @@ class SearchSecurityAndGroupingTest extends TestCase
             ->set('search', '%')
             ->assertSee('Special % Meeting')
             ->assertDontSee('Normal Meeting');
-    }
-
-    #[Test]
-    public function it_groups_search_conditions_correctly_in_users(): void
-    {
-        $this->actingAs($this->admin);
-
-        User::factory()->create([
-            'name' => 'John Search',
-            'email' => 'john@example.com',
-            'is_admin' => false,
-        ]);
-
-        User::factory()->create([
-            'name' => 'John Admin',
-            'email' => 'johnadmin@example.com',
-            'is_admin' => true,
-        ]);
-
-        Livewire::test(ListUsers::class)
-            ->set('search', 'John')
-            ->set('adminFilter', '1')
-            ->assertDontSee('John Search')
-            ->assertSee('John Admin');
     }
 
     #[Test]

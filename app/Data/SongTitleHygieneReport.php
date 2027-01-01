@@ -6,9 +6,8 @@ namespace App\Data;
 
 use App\Enums\SongTitleDefect;
 use App\Enums\SongTitleHygieneVerdict;
-use Spatie\LaravelData\Data;
 
-class SongTitleHygieneReport extends Data
+final readonly class SongTitleHygieneReport
 {
     /**
      * @param  list<SongTitleDefect>  $defects  Every family that fired, in enum declaration order.
@@ -18,10 +17,10 @@ class SongTitleHygieneReport extends Data
      *                              taxonomy into a sized recovery figure.
      */
     public function __construct(
-        public readonly SongTitleHygieneVerdict $verdict,
-        public readonly array $defects,
-        public readonly string $original,
-        public readonly string $normalised,
+        public SongTitleHygieneVerdict $verdict,
+        public array $defects,
+        public string $original,
+        public string $normalised,
     ) {}
 
     public function has(SongTitleDefect $defect): bool

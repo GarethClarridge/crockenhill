@@ -1,11 +1,21 @@
 <x-mail::message>
-# Livestream Processing Failed
+@if($unpublishedSectionId ?? null)
+# Song or Talk Not Published
 
-A livestream processing job has failed and requires attention.
+One song or talk from this service could not be published. The rest of the service went ahead, and the sermon was not held back. To try again, approve it in the review inbox.
+
+**Section:** {{ $unpublishedSectionId }}
+@else
+# Recording Processing Failed
+
+A recording could not be processed, and every automatic retry has been used. It needs your attention.
+@endif
 
 **Processing ID:** {{ $processingId }}
 
+@unless($unpublishedSectionId ?? null)
 **Failed Step:** {{ $step }}
+@endunless
 
 **Error Message:** {{ $errorMessage }}
 

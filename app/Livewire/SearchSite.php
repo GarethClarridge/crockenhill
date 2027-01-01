@@ -53,11 +53,11 @@ class SearchSite extends Component
     }
 
     /**
-     * Asked again on every request, as somebody can sign out with the page open. A members' page
-     * itself also needs a verified email address, so its title does too.
+     * Asked again on every request, as somebody can sign out with the page open. The titles of
+     * members' pages are for the same people as the pages.
      */
     private function canSeeMembersArea(): bool
     {
-        return auth()->user()?->hasVerifiedEmail() ?? false;
+        return auth()->user()?->canAccessMembersArea() ?? false;
     }
 }

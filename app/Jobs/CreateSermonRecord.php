@@ -9,6 +9,7 @@ use App\Enums\MediaType;
 use App\Models\MediaProcessingLog;
 use App\Services\Media\RecordedVideoOutput;
 use App\Services\Processing\SermonProcessingLogger;
+use App\Services\Sermon\PublicSermonProtection;
 use App\Services\Sermon\SermonCreationService;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
@@ -59,6 +60,13 @@ class CreateSermonRecord extends ProcessingJob implements ShouldQueue
 
             if ($this->isCancelled()) {
                 Log::info('CreateSermonRecord job cancelled', ['processing_id' => $this->processingLog->processing_id]);
+
+                return;
+            }
+
+            if (app(PublicSermonProtection::class)->hold($this->processingLog)) {
+                $this->chained = [];
+                $this->logStepSkipped('creating', 'Awaiting a choice: the service already has a sermon from another recording');
 
                 return;
             }
@@ -140,8 +148,6 @@ class CreateSermonRecord extends ProcessingJob implements ShouldQueue
                 ['execution_time_ms' => round($executionTime * 1000, 2)]
             );
 
-            // Update processing log with error
-            $this->markProcessingRunAsFailed($this->processingLog, $e->getMessage(), 'creating_sermon_record');
             $this->logStepFailed('creating', $e->getMessage());
 
             throw $e;
@@ -164,7 +170,8 @@ class CreateSermonRecord extends ProcessingJob implements ShouldQueue
         $absoluteTempPath = Storage::disk($tempDisk)->path($tempVideoPath);
 
         // Create directory structure based on sermon ID
-        $directory = "sermons/{$sermonId}";
+        $replacement = PublicSermonProtection::videoFolder($this->processingLog);
+        $directory = "sermons/{$sermonId}".($replacement === null ? '' : '/'.$replacement);
         $extension = pathinfo($tempVideoPath, PATHINFO_EXTENSION);
         $filename = "video.{$extension}"; // Preserve original extension (mkv, mp4, etc)
         $finalPath = "{$directory}/{$filename}";
@@ -204,6 +211,6 @@ class CreateSermonRecord extends ProcessingJob implements ShouldQueue
     protected function onJobFailure(\Throwable $exception): void
     {
         $this->initializeStepLogging($this->processingLog->processing_id);
-        $this->markProcessingRunAsFailed($this->processingLog, $exception->getMessage(), 'creating_sermon_record_failed');
+        $this->logStepFailed('creating', $exception->getMessage());
     }
 }

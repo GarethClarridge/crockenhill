@@ -15,6 +15,7 @@ $historicLlmQueue = env('HISTORIC_MEDIA_QUEUE_LLM', 'historic-llm');
 $historicOrchestrationQueue = env('HISTORIC_MEDIA_QUEUE_ORCHESTRATION', 'historic-orchestration');
 
 return [
+
     'queues' => [
         'default' => $defaultQueue,
         'audio' => $audioQueue,
@@ -316,16 +317,9 @@ return [
 
     'speaker_identification' => [
         'enabled' => env('SPEAKER_IDENTIFICATION_ENABLED', false),
-        'mode' => env('SPEAKER_IDENTIFICATION_MODE', 'shadow'),
-        'provider' => env('SPEAKER_IDENTIFICATION_PROVIDER', 'null'),
-        'model_version' => env('SPEAKER_MODEL_VERSION', 'v1.0'),
         'queue' => $speakerIdentificationQueue,
-        'accept_threshold' => (float) env('SPEAKER_ACCEPT_THRESHOLD', 0.75),
-        'margin_threshold' => (float) env('SPEAKER_MARGIN_THRESHOLD', 0.10),
         'min_duration' => (int) env('SPEAKER_MIN_DURATION', 30),
-        'extraction_duration' => (int) env('SPEAKER_EXTRACTION_DURATION', 60),
         'python_path' => env('SPEAKER_PYTHON_PATH', 'python3'),
-        'script_path' => env('SPEAKER_SCRIPT_PATH', base_path('scripts/extract_embedding.py')),
         'ecapa_script_path' => base_path('scripts/extract_ecapa_embedding.py'),
         'ecapa_model_dir' => env('SPEAKER_ECAPA_MODEL_DIR', '/opt/speechbrain/spkrec-ecapa-voxceleb'),
 
@@ -434,6 +428,9 @@ return [
         // 1.12x their total size (docs/plans/HARDWARE-VIDEO-ENCODING-SPIKE-2026-10-11.md).
         // Needs the native arm64 FFmpeg; the Intel build under Rosetta refuses it.
         'videotoolbox_quality' => (int) env('VIDEO_EXTRACTION_VIDEOTOOLBOX_QUALITY', 60),
+        // How long one local encode may run before it and its children are stopped. Inside
+        // ExtractSermon's 3600 s job timeout, so the job reports the failure itself.
+        'encode_timeout_seconds' => (int) env('VIDEO_EXTRACTION_ENCODE_TIMEOUT_SECONDS', 3300),
         // libx264's default keyframe interval, so seeking in the browser behaves as before.
         'videotoolbox_keyframe_interval' => 250,
         'host_ffmpeg' => [
@@ -502,7 +499,23 @@ return [
             // The model runs only where this many windows have enough words to judge it by: one usable
             // window admitted three inaudible versions in §12.3. Fewer, and the part keeps today's treatment.
             'min_references' => 2,
+            // A stretch this long whose voice level the model lowered this far is checked for lost words. Measured
+            // 12-30 on ten talks and four sermons: a voice it keeps moves under 5 dB, one it takes for noise 35 to 55.
+            'silenced_db' => 20.0,
+            'silenced_window_seconds' => 5.0,
+            // Fewer content words than this is what a transcriber invents on a pause ("Thank you").
+            'silenced_min_content_words' => 3,
+            // How a put-back stretch is cleaned. Chosen by ear on both Christmas talks (12-30, blind) over the
+            // gentler tier in the stretch or across the whole talk.
+            'put_back_filters' => 'highpass=f=80,afftdn=nr=24:nf=-28:tn=1',
         ],
+        // Evens out the voice inside a speech part after its noise is dealt with, as parts are already evened with each
+        // other; null turns it off. Slow (a 15 s window). No `t=` threshold: FFmpeg counts the sound under it as a gain of
+        // nothing, so a sentence beside a silence was turned down by up to 55 dB (sermon 1377, 12-31).
+        // `b=1` keeps the gain to a part's edges, where it otherwise fades out: parts opened about 4 dB quiet. Heard 12-30: a
+        // two-minute reading was not good enough without it, and it sounded wrong in none of eight loudness-matched
+        // clips. It stays out of `audio_treatment`, whose signature would discard every run's banked edge evidence.
+        'levelling' => 'dynaudnorm=f=500:g=31:p=0.7:m=14:b=1',
         // The DeepFilterNet CLI (`deep-filter`), pinned per architecture in the images (B21).
         'deep_filter' => [
             'binary' => env('DEEP_FILTER_BINARY', '/usr/local/bin/deep-filter'),
@@ -639,15 +652,13 @@ return [
     | LLM-First Service Structure Pipeline
     |--------------------------------------------------------------------------
     | Full-service transcription + one-call LLM structure detection, replacing
-    | the retired heuristic classification cluster. Shadow mode remains the
-    | model-upgrade evaluation path; primary is authoritative.
+    | the retired heuristic classification cluster. A new model is tried offline
+    | with structure:evaluate.
     */
     'service_structure' => [
-        // shadow|primary — primary matches the production pipeline.
-        'mode' => env('SERVICE_STRUCTURE_MODE', 'primary'),
         // mock|openai — the ServiceStructureInterface binding.
         'detector' => env('SERVICE_STRUCTURE_DETECTOR', 'mock'),
-        // Single-model structure calls (spoken-edge sentence check, shadow and
+        // Single-model structure calls (spoken-edge sentence check and
         // evaluation runs); detection itself uses the ensemble below. Adopted
         // 2026-08-28 (IC5 item 6d) and used through the historic work.
         'model' => env('SERVICE_STRUCTURE_MODEL', 'gpt-5.6-luna'),
@@ -656,11 +667,6 @@ return [
             'draw_timeout_seconds' => 300,
         ],
         'reasoning_effort' => env('SERVICE_STRUCTURE_REASONING_EFFORT', 'medium'),
-        // Candidate model for shadow runs. When set, shadow detection uses
-        // this model while `model` stays authoritative — the permanent
-        // model-upgrade mechanism once the heuristic baseline is retired.
-        // Null means shadow runs the bound model.
-        'shadow_model' => env('SERVICE_STRUCTURE_SHADOW_MODEL'),
         // mock|openai|local — the ServiceTranscriptionInterface binding.
         'transcription_service' => env('SERVICE_TRANSCRIPTION_SERVICE', 'mock'),
         // Whisper model for the whole-recording pass. Must support verbose_json
@@ -877,7 +883,8 @@ return [
     | words can begin well before anything audible (stage C canary, 2004-12-19: 11 s). The level log says
     | where the voice is: the first sustained run of windows within `below_speech_db` of the cut's own speech
     | level. A cut that opens more than `max_lead_seconds` before it starts `keep_before_seconds` ahead of it,
-    | unless the transcript puts a whole cue inside the stretch that would go.
+    | unless the transcript puts a whole cue inside the stretch that would go. A sound the classifier hears no
+    | speech in, with more than `max_lead_seconds` of quiet after it, is a noise and not the voice.
     */
     'leading_quiet' => [
         'below_speech_db' => 12.0,

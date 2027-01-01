@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Integration\Jobs;
 
+use App\Enums\ProcessingStatus;
 use App\Jobs\ValidateVideoFile;
 use App\Models\MediaProcessingLog;
 use App\Services\Processing\MediaProcessingRunTransitionService;
@@ -116,8 +117,7 @@ class ValidateVideoFileTest extends TestCase
         }
 
         $log->refresh();
-        $this->assertEquals('failed', $log->status->value);
-        $this->assertStringContainsString('Video validation failed', $log->error_message);
+        $this->assertNotSame(ProcessingStatus::Failed, $log->status, 'The failure handler decides that, once no attempt is left.');
     }
 
     #[Test]
@@ -152,11 +152,11 @@ class ValidateVideoFileTest extends TestCase
         }
 
         $log->refresh();
-        $this->assertEquals('failed', $log->status->value);
+        $this->assertNotSame(ProcessingStatus::Failed, $log->status, 'The failure handler decides that, once no attempt is left.');
     }
 
     #[Test]
-    public function it_updates_processing_log_on_failure(): void
+    public function it_leaves_the_run_to_the_failure_handler(): void
     {
         $log = MediaProcessingLog::factory()->video()->pending()->create([
             'stored_file_path' => null,
@@ -174,21 +174,7 @@ class ValidateVideoFileTest extends TestCase
         }
 
         $log->refresh();
-        $this->assertEquals('failed', $log->status->value);
-        $this->assertStringContainsString('Video validation failed', $log->error_message);
-    }
-
-    #[Test]
-    public function failed_method_updates_processing_log(): void
-    {
-        $log = MediaProcessingLog::factory()->video()->pending()->create();
-
-        $job = new ValidateVideoFile($log);
-        $job->failed(new \Exception('Something went wrong'));
-
-        $log->refresh();
-        $this->assertEquals('failed', $log->status->value);
-        $this->assertEquals('Video validation job failed: Something went wrong', $log->error_message);
+        $this->assertNotSame(ProcessingStatus::Failed, $log->status, 'The failure handler decides that, once no attempt is left.');
     }
 
     #[Test]
@@ -218,17 +204,5 @@ class ValidateVideoFileTest extends TestCase
         $this->assertFalse($result);
         $log->refresh();
         $this->assertEquals('cancelled', $log->status->value, 'markAsFailed must not overwrite a cancelled run');
-    }
-
-    #[Test]
-    public function cancelled_run_is_not_overwritten_to_failed_by_failed_method(): void
-    {
-        $log = MediaProcessingLog::factory()->video()->cancelled()->create();
-
-        $job = new ValidateVideoFile($log);
-        $job->failed(new \Exception('Queue exhausted retries'));
-
-        $log->refresh();
-        $this->assertEquals('cancelled', $log->status->value, 'Cancelled run must not be overwritten to failed by failed()');
     }
 }

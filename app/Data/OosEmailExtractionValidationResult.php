@@ -108,11 +108,6 @@ readonly class OosEmailExtractionValidationResult
         return $this->allReasons() === [];
     }
 
-    public function reasonCount(): int
-    {
-        return count($this->allReasons());
-    }
-
     /**
      * Stable diagnostic identifiers for rules that invalidate extracted content. The prose remains
      * the operator-facing explanation; evaluation artifacts use these identifiers so a wording

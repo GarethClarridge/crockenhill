@@ -19,6 +19,7 @@ use App\Enums\ServiceSectionType;
 use App\Livewire\Admin\ChurchServices\Concerns\EditsPlannedItems;
 use App\Livewire\Admin\ChurchServices\Concerns\ManagesSectionPublication;
 use App\Livewire\Admin\ChurchServices\Concerns\ReviewsServiceSections;
+use App\Livewire\Admin\Rota\ShowRotaSunday;
 use App\Livewire\Forms\ChurchServiceFormData;
 use App\Livewire\Traits\WithAdminAuthorization;
 use App\Livewire\Traits\WithNotifications;
@@ -30,8 +31,10 @@ use App\Models\ServiceSection;
 use App\Models\User;
 use App\Presenters\ChurchServiceShowPresenter;
 use App\Presenters\EnsembleAnswerWording;
+use App\Presenters\PlannedServicePresenter;
 use App\Queries\ChurchServiceProcessingRunQuery;
 use App\Queries\ReviewInboxQuery;
+use App\Queries\ServiceRecordingsQuery;
 use App\Services\ChurchService\OutputEdgeWordTimings;
 use App\Services\ChurchService\Structure\EnsembleQuestionFocus;
 use App\Services\ChurchService\Structure\EnsembleReviewGate;
@@ -178,6 +181,9 @@ class ShowChurchService extends Component
             'repairs' => $repairs,
             'reviewEmailIds' => app(ReviewInboxQuery::class)->emailIdsFor($this->churchService),
             'recordingAudio' => $recordingAudio,
+            'plannedRows' => app(PlannedServicePresenter::class)->rows($this->churchService, $readModel->primaryProcessingRunView?->run),
+            'rotaUrl' => ShowRotaSunday::urlFor($this->churchService),
+            'recordings' => app(ServiceRecordingsQuery::class)->forService($this->churchService),
             'sectionCheckFocus' => $this->sectionCheckFocus($readModel, $checks, $recordingAudio),
             'ensembleSectionTypes' => array_map(
                 static fn (ServiceSectionType $type): array => ['id' => $type->value, 'name' => $type->label()],

@@ -166,6 +166,8 @@ class ServiceReviewInventoryQueryTest extends TestCase
             'metadata' => $blocked('cut_plan_invalid', ['edge_unresolved'])]);
         $operatorEdge = $this->section($run, ServiceSectionType::ShortTalk, ['publication_status' => ServiceSectionPublicationStatus::PendingApproval,
             'metadata' => $blocked('cut_plan_invalid', ['operator_edge_refused'])]);
+        $untranscribed = $this->section($run, ServiceSectionType::ShortTalk, ['publication_status' => ServiceSectionPublicationStatus::PendingApproval,
+            'metadata' => $blocked('cut_plan_invalid', ['unresolved_interval_left_out'])]);
         $timings = $this->section($run, ServiceSectionType::ShortTalk, ['publication_status' => ServiceSectionPublicationStatus::PendingApproval,
             'metadata' => $blocked('edge_word_timings_missing', [])]);
         $approval = $this->section($run, ServiceSectionType::ShortTalk, ['publication_status' => ServiceSectionPublicationStatus::PendingApproval]);
@@ -177,6 +179,7 @@ class ServiceReviewInventoryQueryTest extends TestCase
 
         $this->assertSame(['disposition' => 'human_decision', 'stage' => 'edge question'], $route($edge));
         $this->assertSame(['disposition' => 'human_decision', 'stage' => 'edge question'], $route($operatorEdge));
+        $this->assertSame(['disposition' => 'human_decision', 'stage' => 'untranscribed speech'], $route($untranscribed));
         $this->assertSame(['disposition' => 'automatic_repair', 'stage' => 'edge timings'], $route($timings));
         $this->assertSame(['disposition' => 'human_decision', 'stage' => 'publication approval'], $route($approval));
     }

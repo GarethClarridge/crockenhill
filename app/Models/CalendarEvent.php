@@ -34,6 +34,12 @@ class CalendarEvent extends Model
     /** @use HasFactory<CalendarEventFactory> */
     use HasFactory;
 
+    /** What Google adds to a series ID for one occurrence. */
+    private const string OCCURRENCE = '/_\d{8}(?:T\d{6}Z?)?$/';
+
+    /** What Google adds to a series ID when "this and following events" are changed. */
+    private const string SPLIT = '/_R\d{8}(?:T\d{6}Z?)?$/';
+
     protected $fillable = [
         'google_event_id',
         'meeting_slug',
@@ -101,6 +107,36 @@ class CalendarEvent extends Model
         return Attribute::make(
             set: fn (?string $value): ?string => $value !== null ? trim($value) : null,
         );
+    }
+
+    /**
+     * The repeating event this is one date of, or null if it is a separate event. The ID stays the
+     * same when one date is renamed or moved.
+     *
+     * @param  bool  $sinceSplit  Tell apart the parts of a series changed from one date onwards
+     */
+    public function seriesId(bool $sinceSplit = false): ?string
+    {
+        $series = (string) preg_replace(self::OCCURRENCE, '', $this->google_event_id);
+
+        if ($series === $this->google_event_id) {
+            return null;
+        }
+
+        return $sinceSplit ? $series : preg_replace(self::SPLIT, '', $series);
+    }
+
+    /**
+     * What stays the same about one event, or one date of a repeating event, when it is moved or
+     * renamed, or when "this and following events" are changed and Google gives the rest new IDs.
+     */
+    public static function lastingKey(string $googleEventId): string
+    {
+        if (preg_match('/^(.+)_(\d{8})(?:T\d{6}Z?)?$/', $googleEventId, $parts) !== 1) {
+            return $googleEventId;
+        }
+
+        return preg_replace(self::SPLIT, '', $parts[1])."@{$parts[2]}";
     }
 
     /**

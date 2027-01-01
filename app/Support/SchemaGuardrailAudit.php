@@ -9,8 +9,6 @@ use App\Enums\ServiceSectionStatus;
 use App\Models\ChurchServiceItem;
 use App\Models\MediaProcessingLog;
 use App\Models\ServiceSection;
-use App\Models\SpeakerProfile;
-use App\Models\SpeakerSample;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
@@ -77,8 +75,7 @@ class SchemaGuardrailAudit
      */
     public function speakerProfileDuplicates(): array
     {
-        return SpeakerProfile::query()
-            ->toBase()
+        return DB::table('speaker_profiles')
             ->selectRaw('preacher_id, provider, model_version, COUNT(*) as duplicate_count')
             ->groupBy('preacher_id', 'provider', 'model_version')
             ->havingRaw('COUNT(*) > 1')
@@ -100,8 +97,7 @@ class SchemaGuardrailAudit
      */
     public function speakerSampleDuplicates(): array
     {
-        return SpeakerSample::query()
-            ->toBase()
+        return DB::table('speaker_samples')
             ->whereNotNull('sermon_id')
             ->selectRaw('speaker_profile_id, sermon_id, source, COUNT(*) as duplicate_count')
             ->groupBy('speaker_profile_id', 'sermon_id', 'source')

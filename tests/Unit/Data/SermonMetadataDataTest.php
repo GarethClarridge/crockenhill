@@ -113,4 +113,21 @@ class SermonMetadataDataTest extends TestCase
         $this->assertSame(1800.0, $updated->duration);
         $this->assertSame(SermonService::Morning, $updated->service);
     }
+
+    #[Test]
+    public function it_exposes_only_its_constructor_properties_in_order(): void
+    {
+        $date = Carbon::parse('2024-03-10');
+
+        $this->assertSame([
+            'date' => $date,
+            'service' => SermonService::Morning,
+            'filename' => 'hash.mp3',
+            'originalName' => 'sermon.mp3',
+            'duration' => null,
+            'bitrate' => null,
+            'format' => null,
+            'filesize' => null,
+        ], get_object_vars(SermonMetadata::create($date, SermonService::Morning, 'hash.mp3', 'sermon.mp3')));
+    }
 }

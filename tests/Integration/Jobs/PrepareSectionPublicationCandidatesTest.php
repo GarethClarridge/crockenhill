@@ -157,6 +157,94 @@ class PrepareSectionPublicationCandidatesTest extends TestCase
         $this->assertNotNull($other->fresh()->extracted_video_path);
     }
 
+    /** The job read every section at the start and wrote its copy back once the clips were cut (#1506). */
+    #[Test]
+    public function an_edit_made_to_a_section_while_its_clip_is_cut_is_kept(): void
+    {
+        [$processingLog, $first, $second] = $this->twoSongsToCut();
+        $spans = [];
+
+        $this->prepareWhile($processingLog, function (array $segments) use ($first, $second, &$spans): void {
+            $spans[] = $segments[0]['start_time'];
+
+            // One clip is being cut: its own section is held, and one still waiting is noted.
+            if (count($spans) === 1) {
+                $first->fresh()->update(['needs_manual_review' => true, 'metadata' => ['confidence_level' => 'high', 'operator_note' => 'Sung twice']]);
+                $second->fresh()->update(['metadata' => ['confidence_level' => 'high', 'operator_note' => 'Check the end']]);
+            }
+        });
+
+        $this->assertSame([100.0, 600.0], $spans);
+        $this->assertSame('Sung twice', $first->refresh()->metadata->raw['operator_note']);
+        $this->assertTrue($first->needs_manual_review);
+        $this->assertNotNull($first->extracted_video_path);
+        $this->assertArrayHasKey('publication_candidate_extraction', $first->metadata->raw);
+        $this->assertSame('Check the end', $second->refresh()->metadata->raw['operator_note']);
+        $this->assertArrayHasKey('publication_candidate_extraction', $second->metadata->raw);
+        $this->assertSame(ServiceSectionPublicationStatus::NotApplicable, $first->publication_status);
+        Bus::assertNotDispatched(AutoPublishServiceSection::class, fn ($job): bool => $job->serviceSectionId === $first->id);
+    }
+
+    #[Test]
+    public function a_section_moved_while_its_clip_is_cut_is_cut_again_where_it_now_is(): void
+    {
+        [$processingLog, $first] = $this->twoSongsToCut();
+        $spans = [];
+
+        $this->prepareWhile($processingLog, function (array $segments) use ($first, &$spans): void {
+            $spans[] = $segments[0]['start_time'];
+
+            if (count($spans) === 1) {
+                $first->fresh()->update(['start_time' => 150.0, 'duration' => 150.0]);
+            }
+        });
+
+        $this->assertSame([100.0, 150.0, 600.0], $spans);
+        $this->assertSame(150.0, (float) $first->refresh()->start_time);
+        $this->assertSame($first->mediaSignature(), $first->metadata->raw['publication_candidate_extraction']['media_signature']);
+    }
+
+    /** @return array{MediaProcessingLog, ServiceSection, ServiceSection} */
+    private function twoSongsToCut(): array
+    {
+        Storage::fake('local');
+        Storage::fake('public');
+        Bus::fake([AutoPublishServiceSection::class]);
+        config([
+            'media-processing.storage.temp_disk' => 'local',
+            'media-processing.storage.sermon_disk' => 'public',
+            'media-processing.section_publishing.enabled' => true,
+            'media-processing.section_publishing.handlers' => ['song' => SongPublicationHandler::class],
+        ]);
+        $processingLog = MediaProcessingLog::factory()->livestream()->processing()->create(['source_file_path' => 'livestreams/source.mp4']);
+        Storage::disk('local')->put('livestreams/source.mp4', 'source-video');
+        $song = fn (int $order, float $start, float $end): ServiceSection => ServiceSection::factory()->create([
+            'media_processing_log_id' => $processingLog->id, 'church_service_item_id' => ChurchServiceItem::factory()->create(['song_id' => Song::factory()->create()->id])->id,
+            'section_type' => ServiceSectionType::Song, 'status' => ServiceSectionStatus::Identified,
+            'section_order' => $order, 'start_time' => $start, 'end_time' => $end, 'needs_manual_review' => false,
+            'publication_status' => ServiceSectionPublicationStatus::NotApplicable,
+            'song_match_type' => ServiceSectionSongMatchType::Confirmed, 'metadata' => ['confidence_level' => 'high'],
+        ]);
+        $sections = [$song(1, 100.0, 300.0), $song(2, 600.0, 700.0)];
+        $this->bankNoWordOutputEdges($processingLog);
+
+        return [$processingLog, ...$sections];
+    }
+
+    /** @param callable(list<array{start_time: float, end_time: float}>): void $whileCutting */
+    private function prepareWhile(MediaProcessingLog $processingLog, callable $whileCutting): void
+    {
+        $videoExtractor = $this->createStub(VideoExtractionService::class);
+        $videoExtractor->method('extractMedia')->willReturnCallback(function (string $source, array $segments) use ($whileCutting): ExtractedMedia {
+            $whileCutting($segments);
+            Storage::disk('local')->put('temp/section-video.mp4', 'section-video');
+
+            return new ExtractedMedia('temp/section-video.mp4', null);
+        });
+
+        $this->prepare($processingLog, $videoExtractor);
+    }
+
     /** F09: a song's cut widened through a shared cue must not carry a held talk into publishable media. */
     #[Test]
     public function a_cut_widened_into_a_held_section_blocks_only_that_output_and_records_why(): void
@@ -392,6 +480,55 @@ class PrepareSectionPublicationCandidatesTest extends TestCase
         $this->assertNotNull($other->fresh()->extracted_video_path);
     }
 
+    /**
+     * #1593: runs 966 and 1029 hold only a hymn's announcement, and its ending rule found the last music before the section
+     * began. E26 makes no clip of those; a song planned backwards that E26 does not catch is refused by name, not cut.
+     */
+    #[Test]
+    public function a_song_planned_to_end_before_it_starts_is_blocked_and_records_why(): void
+    {
+        Storage::fake('local');
+        Storage::fake('public');
+        Bus::fake([AutoPublishServiceSection::class]);
+        config([
+            'media-processing.storage.temp_disk' => 'local',
+            'media-processing.storage.sermon_disk' => 'public',
+            'media-processing.section_publishing.enabled' => true,
+            'media-processing.section_publishing.handlers' => ['song' => SongPublicationHandler::class],
+        ]);
+        $item = ChurchServiceItem::factory()->create(['song_id' => Song::factory()->create()->id]);
+        $processingLog = MediaProcessingLog::factory()->livestream()->processing()->create(['source_file_path' => 'livestreams/source.mp4']);
+        Storage::disk('local')->put('livestreams/source.mp4', 'source-video');
+        $section = ServiceSection::factory()->create([
+            'media_processing_log_id' => $processingLog->id, 'church_service_item_id' => $item->id,
+            'section_type' => ServiceSectionType::Song, 'status' => ServiceSectionStatus::Identified,
+            'start_time' => 1152.58, 'end_time' => 1171.16, 'needs_manual_review' => false,
+            'publication_status' => ServiceSectionPublicationStatus::NotApplicable,
+            'song_match_type' => ServiceSectionSongMatchType::Confirmed, 'metadata' => ['confidence_level' => 'high'],
+        ]);
+        $this->partialMock(CueSafeExtractionPlan::class, function (MockInterface $mock): void {
+            $mock->shouldReceive('forSection')->andReturn(['segments' => [['start_time' => 1154.11, 'end_time' => 1153.86]],
+                'cue_edge_widening' => [], 'audio_fade_out' => 0.5, 'audio_voice_removal' => null, 'audio_segments' => null]);
+        });
+        $videoExtractor = $this->createMock(VideoExtractionService::class);
+        $videoExtractor->expects($this->never())->method('extractMedia');
+
+        (new PrepareSectionPublicationCandidates($processingLog))->handle(
+            $videoExtractor,
+            app(StorageAdapterHelper::class),
+            app(SectionPublicationHandlerFactory::class),
+            app(ServiceSectionPublicationTransitionService::class)
+        );
+
+        $section->refresh();
+        $blocked = $section->metadata->raw['publication_candidate_extraction_blocked'] ?? [];
+        $this->assertSame('cut_plan_invalid', $blocked['reason'] ?? null);
+        $this->assertStringContainsString('Final cut bounds are unordered', $blocked['detail'] ?? '');
+        $this->assertNull($section->extracted_video_path);
+        $this->assertSame(ServiceSectionPublicationStatus::NotApplicable, $section->publication_status);
+        Bus::assertNotDispatched(AutoPublishServiceSection::class);
+    }
+
     #[Test]
     public function run_1221s_song_cut_includes_the_shared_welcome_cue_and_records_the_widening(): void
     {
@@ -519,7 +656,6 @@ class PrepareSectionPublicationCandidatesTest extends TestCase
             'media-processing.section_publishing.handlers' => ['short_talk' => TalkPublicationHandler::class],
             'media-processing.section_publishing.retain_unpublished_hours' => 48,
             'media-processing.speaker_identification.enabled' => true,
-            'media-processing.speaker_identification.mode' => 'enforce',
         ]);
 
         $processingLog = MediaProcessingLog::factory()->livestream()->processing()->create([
@@ -743,7 +879,6 @@ class PrepareSectionPublicationCandidatesTest extends TestCase
             'media-processing.section_publishing.enabled' => true,
             'media-processing.section_publishing.handlers' => ['short_talk' => TalkPublicationHandler::class],
             'media-processing.speaker_identification.enabled' => true,
-            'media-processing.speaker_identification.mode' => 'enforce',
         ]);
 
         $processingLog = MediaProcessingLog::factory()->livestream()->processing()->create([
@@ -820,7 +955,6 @@ class PrepareSectionPublicationCandidatesTest extends TestCase
             'media-processing.section_publishing.handlers' => ['short_talk' => TalkPublicationHandler::class],
             'media-processing.section_publishing.retain_unpublished_hours' => 48,
             'media-processing.speaker_identification.enabled' => true,
-            'media-processing.speaker_identification.mode' => 'enforce',
         ]);
 
         $processingLog = MediaProcessingLog::factory()->livestream()->processing()->create([
@@ -1464,6 +1598,7 @@ class PrepareSectionPublicationCandidatesTest extends TestCase
                 'processing_id' => $processingLog->processing_id,
                 'media_signature' => $section->mediaSignature(),
                 ...$this->cutUnderCurrentProcessing(),
+                PublicationCandidate::DIGESTS_KEY => PublicationCandidate::digests($section, 'public'),
                 'segments' => [['start_time' => 117.5, 'end_time' => 420.0]],
             ],
         ]);
@@ -1495,6 +1630,83 @@ class PrepareSectionPublicationCandidatesTest extends TestCase
         );
 
         $this->assertEquals([['start_time' => 120.0, 'end_time' => 420.0]], $section->refresh()->metadata->raw['publication_candidate_extraction']['segments']);
+    }
+
+    /** Talk 1352, 2026-12-30: noise removal had silenced a remark, and its cut had not moved, so nothing would cut it again. */
+    #[Test]
+    public function media_whose_cut_has_not_moved_is_cut_again_only_when_its_section_is_named(): void
+    {
+        Storage::fake('local');
+        Storage::fake('public');
+        config([
+            'media-processing.storage.temp_disk' => 'local',
+            'media-processing.storage.sermon_disk' => 'public',
+            'media-processing.section_publishing.enabled' => true,
+            'media-processing.section_publishing.handlers' => ['short_talk' => TalkPublicationHandler::class],
+            'media-processing.speaker_identification.enabled' => false,
+        ]);
+        $processingLog = MediaProcessingLog::factory()->livestream()->processing()->create(['source_file_path' => 'livestreams/source.mp4']);
+        Storage::disk('local')->put('livestreams/source.mp4', 'source-video');
+        Storage::disk('public')->put('sermons/sections/kept/video.mp4', 'kept-video');
+        Storage::disk('public')->put('sermons/sections/kept/audio.mp3', 'kept-audio');
+        $section = ServiceSection::factory()->create([
+            'media_processing_log_id' => $processingLog->id,
+            'section_type' => ServiceSectionType::ShortTalk->value,
+            'status' => ServiceSectionStatus::Identified->value,
+            'needs_manual_review' => false,
+            'publication_status' => ServiceSectionPublicationStatus::PendingApproval->value,
+            'asset_disk' => 'public',
+            'extracted_video_path' => 'sermons/sections/kept/video.mp4',
+            'extracted_audio_path' => 'sermons/sections/kept/audio.mp3',
+            'start_time' => 120.0,
+            'end_time' => 420.0,
+        ]);
+        $section->metadata = ServiceSectionMetadata::fromArray([
+            'confidence_level' => 'high',
+            'publication_candidate_extraction' => [
+                'processing_id' => $processingLog->processing_id,
+                'media_signature' => $section->mediaSignature(),
+                ...$this->cutUnderCurrentProcessing(),
+                PublicationCandidate::DIGESTS_KEY => PublicationCandidate::digests($section, 'public'),
+                'segments' => [['start_time' => 120.0, 'end_time' => 420.0]],
+            ],
+        ]);
+        $section->save();
+        $this->bankNoWordOutputEdges($processingLog);
+        $expectedAudioPath = 'section-publications/'.$section->id.'-0123456789abcdef/'.$processingLog->processing_id.'_section_'.$section->id.'.mp3';
+        Storage::disk('local')->put($expectedAudioPath, 'fresh-section-audio');
+        Storage::disk('local')->put('temp/section-video.mp4', 'fresh-section-video');
+        $videoExtractor = $this->createMock(VideoExtractionService::class);
+        $videoExtractor->expects($this->once())
+            ->method('extractMedia')
+            ->with($this->anything(), $this->callback(fn (array $segments): bool => $segments[0]['start_time'] === 120.0), $this->anything(), $this->anything())
+            ->willReturn(new ExtractedMedia('temp/section-video.mp4', 'temp/section-audio.mp3'));
+        $videoExtractor->method('storePublicAudio')->willReturn([
+            'audio_path' => $expectedAudioPath,
+            'full_path' => Storage::disk('local')->path($expectedAudioPath),
+            'original_size' => 1024,
+            'final_size' => 1024,
+            'compression_applied' => false,
+            'compression_ratio' => 1.0,
+            'valid_for_transcription' => true,
+        ]);
+
+        $prepare = static function (array $recutSectionIds) use ($processingLog, $videoExtractor): void {
+            $job = new PrepareSectionPublicationCandidates($processingLog->refresh());
+            $job->recutSectionIds = $recutSectionIds;
+            $job->handle(
+                $videoExtractor,
+                app(StorageAdapterHelper::class),
+                app(SectionPublicationHandlerFactory::class),
+                app(ServiceSectionPublicationTransitionService::class)
+            );
+        };
+
+        $prepare([$section->id + 1]);
+        $this->assertSame('sermons/sections/kept/audio.mp3', $section->refresh()->extracted_audio_path);
+
+        $prepare([$section->id]);
+        $this->assertSame($expectedAudioPath, $section->refresh()->extracted_audio_path);
     }
 
     /**
@@ -1624,7 +1836,7 @@ class PrepareSectionPublicationCandidatesTest extends TestCase
         $expectedAudioPath = 'section-publications/'.$section->id.'-0123456789abcdef/'.$processingLog->processing_id.'_section_'.$section->id.'.mp3';
         Storage::disk('local')->put($expectedAudioPath, 'fresh-section-audio');
 
-        $videoExtractor = $this->createMock(VideoExtractionService::class);
+        $videoExtractor = $this->createStub(VideoExtractionService::class);
         $videoExtractor->method('extractMedia')->willReturn(new ExtractedMedia('temp/section-video.mp4', 'temp/section-audio.mp3'));
         $videoExtractor->method('storePublicAudio')->willReturn([
             'audio_path' => $expectedAudioPath,
@@ -1666,18 +1878,7 @@ class PrepareSectionPublicationCandidatesTest extends TestCase
         Queue::fake();
 
         $operation = $this->createHistoricImportOperation();
-        $context = new HistoricStagingContext(
-            manifestHash: str_repeat('a', 64),
-            planHash: str_repeat('b', 64),
-            stagingDisk: 'historic_staging',
-            batchRoot: 'batches/20260901-canary',
-            storageIdentity: [
-                'driver' => 'local',
-                'bucket' => null,
-                'root_fingerprint' => str_repeat('c', 64),
-                'prefix_fingerprint' => str_repeat('d', 64),
-            ],
-        );
+        $context = $this->stagingContext();
 
         $log = MediaProcessingLog::factory()->livestream()->create([
             'historic_import_operation_id' => $operation->id,
@@ -1713,27 +1914,20 @@ class PrepareSectionPublicationCandidatesTest extends TestCase
         Queue::assertPushed(PrepareSectionPublicationCandidates::class);
     }
 
-    /** An ordinary run has nothing to promote: its standalone preparation closes it and cleans up, as before. */
+    /** An ordinary run ends as a historic one does. Promotion does nothing for it, and cleanup closes it. */
     #[Test]
-    public function a_standalone_ordinary_preparation_closes_the_run_and_queues_cleanup(): void
+    public function a_standalone_ordinary_preparation_ends_as_its_chain_does(): void
     {
         Storage::fake('local');
         Bus::fake();
         config(['media-processing.section_publishing.enabled' => true, 'media-processing.storage.temp_disk' => 'local']);
 
         $processingLog = MediaProcessingLog::factory()->livestream()->completed()->create(['source_file_path' => 'temp/recut-source.mp4']);
-        $videoExtractor = $this->createStub(VideoExtractionService::class);
 
-        (new PrepareSectionPublicationCandidates($processingLog, true))->handle(
-            $videoExtractor,
-            app(StorageAdapterHelper::class),
-            app(SectionPublicationHandlerFactory::class),
-            app(ServiceSectionPublicationTransitionService::class),
-        );
+        $this->prepareInChain(new PrepareSectionPublicationCandidates($processingLog, true));
 
-        $this->assertSame(ProcessingStatus::Completed, $processingLog->fresh()->status);
-        Bus::assertDispatched(CleanupTemporaryFiles::class);
-        Bus::assertNotDispatched(PromoteHistoricAssets::class);
+        $this->assertSame(ProcessingStatus::Processing, $processingLog->fresh()->status);
+        Bus::assertChained([PromoteHistoricAssets::class, CleanupTemporaryFiles::class]);
     }
 
     #[Test]
@@ -1929,22 +2123,27 @@ class PrepareSectionPublicationCandidatesTest extends TestCase
         $this->assertNull($section->extracted_audio_path);
         $this->assertNotNull($section->extracted_at);
 
-        Bus::assertDispatched(AutoPublishServiceSection::class, function (AutoPublishServiceSection $job) use ($section) {
-            // Verify it was dispatched for the correct section.
-            return $job->serviceSectionId === $section->id;
-        });
+        Bus::assertNotDispatched(AutoPublishServiceSection::class);
+        $this->assertSame($section->id, unserialize($job->chained[0])->serviceSectionId);
+    }
+
+    /** @return array<string, array{bool}> */
+    public static function lanes(): array
+    {
+        return ['weekly' => [false], 'historic' => [true]];
     }
 
     /**
      * Runs 956 and 964, 2026-12-06: automatic publication was queued apart from the run's chain,
-     * so promotion ran before the talk existed and left it on staging. A historic run publishes
-     * next in its own chain, ahead of promotion.
+     * so promotion ran before the talk existed and left it on staging. Every run publishes next in
+     * its own chain, ahead of whatever follows (#1503).
      */
     #[Test]
-    public function a_historic_runs_automatic_publication_runs_in_its_chain_ahead_of_promotion(): void
+    #[DataProvider('lanes')]
+    public function a_runs_automatic_publication_runs_next_in_its_chain(bool $historic): void
     {
         Bus::fake([AutoPublishServiceSection::class]);
-        [$section, $processingLog] = $this->historicAutoPublishableSong();
+        [$section, $processingLog] = $this->autoPublishableSong($historic);
 
         $job = new PrepareSectionPublicationCandidates($processingLog);
         $job->chained = [serialize(new PromoteHistoricAssets($processingLog)), serialize(new CleanupTemporaryFiles($processingLog))];
@@ -1955,15 +2154,16 @@ class PrepareSectionPublicationCandidatesTest extends TestCase
         $next = unserialize($job->chained[0]);
         $this->assertInstanceOf(AutoPublishServiceSection::class, $next);
         $this->assertSame($section->id, $next->serviceSectionId);
-        $this->assertTrue($next->publishWithinChain);
+        $this->assertSame($historic ? config('media-processing.historic_import.stages.orchestration.queue') : 'livestream-processing', $next->queue);
         $this->assertInstanceOf(PromoteHistoricAssets::class, unserialize($job->chained[1]));
     }
 
     #[Test]
-    public function a_standalone_historic_preparation_publishes_before_it_promotes(): void
+    #[DataProvider('lanes')]
+    public function a_standalone_preparation_publishes_before_it_promotes(bool $historic): void
     {
         Bus::fake();
-        [, $processingLog] = $this->historicAutoPublishableSong();
+        [, $processingLog] = $this->autoPublishableSong($historic);
         PrepareSectionPublicationCandidates::registerHistoricNestedJob($processingLog);
 
         $this->prepareInChain(new PrepareSectionPublicationCandidates($processingLog, true));
@@ -1971,10 +2171,68 @@ class PrepareSectionPublicationCandidatesTest extends TestCase
         Bus::assertChained([AutoPublishServiceSection::class, PromoteHistoricAssets::class, CleanupTemporaryFiles::class]);
     }
 
+    /** @return array<string, array{array<string, mixed>, ServiceSectionPublicationStatus}> */
+    public static function publicationDecisions(): array
+    {
+        return [
+            'clean' => [[], ServiceSectionPublicationStatus::Published],
+            'waiting for approval, clean' => [['publication_status' => ServiceSectionPublicationStatus::PendingApproval], ServiceSectionPublicationStatus::Published],
+            'inferred match' => [['song_match_type' => ServiceSectionSongMatchType::Inferred->value], ServiceSectionPublicationStatus::PendingApproval],
+            'unmatched' => [['song_match_type' => ServiceSectionSongMatchType::Unmatched->value], ServiceSectionPublicationStatus::NotApplicable],
+            'rejected' => [['publication_status' => ServiceSectionPublicationStatus::Rejected], ServiceSectionPublicationStatus::Rejected],
+        ];
+    }
+
+    /**
+     * #1503: the same saved inputs get the same clip and the same decision in either lane. Only where
+     * the result goes differs: a weekly clip is public, a historic one waits for its release.
+     *
+     * @param  array<string, mixed>  $section
+     */
+    #[Test]
+    #[DataProvider('publicationDecisions')]
+    public function weekly_and_historic_runs_decide_a_songs_publication_alike(array $section, ServiceSectionPublicationStatus $decision): void
+    {
+        $outcomes = [];
+
+        foreach ([false, true] as $historic) {
+            [$song, $processingLog] = $this->autoPublishableSong($historic);
+            $song->update($section);
+            $job = new PrepareSectionPublicationCandidates($processingLog->fresh());
+            $this->prepareInChain($job);
+
+            while ($job->chained !== []) {
+                $next = unserialize($job->chained[0]);
+                $next->chained = array_slice($job->chained, 1);
+                app()->call([$next, 'handle']);
+                $job = $next;
+            }
+
+            $song->refresh();
+            $video = SongVideo::query()->where('service_section_id', $song->id)->first();
+            $outcomes[] = [
+                'status' => $song->publication_status,
+                'needs_manual_review' => $song->needs_manual_review,
+                'reasons' => $song->metadata->raw['song_publication_review']['reasons'] ?? [],
+                'times' => [$song->start_time, $song->end_time],
+                'clip' => $video?->only(['duration', 'media_kind', 'mime_type', 'quiet_recording', 'is_featured']),
+            ];
+            $this->assertSame($decision, $song->publication_status);
+
+            if ($video !== null) {
+                $this->assertSame($historic ? SermonPublicationState::Quarantined : SermonPublicationState::Published, $video->publication_state);
+                $this->assertSame($processingLog->historic_import_operation_id, $video->historic_import_operation_id);
+            }
+        }
+
+        $this->assertEquals($outcomes[0], $outcomes[1]);
+    }
+
     private function prepareInChain(PrepareSectionPublicationCandidates $job): void
     {
-        $videoExtractor = $this->createMock(VideoExtractionService::class);
-        $videoExtractor->method('extractMedia')->willReturn(new ExtractedMedia('temp/section-video.mp4', 'temp/section-audio.mp3'));
+        $videoExtractor = $this->createStub(VideoExtractionService::class);
+        $videoExtractor->method('extractMedia')
+            ->willReturn(new ExtractedMedia('temp/section-video.mp4', 'temp/section-audio.mp3', PublicationCandidateFixture::audioReport(AudioProfile::Music)));
 
         $job->handle(
             $videoExtractor,
@@ -1984,9 +2242,30 @@ class PrepareSectionPublicationCandidatesTest extends TestCase
         );
     }
 
-    /** @return array{0: ServiceSection, 1: MediaProcessingLog} */
-    private function historicAutoPublishableSong(): array
+    private function stagingContext(): HistoricStagingContext
     {
+        return new HistoricStagingContext(
+            manifestHash: str_repeat('a', 64),
+            planHash: str_repeat('b', 64),
+            stagingDisk: 'historic_staging',
+            batchRoot: 'batches/20260901-canary',
+            storageIdentity: [
+                'driver' => 'local',
+                'bucket' => null,
+                'root_fingerprint' => str_repeat('c', 64),
+                'prefix_fingerprint' => str_repeat('d', 64),
+            ],
+        );
+    }
+
+    /** @return array{0: ServiceSection, 1: MediaProcessingLog} */
+    private function autoPublishableSong(bool $historic): array
+    {
+        // HistoricWorkerStorageIsolationTest covers the disks a staging context switches to.
+        $registry = $this->createStub(HistoricStagingContextRegistry::class);
+        $registry->method('within')->willReturnCallback(static fn (HistoricStagingContext $context, \Closure $callback): mixed => $callback());
+        app()->instance(HistoricStagingContextRegistry::class, $registry);
+
         Storage::fake('local');
         Storage::fake('public');
         config([
@@ -2007,7 +2286,8 @@ class PrepareSectionPublicationCandidatesTest extends TestCase
         $processingLog = MediaProcessingLog::factory()->livestream()->processing()->create([
             'source_file_path' => 'livestreams/source.mp4',
             'church_service_id' => $churchService->id,
-            'historic_import_operation_id' => $this->createHistoricImportOperation()->id,
+            'historic_import_operation_id' => $historic ? $this->createHistoricImportOperation()->id : null,
+            'processing_metadata' => $historic ? ['historic_import' => ['staging_context' => $this->stagingContext()->toArray()]] : [],
         ]);
         Storage::disk('local')->put('livestreams/source.mp4', 'source-video');
         Storage::disk('local')->put('temp/section-video.mp4', 'section-video');
@@ -2300,7 +2580,8 @@ class PrepareSectionPublicationCandidatesTest extends TestCase
             ->method('storePublicAudio');
 
         $this->bankNoWordOutputEdges($processingLog);
-        (new PrepareSectionPublicationCandidates($processingLog))->handle(
+        $job = new PrepareSectionPublicationCandidates($processingLog);
+        $job->handle(
             $videoExtractor,
             app(StorageAdapterHelper::class),
             app(SectionPublicationHandlerFactory::class),
@@ -2317,7 +2598,7 @@ class PrepareSectionPublicationCandidatesTest extends TestCase
         );
         $this->assertSame(60.0, (float) $section->start_time);
         $this->assertSame(300.0, (float) $section->end_time);
-        Bus::assertDispatched(AutoPublishServiceSection::class, fn (AutoPublishServiceSection $job): bool => $job->serviceSectionId === $section->id);
+        $this->assertSame($section->id, unserialize($job->chained[0])->serviceSectionId);
     }
 
     #[Test]

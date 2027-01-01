@@ -11,6 +11,7 @@ use App\Services\ChurchService\OutputEdges\EdgeDecision;
 use App\Services\ChurchService\OutputEdges\EdgeReason;
 use App\Services\ChurchService\OutputEdges\EdgeTimings;
 use App\Services\ChurchService\OutputEdges\OutputEdgeEvidence;
+use App\Services\ChurchService\OutputEdges\SongEnds\LastNote;
 use App\Services\ChurchService\OutputEdges\SongEnds\SongEnding;
 use App\Services\ChurchService\SongEndSpeechOnset;
 use App\Services\ChurchService\SongMusicEdges;
@@ -23,6 +24,7 @@ class SongsMusic
 {
     public function __construct(
         private readonly AgreedEdgeWords $agreedEdgeWords,
+        private readonly LastNote $lastNote,
         private readonly SongEndSpeechOnset $songEndSpeechOnset,
         private readonly SongMusicEdges $songMusicEdges,
         private readonly SongStartGap $songStartGap,
@@ -43,9 +45,10 @@ class SongsMusic
      * @param  list<array{start_time: float, end_time: float}>  $sectionSpans
      * @param  list<array{start_time: float, end_time: float}>  $spans
      * @param  list<array<string, mixed>>  $audit
+     * @param  string|null  $lyrics  The song's own lyrics
      * @return list<array{start_time: float, end_time: float}>
      */
-    public function apply(OutputEdgeEvidence $evidence, array $cues, array $sectionSpans, array $spans, array &$audit, ?AudioTimeline $timeline): array
+    public function apply(OutputEdgeEvidence $evidence, array $cues, array $sectionSpans, array $spans, array &$audit, ?AudioTimeline $timeline, ?string $lyrics = null): array
     {
         // Measured once for the whole recording, so asked for by every song.
         $evidence->sustainedNotes();
@@ -66,14 +69,16 @@ class SongsMusic
 
             foreach (['start', 'end'] as $edge) {
                 $entries = array_filter($audit, static fn (array $entry): bool => $entry['span_index'] === $index && $entry['edge'] === $edge);
-                if (array_any($entries, static fn (array $entry): bool => isset($entry['voice_removal']) || EdgeReason::of($entry) === EdgeReason::SongStartDependent && $entry['seconds_moved'] > 0.0
+                if (($edge === 'start' && DependentOpening::earliestStart($audit, $index) !== null)
+                    || array_any($entries, static fn (array $entry): bool => isset($entry['voice_removal'])
                     || in_array(EdgeReason::of($entry), [EdgeReason::AmbiguousCueAnchor, EdgeReason::SongEndUnresolved], true))) {
                     continue;
                 }
+                $reads = $evidence->rejectedReads();
                 $placed = (float) $spans[$index][$edge.'_time'];
                 if ($edge === 'start') {
                     $before = array_values(array_filter($others, static fn (array $song): bool => $song['start'] < $placed));
-                    $music = $rule->start($timeline, $notes, $placed, $before, $cues);
+                    $music = $rule->start($timeline, $notes, $placed, $before, $cues, $evidence->levels());
                     $first = $music['time'] ?? $placed;
                     $opens = $this->songStartGap->start($evidence, $timeline, $first, ($music['reason'] ?? null) === EdgeReason::SongStartAfterTalking ? $placed : $first);
                     $music ??= $opens - $placed > EdgeTimings::CUE_BOUNDARY_TOLERANCE ? ['time' => $placed, 'reason' => EdgeReason::SongStartAfterLastWord] : null;
@@ -81,11 +86,13 @@ class SongsMusic
                     $after = array_filter(array_column($others, 'start'), static fn (float $start): bool => $start >= $placed - EdgeTimings::SONG_END_REACH);
                     $music = $rule->end($timeline, $notes, $placed, $after === [] ? null : min($after));
                 }
-                if ($music === null) {
-                    continue;
+                if ($music === null && $edge === 'end') {
+                    [$spans[$index], $audit] = $this->lastNote->keep($evidence, $index, $sectionSpans[$index], $spans[$index], $audit, $lyrics);
                 }
-                $time = $edge === 'start' ? $opens : $this->beforeTalkingOverTheLastNotes($evidence, $timeline, $music['time']);
-                if (($edge === 'start' ? $time >= $spans[$index]['end_time'] : $time <= $spans[$index]['start_time'])
+                $time = $music === null ? null : ($edge === 'start' ? $opens : $this->beforeTalkingOverTheLastNotes($evidence, $timeline, $music['time']));
+                EdgeDecision::recordRejectedWindows($audit, $index, $edge, (float) $sectionSpans[$index][$edge.'_time'],
+                    $spans[$index][$edge.'_time'], $evidence->rejectedWindowsSince($reads));
+                if ($music === null || ($edge === 'start' ? $time >= $spans[$index]['end_time'] : $time <= $spans[$index]['start_time'])
                     || ($music['reason'] === EdgeReason::SongEndMusicPlaysOn && $time <= $placed)) {
                     continue;
                 }

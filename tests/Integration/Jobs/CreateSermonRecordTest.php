@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Integration\Jobs;
 
+use App\Enums\ProcessingStatus;
 use App\Jobs\CreateSermonRecord;
 use App\Models\MediaProcessingLog;
 use App\Models\Sermon;
@@ -105,7 +106,7 @@ class CreateSermonRecordTest extends TestCase
         $mockLogger->expects($this->once())
             ->method('logError');
 
-        $mockCreationService = $this->createMock(SermonCreationService::class);
+        $mockCreationService = $this->createStub(SermonCreationService::class);
 
         Log::shouldReceive('info')->zeroOrMoreTimes();
         Log::shouldReceive('error')->zeroOrMoreTimes();
@@ -119,7 +120,7 @@ class CreateSermonRecordTest extends TestCase
     }
 
     #[Test]
-    public function failed_method_marks_processing_log_as_failed(): void
+    public function failed_method_leaves_the_run_to_the_failure_handler(): void
     {
         $log = MediaProcessingLog::factory()->audio()->processing()->create();
 
@@ -129,7 +130,7 @@ class CreateSermonRecordTest extends TestCase
         $job->failed(new \Exception('Permanent creation failure'));
 
         $log->refresh();
-        $this->assertEquals('failed', $log->status->value);
+        $this->assertNotSame(ProcessingStatus::Failed, $log->status, 'The failure handler decides that, once no attempt is left.');
     }
 
     #[Test]
@@ -142,7 +143,7 @@ class CreateSermonRecordTest extends TestCase
             'current_step' => 'cancelled',
         ]);
 
-        $mockLogger = $this->createMock(SermonProcessingLogger::class);
+        $mockLogger = $this->createStub(SermonProcessingLogger::class);
         $mockCreationService = $this->createMock(SermonCreationService::class);
 
         // The job checks isCancelled() which checks if status contains 'cancel'
@@ -262,7 +263,7 @@ class CreateSermonRecordTest extends TestCase
 
         $createdSermon = Sermon::factory()->create();
 
-        $mockLogger = $this->createMock(SermonProcessingLogger::class);
+        $mockLogger = $this->createStub(SermonProcessingLogger::class);
         $mockLogger->method('logProcessingStep');
 
         $mockCreationService = $this->createMock(SermonCreationService::class);

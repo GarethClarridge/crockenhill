@@ -28,7 +28,7 @@ class ExtractAudioFromVideoTest extends TestCase
             'stored_file_path' => null,
         ]);
 
-        $mockExtractor = $this->createMock(VideoExtractionService::class);
+        $mockExtractor = $this->createStub(VideoExtractionService::class);
 
         Log::shouldReceive('info')->atLeast()->once();
         Log::shouldReceive('error')->once();
@@ -52,7 +52,7 @@ class ExtractAudioFromVideoTest extends TestCase
             'stored_file_path' => 'temp/nonexistent-video.mp4',
         ]);
 
-        $mockExtractor = $this->createMock(VideoExtractionService::class);
+        $mockExtractor = $this->createStub(VideoExtractionService::class);
 
         Log::shouldReceive('info')->atLeast()->once();
         Log::shouldReceive('error')->once();
@@ -161,7 +161,7 @@ class ExtractAudioFromVideoTest extends TestCase
     }
 
     #[Test]
-    public function it_marks_processing_log_as_failed_on_exception(): void
+    public function it_leaves_the_run_to_the_failure_handler_on_exception(): void
     {
         $tempDir = storage_path('app');
         $videoFilename = 'test-video-'.uniqid().'.mp4';
@@ -195,8 +195,7 @@ class ExtractAudioFromVideoTest extends TestCase
         }
 
         $log->refresh();
-        $this->assertEquals('failed', $log->status->value);
-        $this->assertStringContainsString('Audio extraction failed', $log->error_message);
+        $this->assertNotSame(ProcessingStatus::Failed, $log->status, 'The failure handler decides that, once no attempt is left.');
         $this->assertSame(
             ProcessingStatus::Failed,
             SermonProcessingStep::query()
@@ -207,7 +206,7 @@ class ExtractAudioFromVideoTest extends TestCase
     }
 
     #[Test]
-    public function failed_method_marks_processing_log_as_failed(): void
+    public function failed_method_leaves_the_run_to_the_failure_handler(): void
     {
         $log = MediaProcessingLog::factory()->video()->processing()->create();
 
@@ -215,8 +214,7 @@ class ExtractAudioFromVideoTest extends TestCase
         $job->failed(new \Exception('Job failed permanently'));
 
         $log->refresh();
-        $this->assertEquals('failed', $log->status->value);
-        $this->assertStringContainsString('Audio extraction job failed', $log->error_message);
+        $this->assertNotSame(ProcessingStatus::Failed, $log->status, 'The failure handler decides that, once no attempt is left.');
     }
 
     #[Test]
@@ -290,8 +288,7 @@ class ExtractAudioFromVideoTest extends TestCase
             @unlink($absolutePath);
         }
 
-        $this->assertSame('failed', $log->fresh()->status->value);
-        $this->assertStringContainsString("Could not measure the video's duration", (string) $log->fresh()->error_message);
+        $this->assertNotSame(ProcessingStatus::Failed, $log->fresh()->status, 'The failure handler decides that, once no attempt is left.');
     }
 
     private function measuresVideosAs(?float $seconds): void

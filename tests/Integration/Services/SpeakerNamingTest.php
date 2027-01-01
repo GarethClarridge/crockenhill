@@ -6,9 +6,13 @@ namespace Tests\Integration\Services;
 
 use App\Data\SpeakerNamingVerdict;
 use App\Enums\PreacherSource;
+use App\Enums\RotaRole;
 use App\Enums\ServiceSectionType;
+use App\Models\ChurchService;
+use App\Models\ChurchServiceItem;
 use App\Models\MediaProcessingLog;
 use App\Models\Preacher;
+use App\Models\RotaServicePlan;
 use App\Models\Sermon;
 use App\Models\ServiceSection;
 use App\Models\SpeakerEmbedding;
@@ -513,6 +517,21 @@ class SpeakerNamingTest extends TestCase
     }
 
     /**
+     * A talk section of a held service, with its voice embedding.
+     *
+     * @param  list<float>  $vector
+     * @return array{ServiceSection, SpeakerEmbedding}
+     */
+    private function serviceTalk(ChurchService $service, ?string $type, array $vector): array
+    {
+        $embedding = $this->talkEmbedding($vector, $service->date->toDateString(), $type === null ? [] : ['talk_type' => ['reviewed' => ['value' => $type]]]);
+        $section = $embedding->serviceSection()->firstOrFail();
+        $section->update(['church_service_item_id' => ChurchServiceItem::factory()->create(['church_service_id' => $service->id])->id]);
+
+        return [$section->refresh(), $embedding];
+    }
+
+    /**
      * A talk whose speaker was set in review, with its voice embedding.
      *
      * @param  list<float>  $vector
@@ -698,6 +717,184 @@ class SpeakerNamingTest extends TestCase
         $this->app->forgetInstance(SpeakerVoiceLibrary::class);
 
         $this->assertSame([], app(SpeakerNaming::class)->evidenceForSermon($subject)['voice']);
+    }
+
+    // ── The Sunday rota as a written name (#1584) ────────────────────────────
+
+    #[Test]
+    public function the_rota_names_a_sermon_only_when_the_voice_agrees(): void
+    {
+        [$brian, $colin] = [Preacher::factory()->create(['name' => 'Brian Hassler']), Preacher::factory()->create(['name' => 'Colin Webb'])];
+        $this->libraryEntry($brian, [1.0, 0.0], '2012-03-04', PreacherSource::Id3);
+        $sermon = $this->subject('2024-05-12', 'morning', [0.99, 0.141]);
+        $plan = RotaServicePlan::factory()->on('2024-05-12')->create(['preacher_id' => $brian->id, 'preacher_name' => $brian->name]);
+        $naming = app(SpeakerNaming::class);
+
+        $agrees = $naming->verdictForSermon($sermon);
+        $this->assertSame([SpeakerNamingVerdict::NAMED, $brian->id], [$agrees->outcome, $agrees->preacherId]);
+
+        // The rota is read as it stands, so the earlier name stops counting at once.
+        $plan->update(['preacher_id' => $colin->id, 'preacher_name' => $colin->name]);
+        $contradicts = $naming->verdictForSermon($sermon);
+        $this->assertSame([SpeakerNamingVerdict::CONFLICT, null], [$contradicts->outcome, $contradicts->preacherId]);
+
+        SpeakerEmbedding::query()->where('sermon_id', $sermon->id)->delete();
+        $cannotConfirm = $naming->verdictForSermon($sermon->refresh());
+        $this->assertSame([SpeakerNamingVerdict::PROPOSAL, null], [$cannotConfirm->outcome, $cannotConfirm->preacherId]);
+        $this->assertSame([$colin->id], $cannotConfirm->proposals);
+    }
+
+    #[Test]
+    public function the_rota_names_a_childrens_talk_only_when_the_voice_agrees(): void
+    {
+        [$brian, $colin] = [Preacher::factory()->create(['name' => 'Brian Hassler']), Preacher::factory()->create(['name' => 'Colin Webb'])];
+        $this->libraryEntry($brian, [1.0, 0.0], '2012-03-04', PreacherSource::Id3);
+        $service = ChurchService::factory()->create(['date' => '2024-05-12', 'service' => 'morning']);
+        $embedding = $this->talkEmbedding([0.99, 0.141], '2024-05-12', ['talk_type' => ['reviewed' => ['value' => 'childrens_talk']]]);
+        $section = $embedding->serviceSection()->firstOrFail();
+        $section->update(['church_service_item_id' => ChurchServiceItem::factory()->create(['church_service_id' => $service->id])->id]);
+        $section->refresh();
+        $plan = RotaServicePlan::factory()->on('2024-05-12')->create(['preacher_id' => $colin->id, 'childrens_talk_speaker' => 'Brian Hassler']);
+
+        $verdict = function () use ($section, $embedding): SpeakerNamingVerdict {
+            $voice = app(SpeakerVoiceLibrary::class)->rank($embedding);
+
+            return $this->rule()->decide(app(SpeakerNaming::class)->writtenEvidenceForSection($section), $voice);
+        };
+
+        $this->assertSame([SpeakerNamingVerdict::NAMED, $brian->id], [$verdict()->outcome, $verdict()->preacherId]);
+
+        $plan->update(['childrens_talk_speaker' => 'Colin Webb']);
+        $this->assertSame([SpeakerNamingVerdict::CONFLICT, null], [$verdict()->outcome, $verdict()->preacherId]);
+
+        $written = app(SpeakerNaming::class)->writtenEvidenceForSection($section);
+        $this->assertSame(SpeakerNamingVerdict::PROPOSAL, $this->rule()->decide($written, [])->outcome);
+
+        // Somebody chosen from the list is that preacher, whatever name was saved with them.
+        $plan->update(['childrens_talk_preacher_id' => $brian->id]);
+        $this->assertSame([SpeakerNamingVerdict::NAMED, $brian->id], [$verdict()->outcome, $verdict()->preacherId]);
+    }
+
+    #[Test]
+    public function a_visitor_on_the_rota_is_kept_as_written_and_creates_no_preacher(): void
+    {
+        $sermon = $this->subject('2024-05-12', 'morning', [1.0, 0.0]);
+        RotaServicePlan::factory()->on('2024-05-12')->create(['preacher_id' => null, 'preacher_name' => 'Terry Bear']);
+        $preachers = Preacher::query()->count();
+
+        $verdict = app(SpeakerNaming::class)->verdictForSermon($sermon);
+
+        $this->assertNull($verdict->preacherId);
+        $this->assertSame(['Terry Bear'], $verdict->unresolvedNames);
+        $this->assertSame($preachers, Preacher::query()->count());
+    }
+
+    #[Test]
+    public function the_rota_names_nobody_for_another_service_or_one_not_held_or_needing_cover(): void
+    {
+        $brian = Preacher::factory()->create(['name' => 'Brian Hassler']);
+        $this->libraryEntry($brian, [1.0, 0.0], '2012-03-04', PreacherSource::Id3);
+        $sermon = $this->subject('2024-05-12', 'morning', [1.0, 0.0]);
+        $named = ['preacher_id' => $brian->id, 'preacher_name' => $brian->name];
+        $evening = RotaServicePlan::factory()->on('2024-05-12')->evening()->create($named);
+        $naming = app(SpeakerNaming::class);
+
+        $this->assertNotSame(SpeakerNamingVerdict::NAMED, $naming->verdictForSermon($sermon)->outcome);
+
+        $plan = RotaServicePlan::factory()->create([...$named, 'rota_sunday_id' => $evening->rota_sunday_id, 'not_held_here' => true]);
+        $this->assertNotSame(SpeakerNamingVerdict::NAMED, $naming->verdictForSermon($sermon)->outcome);
+
+        $plan->update(['not_held_here' => false, 'needs_cover' => [RotaRole::Preacher->value]]);
+        $this->assertNotSame(SpeakerNamingVerdict::NAMED, $naming->verdictForSermon($sermon)->outcome);
+
+        $plan->update(['needs_cover' => []]);
+        $this->assertSame(SpeakerNamingVerdict::NAMED, $naming->verdictForSermon($sermon)->outcome);
+    }
+
+    /**
+     * The rota's children's speaker is evidence about the children's talk only (#1595).
+     */
+    #[Test]
+    #[TestWith(['partner_update', false])]
+    #[TestWith(['church_update', false])]
+    #[TestWith(['testimony', false])]
+    #[TestWith([null, false])]
+    #[TestWith(['none', false])]
+    #[TestWith(['partner_update', true])]
+    #[TestWith([null, true])]
+    public function the_rotas_childrens_speaker_is_not_evidence_for_another_talk(?string $type, bool $linked): void
+    {
+        $brian = Preacher::factory()->create(['name' => 'Brian Hassler']);
+        $this->libraryEntry($brian, [1.0, 0.0], '2012-03-04', PreacherSource::Id3);
+        $service = ChurchService::factory()->create(['date' => '2024-05-12', 'service' => 'morning']);
+        [$childrens] = $this->serviceTalk($service, 'childrens_talk', [0.99, 0.141]);
+        [$other] = $this->serviceTalk($service, $type, [0.99, 0.141]);
+        RotaServicePlan::factory()->on('2024-05-12')->create([
+            'childrens_talk_speaker' => $linked ? null : $brian->name,
+            'childrens_talk_preacher_id' => $linked ? $brian->id : null,
+        ]);
+        $naming = app(SpeakerNaming::class);
+
+        $this->assertSame(SpeakerNamingVerdict::NAMED, $naming->verdictForSection($childrens)->outcome);
+        $this->assertSame([], $naming->writtenEvidenceForSection($other));
+        $this->assertSame(SpeakerNamingVerdict::PROPOSAL, $naming->verdictForSection($other)->outcome);
+    }
+
+    #[Test]
+    public function other_written_evidence_survives_without_the_rotas_childrens_speaker(): void
+    {
+        [$brian, $colin] = [Preacher::factory()->create(['name' => 'Brian Hassler']), Preacher::factory()->create(['name' => 'Colin Webb'])];
+        $this->libraryEntry($colin, [0.0, 1.0], '2012-03-04', PreacherSource::Id3);
+        $service = ChurchService::factory()->create(['date' => '2024-05-12', 'service' => 'morning']);
+        [$section] = $this->serviceTalk($service, 'partner_update', [0.141, 0.99]);
+        RotaServicePlan::factory()->on('2024-05-12')->create(['childrens_talk_speaker' => $brian->name]);
+        $this->mention('2024-05-12', 'morning', [$colin->id], role: 'other_talk');
+
+        $verdict = app(SpeakerNaming::class)->verdictForSection($section);
+
+        $this->assertSame([SpeakerNamingVerdict::NAMED, $colin->id], [$verdict->outcome, $verdict->preacherId]);
+        $this->assertSame(['Colin Webb'], array_column(app(SpeakerNaming::class)->writtenEvidenceForSection($section), 'spoken_name'));
+    }
+
+    #[Test]
+    public function a_change_of_talk_type_or_rota_changes_the_evidence_on_the_next_read(): void
+    {
+        $service = ChurchService::factory()->create(['date' => '2024-05-12', 'service' => 'morning']);
+        [$section] = $this->serviceTalk($service, null, [1.0, 0.0]);
+        $names = fn (): array => array_column(app(SpeakerNaming::class)->writtenEvidenceForSection($section->refresh()), 'spoken_name');
+
+        $this->assertSame([], $names());
+        $section->update(['metadata' => ['talk_type' => ['reviewed' => ['value' => 'childrens_talk']]]]);
+        $this->assertSame([], $names(), 'no plan');
+
+        $evening = RotaServicePlan::factory()->on('2024-05-12')->evening()->create(['childrens_talk_speaker' => 'Evening Speaker']);
+        $this->assertSame([], $names(), 'another service');
+
+        $plan = RotaServicePlan::factory()->create(['rota_sunday_id' => $evening->rota_sunday_id, 'childrens_talk_speaker' => 'Brian Hassler']);
+        $this->assertSame(['Brian Hassler'], $names());
+
+        $plan->update(['childrens_talk_speaker' => 'Colin Webb']);
+        $this->assertSame(['Colin Webb'], $names());
+
+        $plan->update(['needs_cover' => [RotaRole::ChildrensTalk->value]]);
+        $this->assertSame([], $names(), 'needs cover');
+
+        $plan->update(['needs_cover' => [], 'has_childrens_talk' => false]);
+        $this->assertSame([], $names(), 'no children’s talk that morning');
+        $plan->update(['has_childrens_talk' => true]);
+        $this->assertSame(['Colin Webb'], $names());
+
+        $plan->update(['needs_cover' => [], 'not_held_here' => true]);
+        $this->assertSame([], $names(), 'not held here');
+
+        $plan->update(['not_held_here' => false]);
+        $service->update(['service' => 'other']);
+        $this->assertSame([], $names(), 'other service');
+
+        $service->update(['service' => 'morning']);
+        $this->assertSame(['Colin Webb'], $names());
+        $section->update(['metadata' => ['talk_type' => ['reviewed' => ['value' => 'testimony']]]]);
+        $this->assertSame([], $names(), 'no longer a children’s talk');
     }
 
     private function rule(): SpeakerNamingRule

@@ -4,11 +4,9 @@ declare(strict_types=1);
 
 namespace Tests\Unit\Services;
 
-use App\Data\SermonMetadata;
 use App\Enums\SermonService;
 use App\Services\Processing\MetadataExtractionService;
 use Carbon\Carbon;
-use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
@@ -346,50 +344,6 @@ class MetadataExtractionServiceTest extends TestCase
         foreach ($testCases as $filename => $expected) {
             $result = $this->service->determineServiceFromFilename($filename);
             $this->assertEquals($expected, $result, "Failed for filename: {$filename}");
-        }
-    }
-
-    #[Test]
-    public function it_extracts_metadata_from_file_path(): void
-    {
-        $filePath = '/path/to/2024-01-15_morning_sermon.mp3';
-
-        $result = $this->service->extractFromFilePath($filePath);
-
-        $this->assertInstanceOf(SermonMetadata::class, $result);
-        $this->assertEquals('2024-01-15', $result->date->format('Y-m-d'));
-        $this->assertEquals(SermonService::Morning, $result->service);
-        $this->assertEquals('2024-01-15_morning_sermon.mp3', $result->filename);
-        $this->assertEquals('2024-01-15_morning_sermon.mp3', $result->originalName);
-    }
-
-    #[Test]
-    public function it_guesses_format_from_extension(): void
-    {
-        $testCases = [
-            'mp3' => 'MP3',
-            'wav' => 'WAV',
-            'flac' => 'FLAC',
-            'aac' => 'AAC',
-            'm4a' => 'M4A',
-            'ogg' => 'OGG',
-            'unknown' => 'UNKNOWN',
-            '' => null,
-        ];
-
-        foreach ($testCases as $extension => $expected) {
-            $file = $this->createStub(UploadedFile::class);
-            $file->method('getClientOriginalName')->willReturn('test'.($extension ? '.'.$extension : ''));
-            $file->method('hashName')->willReturn('hash.mp3');
-            $file->method('getClientOriginalExtension')->willReturn($extension);
-            $file->method('getSize')->willReturn(1024);
-
-            // Force the underlying library to fail so we hit the fallback code path.
-            $file->method('getPathname')->willThrowException(new \Exception('Forced fallback'));
-
-            $metadata = $this->service->extractFromUploadedFile($file);
-
-            $this->assertEquals($expected, $metadata->format, "Failed for extension: {$extension}");
         }
     }
 

@@ -4,15 +4,22 @@ declare(strict_types=1);
 
 namespace Tests\Integration\Services\ChurchService;
 
+use App\Models\MediaProcessingLog;
 use App\Services\ChurchService\CueSafeExtractionPlan;
 use App\Services\ChurchService\OutputEdges\DecodedWords;
 use App\Services\ChurchService\OutputEdges\EdgeReason;
+use App\Services\ChurchService\OutputEdges\OutputEdgeEvidence;
 use App\Services\ChurchService\OutputEdges\SentenceStart;
+use App\Services\ChurchService\OutputEdges\SoundLevels;
+use App\Services\ChurchService\OutputEdges\WordEdges\SmearedStart;
 use App\Services\ChurchService\OutputEdgeWordTimings;
 use App\Services\Media\Audio\EdgeWindowWords;
 use App\Services\Media\Audio\ServiceArtifactStorage;
 use App\Services\Sermon\SermonExtractionPlanResolver;
+use App\Support\ServiceArtifactDisk;
+use Illuminate\Support\Facades\Storage;
 use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\Attributes\TestWith;
 use Tests\Support\RuledEndingsTestCase;
 
 /**
@@ -97,8 +104,28 @@ class JoinStartPlacementTest extends RuledEndingsTestCase
         $entries = $this->startEntries($plan);
 
         $this->assertSame([EdgeReason::SpokenStartFirstWord->value], array_values(array_unique(array_column($entries, 'reason'))), json_encode($entries, JSON_THROW_ON_ERROR));
-        $this->assertEqualsWithDelta(2200.39, $plan['segments'][1]['start_time'], 0.1);
+        // In the quiet before the breath, no longer on its onset: 1233 lost "Our" that way (#1548).
+        $this->assertEqualsWithDelta(2199.91, $plan['segments'][1]['start_time'], 0.1);
         $this->assertSame([], CueSafeExtractionPlan::unresolvedEdges($plan['metadata']['cue_edge_widening']));
+    }
+
+    /**
+     * A smeared word was said just before the next word heard at speaking pace, in the same sound: the start goes to where
+     * that sound began, not a set word's length before the next word (#1548).
+     *
+     * @param  list<array{0: float, 1: float, 2: float}>  $sounds  From, to and level, over a quiet of -70 dB
+     */
+    #[Test]
+    #[TestWith([[[9.7, 15.0, -20.0]], 9.2], 'said in 0.3 s')]
+    #[TestWith([[[9.4, 15.0, -45.0]], 8.9], 'said slowly, and quietly')]
+    #[TestWith([[[11.6, 15.0, -20.0]], 11.1], 'the next word timed early, over silence (988)')]
+    #[TestWith([[[1.0, 1.02, -45.0], [9.7, 15.0, -20.0]], 9.2], 'a click long before')]
+    #[TestWith([[], null], 'nothing heard at all')]
+    public function a_smeared_word_opens_where_the_sound_of_the_next_word_begins(array $sounds, ?float $expected): void
+    {
+        $start = app(SmearedStart::class)->beforeTheWord(new OutputEdgeEvidence(new MediaProcessingLog), $this->levelsOf($sounds), 0.5, 10.0);
+
+        $expected === null ? $this->assertNull($start) : $this->assertEqualsWithDelta($expected, $start ?? 0.0, 0.03);
     }
 
     /** 960's lead-in puts “At Christmas we give and receive” before the silence where it was actually said. */
@@ -107,8 +134,8 @@ class JoinStartPlacementTest extends RuledEndingsTestCase
     {
         $plan = $this->planWithLeadIn('960');
 
-        $this->assertGreaterThanOrEqual(2430.7, $plan['segments'][1]['start_time']);
-        $this->assertLessThanOrEqual(2432.0, $plan['segments'][1]['start_time']);
+        // "At" is first heard at 2432.86, after a quiet.
+        $this->assertEqualsWithDelta(2432.36, $plan['segments'][1]['start_time'], 0.03);
     }
 
     /** 929 still opens with its first words after a long lead-in of quiet service audio. */
@@ -117,29 +144,91 @@ class JoinStartPlacementTest extends RuledEndingsTestCase
     {
         $plan = $this->planWithLeadIn('929');
 
-        $this->assertEqualsWithDelta(2019.32, $plan['segments'][1]['start_time'], 0.03);
+        // The breath before "If" is kept whole, from the quiet before it (#1548).
+        $this->assertEqualsWithDelta(2019.3, $plan['segments'][1]['start_time'], 0.03);
     }
 
-    /** The operator heard 1091 start correctly after the background noise at the beginning of the recording. */
+    /**
+     * Quiet opening words run up to the first loud one, so the start goes back to where that sound began, however long
+     * they last, and not a set time before the loud word (#1548). An earlier sound parted from it by a quiet may be a
+     * quiet opening word too, where the classifier hears one stretch of speech.
+     *
+     * @param  list<array{0: float, 1: float, 2: float}>  $sounds  From, to and level, over a quiet of -70 dB
+     * @param  float|null  $speechFrom  Where the classifier's speech begins, or null with no classifier
+     */
+    #[Test]
+    #[TestWith([[[10.0, 15.0, -20.0]], 9.5], 'loud from the first word')]
+    #[TestWith([[[7.0, 10.0, -45.0], [10.0, 15.0, -20.0]], 6.5], 'three seconds of quieter words first')]
+    #[TestWith([[[7.0, 8.0, -45.0], [8.05, 10.0, -45.0], [10.0, 15.0, -20.0]], 6.5], 'a gap inside a word is no pause')]
+    #[TestWith([[[9.1, 9.36, -45.0], [10.0, 15.0, -20.0]], 8.6, 5.0], 'a quiet word, a pause, then louder speech')]
+    #[TestWith([[[6.0, 6.3, -45.0], [10.0, 15.0, -20.0]], 5.5, 5.0], 'a long pause after the quiet word')]
+    #[TestWith([[[9.1, 9.36, -45.0], [10.0, 15.0, -20.0]], 8.6], 'no classifier to say it was not speech')]
+    #[TestWith([[[3.0, 4.0, -45.0], [10.0, 15.0, -20.0]], 9.5, 5.0], 'an earlier sound outside the speech')]
+    #[TestWith([[[9.1, 9.14, -45.0], [10.0, 15.0, -20.0]], 9.5, 5.0], 'a click')]
+    #[TestWith([[[0.0, 1.4, -45.0], [10.0, 15.0, -20.0]], 9.5, 0.0], 'the end of what was being said before')]
+    #[TestWith([[[0.0, 1.04, -45.0], [1.08, 1.4, -45.0], [10.0, 15.0, -20.0]], 9.5, 0.0], 'the end of a song dipping as it dies away (1244)')]
+    #[TestWith([[[9.2, 9.7, -45.0], [10.0, 15.0, -20.0]], 8.7, 10.0], 'a breath the lead would open inside: the quiet before it (1233)')]
+    #[TestWith([[[0.0, 6.0, -42.0], [6.0, 6.2, -48.0], [6.2, 10.0, -42.0], [10.0, 15.0, -20.0]], 6.0], 'a noisy room, never quiet (1119)')]
+    public function a_start_bounded_by_sound_opens_where_that_sound_began(array $sounds, float $expected, ?float $speechFrom = null): void
+    {
+        $log = new MediaProcessingLog;
+        if ($speechFrom !== null) {
+            $log->audio_timeline_path = 'temp/smeared-start.json';
+            Storage::fake(ServiceArtifactDisk::for($log->audio_timeline_path))->put($log->audio_timeline_path, json_encode([
+                'model' => 'test', 'model_revision' => '1', 'window_seconds' => 5.0, 'audio_seconds' => 15.0,
+                'windows' => array_map(static fn (int $window): array => ['start' => $window * 5.0, 'end' => $window * 5.0 + 5.0, 'music' => 0.0, 'speech' => $window * 5.0 >= $speechFrom ? 0.9 : 0.1], range(0, 2)),
+            ], JSON_THROW_ON_ERROR));
+        }
+        $start = app(SmearedStart::class)->boundBySound(new OutputEdgeEvidence($log), $this->levelsOf($sounds), 1.0, 14.0);
+
+        $this->assertEqualsWithDelta($expected, $start, 0.03);
+    }
+
+    /**
+     * The operator heard 1091 start correctly at 16.05, after the background noise at the beginning of the recording,
+     * and on 2026-12-29 accepted 15.29, where the sound of its first word begins (#1548).
+     */
     #[Test]
     public function a_smeared_word_can_still_trim_the_approved_lead_in(): void
     {
         $plan = $this->planWithLeadIn('1091');
 
-        $this->assertEqualsWithDelta(16.05, $plan['segments'][0]['start_time'], 0.02);
+        $this->assertEqualsWithDelta(15.29, $plan['segments'][0]['start_time'], 0.02);
     }
 
-    /** A pause too long to be inside a sentence, with the first word after it, is a sentence start. */
+    /**
+     * What makes a start a sentence start is the transcript opening a sentence there and the sound going quiet before
+     * it, however long the pause (#1548). 1040's "Last Sunday morning, Gareth | was preaching" was timed 1.4 s early.
+     */
     #[Test]
-    public function a_start_in_a_long_pause_before_a_word_is_kept(): void
+    #[TestWith([0.6], 'a pause for breath')]
+    #[TestWith([2.99], 'just under the three seconds once asked for')]
+    #[TestWith([3.01], 'just over it')]
+    #[TestWith([20.0], 'a long wait')]
+    public function a_start_where_the_transcript_opens_a_sentence_after_a_quiet_is_kept(float $gap): void
     {
-        $words = [['start' => 1.0, 'end' => 1.3, 'word' => 'me'], ['start' => 9.0, 'end' => 9.3, 'word' => 'Now']];
+        $resume = 2.0 + $gap;
+        $words = [['start' => 0.0, 'end' => 0.4, 'word' => 'Amen.'], ['start' => 1.0, 'end' => 1.5, 'word' => 'Last'], ['start' => 1.5, 'end' => 2.0, 'word' => 'Sunday'],
+            ['start' => $resume, 'end' => $resume + 0.4, 'word' => 'morning']];
+        $time = $resume - 0.1;
+        $cues = [['start' => 0.0, 'end' => 0.4, 'text' => 'Amen.'], ['start' => $resume - 0.05, 'end' => $resume + 3.0, 'text' => 'Last Sunday morning Gareth was preaching']];
+        $place = static fn (array $lines, SoundLevels $levels): string => SentenceStart::sentenceStartFor($words, $time, 0.0, false, $lines, $levels)['kind'];
+        $quiet = $this->levelsQuietBetween(2.1, $resume);
 
-        $this->assertSame('kept', SentenceStart::sentenceStartFor($words, 5.0, 0.0)['kind']);
-        $this->assertSame('moved', SentenceStart::sentenceStartFor([...$words, ['start' => 2.0, 'end' => 2.3, 'word' => 'and']], 2.2, 0.0)['kind']);
+        $this->assertSame('kept', $place($cues, $quiet));
+        $this->assertSame('moved', $place($cues, $this->levelsQuietBetween(0.0, 0.0)), 'speech runs on into the start');
+        $words[2]['end'] = $time;
+        $this->assertSame('kept', SentenceStart::sentenceStartFor($words, $time, 0.0, false, $cues, $this->levelsQuietBetween(1.4, $resume))['kind'], 'a word drawn out over silence was not said there');
+        $this->assertSame('moved', SentenceStart::sentenceStartFor($words, $time, 0.0, false, $cues, $this->levelsQuietBetween(1.8, $resume))['kind'], 'a word heard there was');
+        $this->assertSame('moved', $place([$cues[0], [...$cues[1], 'text' => '...grace, seasoned with salt']], $quiet), 'the transcript says its line carries on (1308)');
+        $this->assertSame('moved', $place([['start' => 0.0, 'end' => 0.4, 'text' => 'and'], [...$cues[1], 'text' => 'morning Gareth was preaching']], $quiet), 'no sentence opens there');
+        $this->assertSame('moved', $place([['start' => 1.0, 'end' => $resume + 3.0, 'text' => 'Last Sunday morning']], $quiet), 'the line was already being said');
     }
 
-    /** Smear: a word opening a run decoded over 1 s, or any word over 3 s, was said at the end, 0.33 s before the next word. */
+    /**
+     * Smear: a word opening a run decoded over 1 s, or any word over 3 s, was said at the end, before the next word by
+     * the time its letters take at the pace of the words said after it. (This pinned a flat 0.33 s a word until #1548.)
+     */
     #[Test]
     public function smeared_words_are_put_where_they_were_said(): void
     {
@@ -151,12 +240,26 @@ class JoinStartPlacementTest extends RuledEndingsTestCase
 
         $retimed = DecodedWords::withoutSmear($words, array_map(static fn (array $word): array => $word, $words));
 
-        $this->assertEqualsWithDelta(3.67, $retimed[0]['start'], 0.001);
+        // "Ty was have" take 1.3 s over nine letters.
+        $this->assertEqualsWithDelta(4.0 - 5 * 1.3 / 9, $retimed[0]['start'], 0.001);
+        $this->assertEqualsWithDelta(4.0, $retimed[0]['end'], 0.001);
         $this->assertTrue($retimed[0]['smeared']);
         $this->assertSame(4.9, $retimed[3]['start'], 'a slow word inside a run is not a smear');
         $this->assertFalse($retimed[3]['smeared']);
-        $this->assertEqualsWithDelta(19.67, $retimed[4]['start'], 0.001);
+        $this->assertEqualsWithDelta(19.8, $retimed[4]['start'], 0.001, '"have" is said at a tenth of a second a letter');
         $this->assertEqualsWithDelta(20.0, $retimed[4]['end'], 0.001);
+    }
+
+    /** An estimated position cannot show that a start falls inside a word (32790 §504723, 1045). */
+    #[Test]
+    public function a_start_inside_where_a_drawn_out_word_was_put_is_not_inside_a_word(): void
+    {
+        $words = [['start' => 5.0, 'end' => 5.5, 'word' => 'Amen'], ['start' => 9.6, 'end' => 10.4, 'word' => 'Gareth'], ['start' => 10.4, 'end' => 10.9, 'word' => 'well']];
+        $estimated = $words;
+        $estimated[1]['smeared'] = true;
+
+        $this->assertSame('moved', SentenceStart::sentenceStartFor($words, 10.0, 0.0)['kind']);
+        $this->assertSame('kept', SentenceStart::sentenceStartFor($estimated, 10.0, 0.0)['kind']);
     }
 
     /** A smeared word with no word at speaking pace after it is left as decoded. */
@@ -178,6 +281,28 @@ class JoinStartPlacementTest extends RuledEndingsTestCase
 
         $this->assertSame('kept', $result['kind']);
         $this->assertSame(10.7, $result['time']);
+    }
+
+    #[Test]
+    public function a_pause_cannot_split_a_phrase_confirmed_by_the_transcript(): void
+    {
+        foreach ([2.99, 3.0, 3.01, 6.0] as $gap) {
+            $resume = 2.0 + $gap;
+            $words = [
+                ['start' => 0.0, 'end' => 0.4, 'word' => 'Earlier.'],
+                ['start' => 1.0, 'end' => 1.3, 'word' => 'Maybe'],
+                ['start' => 1.3, 'end' => 1.6, 'word' => 'it'],
+                ['start' => 1.6, 'end' => 2.0, 'word' => 'was'],
+                ['start' => $resume, 'end' => $resume + 0.4, 'word' => 'right.'],
+            ];
+            $cues = [['start' => 1.0, 'end' => $resume + 0.4, 'text' => 'Maybe it was right.']];
+
+            $result = SentenceStart::sentenceStartFor($words, $resume - 0.2, 0.0, false, $cues, $this->levelsQuietBetween(2.1, $resume));
+
+            $this->assertSame('moved', $result['kind'], "Pause of {$gap} seconds");
+            $this->assertSame('sentence_stop', $result['rule']);
+            $this->assertLessThan(1.0, $result['time']);
+        }
     }
 
     /** A pause alone does not make a start a sentence start ("was | right."): only a stop does. */
@@ -321,6 +446,23 @@ class JoinStartPlacementTest extends RuledEndingsTestCase
 
         $this->assertSame([], $this->startEntries($plan), json_encode($this->startEntries($plan), JSON_THROW_ON_ERROR));
         $this->assertGreaterThanOrEqual(1808.0, $plan['segments'][1]['start_time'], 'at "Justice consists", not inside the resumed sentence');
+    }
+
+    /** Levels every 0.05 s for 30 s, sounding except between two times. */
+    /** @param  list<array{0: float, 1: float, 2: float}>  $sounds  From, to and level, over a quiet of -70 dB */
+    private function levelsOf(array $sounds): SoundLevels
+    {
+        return new SoundLevels(array_map(static function (int $step) use ($sounds): array {
+            $time = $step * 0.02;
+            $sound = array_find($sounds, static fn (array $sound): bool => $time >= $sound[0] - 0.001 && $time < $sound[1] - 0.001);
+
+            return ['time' => $time, 'rms' => $sound[2] ?? -70.0];
+        }, range(0, 750)), -50.0);
+    }
+
+    private function levelsQuietBetween(float $from, float $to): SoundLevels
+    {
+        return new SoundLevels(array_map(static fn (int $step): array => ['time' => $step * 0.05, 'rms' => $step * 0.05 >= $from && $step * 0.05 < $to ? -70.0 : -20.0], range(0, 600)), -50.0);
     }
 
     /** @return array<string, mixed> */

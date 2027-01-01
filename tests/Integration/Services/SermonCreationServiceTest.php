@@ -45,6 +45,40 @@ class SermonCreationServiceTest extends TestCase
         $this->service = $this->app->make(SermonCreationService::class);
     }
 
+    /**
+     * #1503: the same saved inputs make the same sermon in either lane, and neither is public yet. A
+     * weekly sermon waits for the publish gate at the end of its run, a historic one for its release.
+     */
+    #[Test]
+    public function weekly_and_historic_runs_make_the_same_sermon(): void
+    {
+        $made = [];
+
+        foreach ([false, true] as $historic) {
+            $log = MediaProcessingLog::factory()->livestream()->create([
+                'historic_import_operation_id' => $historic ? $this->createHistoricImportOperation()->id : null,
+                'processing_metadata' => ['recording_tail' => ['tail' => 'cut', 'decision' => 'partial', 'partial_recording' => true]],
+            ]);
+            $sermon = $this->service->createSermon($log, new SermonCreationOptions(
+                audioFilePath: 'audio/new.mp3', originalFilename: 'new.mp3', sourceType: SermonSourceType::Livestream,
+                videoFilePath: 'video/new.mp4', livestreamProcessingId: $log->processing_id,
+                date: '2024-01-01', service: SermonService::Morning, preacher: 'Mark Drury', duration: 1800.0,
+                aiAnalysis: ['title' => 'Grace for the weary', 'reference' => 'John 3:16'],
+            ))->fresh();
+
+            $this->assertSame(SermonPublicationState::Quarantined, $sermon->publication_state);
+            $this->assertSame($log->historic_import_operation_id, $sermon->historic_import_operation_id);
+            $this->assertSame(! $historic, app(WeeklyPublicationGate::class)->awaits($sermon));
+
+            $made[] = $sermon->only(['title', 'title_provenance', 'slug', 'date', 'service', 'content_type', 'source_type', 'preacher', 'preacher_id',
+                'reference', 'reference_provenance', 'duration', 'filetype', 'audio_file_path', 'video_file_path', 'partial_recording']);
+            $sermon->forceDelete();
+        }
+
+        $this->assertEquals($made[0], $made[1]);
+        $this->assertTrue($made[0]['partial_recording']);
+    }
+
     #[Test]
     #[TestWith(['2 John 1:10-11', false])]
     #[TestWith([null, false])]

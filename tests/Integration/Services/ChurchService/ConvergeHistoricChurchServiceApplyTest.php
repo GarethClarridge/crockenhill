@@ -31,6 +31,7 @@ use Illuminate\Support\Facades\Storage;
 use PHPUnit\Framework\Attributes\Test;
 use RuntimeException;
 use Tests\Concerns\BuildsHistoricConvergenceCorpus;
+use Tests\Concerns\NumbersSermonsPastHeldOnes;
 use Tests\TestCase;
 
 /**
@@ -46,6 +47,7 @@ use Tests\TestCase;
 class ConvergeHistoricChurchServiceApplyTest extends TestCase
 {
     use BuildsHistoricConvergenceCorpus;
+    use NumbersSermonsPastHeldOnes;
     use RefreshDatabase;
 
     private string $ledgerPath;

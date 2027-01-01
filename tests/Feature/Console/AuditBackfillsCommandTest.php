@@ -19,7 +19,6 @@ class AuditBackfillsCommandTest extends TestCase
             'songs_missing_praise_numbers' => 0,
             'song_link_drift' => 0,
             'songs_catalogue_missing' => false,
-            'speaker_profiles_missing' => false,
             'sermons_missing_scripture_passage' => 0,
         ];
 
@@ -41,7 +40,6 @@ class AuditBackfillsCommandTest extends TestCase
             'songs_missing_praise_numbers' => 0,
             'song_link_drift' => 3,
             'songs_catalogue_missing' => false,
-            'speaker_profiles_missing' => true,
             'sermons_missing_scripture_passage' => 120,
         ];
 
@@ -63,7 +61,6 @@ class AuditBackfillsCommandTest extends TestCase
             'songs_missing_praise_numbers' => 0,
             'song_link_drift' => 0,
             'songs_catalogue_missing' => false,
-            'speaker_profiles_missing' => false,
             'sermons_missing_scripture_passage' => 0,
         ];
 

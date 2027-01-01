@@ -7,6 +7,7 @@ namespace Tests\Integration\Services;
 use App\Contracts\ServiceTranscriptionInterface;
 use App\Data\ChurchServiceTranscript;
 use App\Models\MediaProcessingLog;
+use App\Services\Media\Audio\DeepFilterDenoiser;
 use App\Services\Media\Audio\MainsHumScan;
 use App\Services\Media\Audio\SpeechTreatmentChooser;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -28,6 +29,9 @@ class SpeechTreatmentChooserTest extends TestCase
     private string $directory;
 
     private int $decodes = 0;
+
+    /** Seconds: a window shorter than this is heard as a pause, whatever its sound. */
+    public float $wordlessBelow = 0.0;
 
     protected function setUp(): void
     {
@@ -51,7 +55,8 @@ class SpeechTreatmentChooserTest extends TestCase
                 $process = new Process(['/usr/bin/ffmpeg', '-hide_banner', '-i', $audioPath, '-af', 'volumedetect', '-f', 'null', '-']);
                 $process->run();
                 preg_match('/max_volume: (-?[\d.]+|-inf) dB/', $process->getErrorOutput(), $match);
-                $loud = isset($match[1]) && $match[1] !== '-inf' && (float) $match[1] > -60.0;
+                preg_match('/Duration: 00:00:([\d.]+)/', $process->getErrorOutput(), $length);
+                $loud = isset($match[1]) && $match[1] !== '-inf' && (float) $match[1] > -60.0 && (float) ($length[1] ?? 0) >= $this->test->wordlessBelow;
 
                 return $loud ? array_map(
                     static fn (string $word, int $index): array => ['start' => (float) $index, 'end' => $index + 0.5, 'word' => $word],
@@ -111,6 +116,56 @@ class SpeechTreatmentChooserTest extends TestCase
         $this->assertSame(SpeechTreatmentChooser::TODAY, $choice['choice']);
         $this->assertSame('nr=10:nf=-25', $choice['afftdn']);
         $this->assertNull($choice['model_wav']);
+    }
+
+    /** Signs and sacraments (run 1168) passed on its six windows with 3½ minutes of speech wiped out. */
+    #[Test]
+    public function a_stretch_whose_words_the_model_silences_gets_its_own_sound_back(): void
+    {
+        $this->standIn($this->silencing('between(t,21,31)'));
+
+        $choice = $this->choose($this->speech(), 60.0);
+
+        $this->assertSame(SpeechTreatmentChooser::MODEL, $choice['choice']);
+        $this->assertCount(1, $choice['silenced']);
+        $this->assertTrue($choice['silenced'][0]['put_back']);
+        $this->assertSame(0.0, $choice['silenced'][0]['kept']);
+        $this->assertEqualsWithDelta(21.0, $choice['silenced'][0]['start'], 0.6);
+        $this->assertEqualsWithDelta(31.0, $choice['silenced'][0]['end'], 0.6);
+        $this->assertGreaterThan(-30.0, $this->meanVolume((string) $choice['model_wav'], 22.0, 8.0));
+        $this->assertSame(
+            app(DeepFilterDenoiser::class)->sampleCount($this->speech()),
+            app(DeepFilterDenoiser::class)->sampleCount((string) $choice['model_wav']),
+        );
+    }
+
+    #[Test]
+    public function a_pause_the_model_silences_stays_silent(): void
+    {
+        $this->wordlessBelow = 10.9;
+        $this->standIn($this->silencing('between(t,21,29)'));
+
+        $choice = $this->choose($this->speech(), 60.0);
+
+        $this->assertSame(SpeechTreatmentChooser::MODEL, $choice['choice']);
+        $this->assertCount(1, $choice['silenced']);
+        $this->assertFalse($choice['silenced'][0]['put_back']);
+        $this->assertNull($choice['silenced'][0]['kept']);
+        $this->assertLessThan(-80.0, $this->meanVolume((string) $choice['model_wav'], 22.0, 6.0));
+    }
+
+    #[Test]
+    public function every_silenced_stretch_is_put_back_and_the_sound_between_them_stays_the_model_s(): void
+    {
+        $this->standIn($this->silencing('between(t,10,18)+between(t,40,48)', 'volume=0.5,'));
+
+        $choice = $this->choose($this->speech(), 60.0);
+
+        $this->assertSame([true, true], array_column($choice['silenced'], 'put_back'));
+        // The model halves the level; the sound put back has today's gentle filter, which takes less than that.
+        $between = $this->meanVolume((string) $choice['model_wav'], 25.0, 8.0);
+        $this->assertGreaterThan($between + 2.0, $this->meanVolume((string) $choice['model_wav'], 11.0, 6.0));
+        $this->assertGreaterThan($between + 2.0, $this->meanVolume((string) $choice['model_wav'], 41.0, 6.0));
     }
 
     #[Test]
@@ -270,6 +325,22 @@ class SpeechTreatmentChooserTest extends TestCase
         }
 
         return $path;
+    }
+
+    private function silencing(string $when, string $first = ''): string
+    {
+        return <<<SH
+            /usr/bin/ffmpeg -v error -y -i "\$4" -af "{$first}volume=0:enable='{$when}'" -c:a pcm_f32le "\$3/\$(basename "\$4")"
+            SH;
+    }
+
+    private function meanVolume(string $path, float $start, float $length): float
+    {
+        $process = new Process(['/usr/bin/ffmpeg', '-hide_banner', '-ss', (string) $start, '-t', (string) $length, '-i', $path, '-af', 'volumedetect', '-f', 'null', '-']);
+        $process->mustRun();
+        preg_match('/mean_volume: (-?[\d.]+|-inf) dB/', $process->getErrorOutput(), $match);
+
+        return ($match[1] ?? '-inf') === '-inf' ? -999.0 : (float) $match[1];
     }
 
     private function standIn(string $body): void

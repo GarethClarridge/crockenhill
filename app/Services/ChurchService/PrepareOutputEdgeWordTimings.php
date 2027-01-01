@@ -64,11 +64,8 @@ class PrepareOutputEdgeWordTimings
         try {
             foreach ($pending as $kind => $window) {
                 $started = microtime(true);
-                $clip = $this->extractor->extract($local, $window['start'], $window['end'], $log->processing_id);
                 try {
-                    $words = isset($window['word_timing'])
-                        ? $this->transcription->transcribeEdgeWindow($clip, aligned: true)
-                        : $this->transcription->transcribeEdgeWindow($clip);
+                    [$words, $clipStart, $unusable] = $this->decode($local, $log->processing_id, $window);
                 } catch (TranscriptionCapabilityUnavailable $refusal) {
                     $summary['unavailable'][] = ['window' => $kind, 'provider' => $refusal->provider, 'reason' => $refusal->getMessage()];
                     Log::warning('Edge window unavailable: the transcription provider cannot decode it as asked', [
@@ -76,20 +73,19 @@ class PrepareOutputEdgeWordTimings
                         'provider' => $refusal->provider, 'reason' => $refusal->getMessage()]);
 
                     continue;
-                } finally {
-                    $this->extractor->delete($clip);
                 }
                 foreach ($words as &$word) {
-                    $word['start'] += $window['start'];
-                    $word['end'] += $window['start'];
+                    $word['start'] += $clipStart;
+                    $word['end'] += $clipStart;
                     if (isset($word['aligned_end'])) {
-                        $word['aligned_end'] += $window['start'];
+                        $word['aligned_end'] += $clipStart;
                     }
                 }
                 unset($word);
                 $compute = microtime(true) - $started;
                 $identity = $this->evidence->identity($log, $window);
                 $this->artifacts->putJson($log->processing_id, $kind, ['identity' => $identity, 'words' => $words,
+                    'clip_start' => $clipStart, 'unusable' => $unusable,
                     'compute_seconds' => $compute, 'recorded_at' => now()->toIso8601String()], ['model' => $identity['model']]);
                 $summary['compute_seconds'] += $compute;
             }
@@ -100,6 +96,59 @@ class PrepareOutputEdgeWordTimings
         }
 
         return $summary;
+    }
+
+    /**
+     * Change the context on each retry. The cache key remains the requested window. When no retry passes, the first
+     * decode is kept and marked, so that a cut its bad times could not have placed is not held for them.
+     *
+     * @param  array{start:float,end:float,window_rule?:string,word_timing?:string,spoken_start?:bool,cues?:list<array{text:string}>}  $window
+     * @return array{list<array{start:float,end:float,word:string,aligned_end?:float}>,float,bool}
+     */
+    private function decode(string $local, string $processingId, array $window): array
+    {
+        $start = $window['start'];
+        $retry = ($window['window_rule'] ?? null) === OutputEdgeWordTimings::SPOKEN_RETRY;
+        $original = [];
+        foreach ($retry ? [3, 6, 9] : [0, 3, 6, 9] as $shift) {
+            // At the beginning of a recording add context on the right instead.
+            $from = max(0.0, $start - $shift);
+            $until = $window['end'] + max(0.0, $shift - $start);
+            $clip = $this->extractor->extract($local, $from, $until, $processingId);
+            try {
+                $words = isset($window['word_timing'])
+                    ? $this->transcription->transcribeEdgeWindow($clip, aligned: true)
+                    : $this->transcription->transcribeEdgeWindow($clip);
+            } finally {
+                $this->extractor->delete($clip);
+            }
+            if ($shift === 0) {
+                if (! OutputEdgeWordTimings::impossibleOpening($words, retry: true)) {
+                    return [$words, $start, false];
+                }
+                // Spoken openings use a separate retry so the sound check can guard a later start.
+                if ($window['spoken_start'] ?? false) {
+                    return [$words, $start, true];
+                }
+                $original = $words;
+
+                continue;
+            }
+            $overlap = array_values(array_filter($words, static fn (array $word): bool => $word['end'] >= $start - $from && $word['start'] <= $window['end'] - $from));
+            if (OutputEdgeWordTimings::impossibleOpening($overlap, retry: true)) {
+                continue;
+            }
+            $inside = array_values(array_filter($words, static fn (array $word): bool => $word['start'] >= $start - $from && $word['end'] <= $window['end'] - $from));
+            // For other edges require the same tokens, including sound descriptions.
+            $retained = $retry
+                ? OutputEdgeWordTimings::retainsOpening($inside, $window['cues'][0]['text'] ?? '')
+                : array_column($inside, 'word') === array_column($original, 'word');
+            if ($retained) {
+                return [$inside, $from, false];
+            }
+        }
+
+        return [$original, $start, true];
     }
 
     /** @param list<array{start_time: float, end_time: float}> $spans

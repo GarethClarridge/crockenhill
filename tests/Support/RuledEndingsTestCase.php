@@ -463,7 +463,7 @@ abstract class RuledEndingsTestCase extends TestCase
      */
     protected function restoreServiceSongs(MediaProcessingLog $log, ?array $serviceSongs): void
     {
-        if ($serviceSongs === null || $serviceSongs['items'] === []) {
+        if ($serviceSongs === null || ($serviceSongs['items'] === [] && $serviceSongs['songs'] === [])) {
             return;
         }
         $service = ChurchService::factory()->create();

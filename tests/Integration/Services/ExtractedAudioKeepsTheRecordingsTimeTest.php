@@ -52,7 +52,7 @@ class ExtractedAudioKeepsTheRecordingsTimeTest extends TestCase
         $this->recordingWithATone(at: 9.0, holes: $holes);
 
         // The app leaves FFmpeg out under test, so the service is given a real one.
-        $helper = $this->createPartialMock(StorageAdapterHelper::class, ['createFFMpeg']);
+        $helper = $this->getStubBuilder(StorageAdapterHelper::class)->disableOriginalConstructor()->onlyMethods(['createFFMpeg'])->getStub();
         $helper->method('createFFMpeg')->willReturn(FFMpeg::create(['ffmpeg.binaries' => '/usr/bin/ffmpeg', 'ffprobe.binaries' => '/usr/bin/ffprobe', 'timeout' => 60]));
 
         $audio = (new AudioCompressionService($helper))->extractOptimizedAudio($this->source, (object) ['startTime' => 0.0, 'endTime' => 12.0], 'service.mp3');

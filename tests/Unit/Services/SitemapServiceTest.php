@@ -74,10 +74,10 @@ class SitemapServiceTest extends TestCase
         $filePath = public_path('non-existent-sitemap.xml');
 
         // Mock getFilePath to return our non-existent path
-        $service = $this->getMockBuilder(SitemapService::class)
+        $service = $this->getStubBuilder(SitemapService::class)
             ->disableOriginalConstructor()
             ->onlyMethods(['getFilePath'])
-            ->getMock();
+            ->getStub();
 
         $service->method('getFilePath')->willReturn($filePath);
 
@@ -91,10 +91,10 @@ class SitemapServiceTest extends TestCase
 
         try {
             // Mock getFilePath to return our temporary file
-            $service = $this->getMockBuilder(SitemapService::class)
+            $service = $this->getStubBuilder(SitemapService::class)
                 ->disableOriginalConstructor()
                 ->onlyMethods(['getFilePath'])
-                ->getMock();
+                ->getStub();
 
             $service->method('getFilePath')->willReturn($filePath);
 
@@ -120,14 +120,14 @@ class SitemapServiceTest extends TestCase
         $sermonRepository->method('getSeriesForDisplay')->willReturn([]);
         $sermonRepository->method('getExistingScriptureBooks')->willReturn(collect(['Genesis', 'John']));
 
-        $service = $this->getMockBuilder(SitemapService::class)
+        $service = $this->getStubBuilder(SitemapService::class)
             ->setConstructorArgs([
                 $exposurePolicy,
                 $sermonRepository,
                 $this->createStub(SermonSitemapPresenter::class),
             ])
             ->onlyMethods(['getFilePath'])
-            ->getMock();
+            ->getStub();
 
         $service->method('getFilePath')->willReturn($filePath);
 
@@ -174,14 +174,14 @@ class SitemapServiceTest extends TestCase
 
         $filePath = tempnam(sys_get_temp_dir(), 'sitemap').'.xml';
 
-        $service = $this->getMockBuilder(SitemapService::class)
+        $service = $this->getStubBuilder(SitemapService::class)
             ->setConstructorArgs([
                 $this->createStub(SermonExposurePolicy::class),
                 $this->stubbedSermonRepository(),
                 $this->createStub(SermonSitemapPresenter::class),
             ])
             ->onlyMethods(['getFilePath'])
-            ->getMock();
+            ->getStub();
 
         $service->method('getFilePath')->willReturn($filePath);
 

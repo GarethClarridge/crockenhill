@@ -183,6 +183,12 @@ final class ReviewReasonRouter
                 ruling: 'F03: an edge the words cannot place is asked, not cut');
         }
 
+        if (in_array('unresolved_interval_left_out', $blocked['violations'], true)) {
+            return $this->result(ReviewReasonDisposition::HumanDecision, 'untranscribed speech',
+                'answer whether the section is complete at its start, then prepare candidates again',
+                ruling: 'F11: speech nobody could transcribe goes into the output beside it');
+        }
+
         if ($blocked['reason'] === 'edge_word_timings_missing') {
             return $this->result(ReviewReasonDisposition::AutomaticRepair, 'edge timings',
                 'bank the edge decodes (historic-import:prepare-output-edges), then prepare candidates again');

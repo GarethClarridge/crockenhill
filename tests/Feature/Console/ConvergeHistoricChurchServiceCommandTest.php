@@ -11,6 +11,7 @@ use App\Services\HistoricMedia\HistoricProcessingResultBundle;
 use DateTimeImmutable;
 use Illuminate\Support\Facades\Config;
 use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\MockObject\Stub;
 use Tests\TestCase;
 
 class ConvergeHistoricChurchServiceCommandTest extends TestCase
@@ -47,7 +48,8 @@ class ConvergeHistoricChurchServiceCommandTest extends TestCase
     #[Test]
     public function an_unapproved_production_apply_never_reaches_execution(): void
     {
-        $converge = $this->stubbedConvergence();
+        $converge = $this->createMock(ConvergeHistoricChurchService::class);
+        $this->bindConvergence($converge);
         $converge->expects($this->never())->method('executeBatch');
         $converge->expects($this->never())->method('execute');
 
@@ -67,7 +69,7 @@ class ConvergeHistoricChurchServiceCommandTest extends TestCase
     #[Test]
     public function the_production_preflight_is_not_blocked(): void
     {
-        $this->stubbedConvergence();
+        $this->bindConvergence($this->createStub(ConvergeHistoricChurchService::class));
 
         Config::set('church.historic_corpus.production_import_approval', null);
         $this->app['env'] = 'production';
@@ -85,19 +87,16 @@ class ConvergeHistoricChurchServiceCommandTest extends TestCase
      * The command's own preflight and plan-hash binding are covered elsewhere;
      * here the bundles only have to get past validation so the guard is reached.
      */
-    private function stubbedConvergence(): ConvergeHistoricChurchService
+    private function bindConvergence(ConvergeHistoricChurchService&Stub $converge): void
     {
         foreach ([HistoricProcessingResultBundle::class, ChurchServiceConvergenceBundle::class] as $bundleClass) {
-            $bundles = $this->createMock($bundleClass);
+            $bundles = $this->createStub($bundleClass);
             $bundles->method('validate')->willReturnArgument(0);
             $this->app->instance($bundleClass, $bundles);
         }
 
-        $converge = $this->createMock(ConvergeHistoricChurchService::class);
         $converge->method('prepareBatch')->willReturn($this->plan());
         $this->app->instance(ConvergeHistoricChurchService::class, $converge);
-
-        return $converge;
     }
 
     /** @return array<string, mixed> */

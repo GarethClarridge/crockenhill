@@ -5,15 +5,14 @@ declare(strict_types=1);
 namespace App\Data;
 
 use ArrayAccess;
+use Illuminate\Contracts\Support\Arrayable;
 use LogicException;
-use Spatie\LaravelData\Attributes\Validation\Max;
-use Spatie\LaravelData\Attributes\Validation\Required;
-use Spatie\LaravelData\Data;
 
 /**
  * @implements ArrayAccess<int|string, mixed>
+ * @implements Arrayable<string, mixed>
  */
-class SermonAnalysis extends Data implements ArrayAccess
+final readonly class SermonAnalysis implements Arrayable, ArrayAccess
 {
     public const MAX_TITLE_WORDS = 12;
 
@@ -23,21 +22,17 @@ class SermonAnalysis extends Data implements ArrayAccess
      * @param  array<int, string>  $points
      */
     public function __construct(
-        #[Required]
-        #[Max(255)]
-        public readonly string $title,
+        public string $title,
 
-        public readonly ?string $series,
+        public ?string $series,
 
-        public readonly ?string $reference,
+        public ?string $reference,
 
-        #[Required]
-        public readonly array $points,
+        public array $points,
 
-        public readonly ?string $summary,
+        public ?string $summary,
 
-        #[Required]
-        public readonly string $transcript,
+        public string $transcript,
     ) {}
 
     /**
@@ -185,6 +180,30 @@ class SermonAnalysis extends Data implements ArrayAccess
             'points_count' => count($this->points),
             'transcript_length' => strlen($this->transcript),
             'has_valid_transcript' => $this->hasValidTranscript(),
+        ];
+    }
+
+    /**
+     * The form stored in `media_processing_logs.ai_analysis`.
+     *
+     * @return array{
+     *     title: string,
+     *     series: string|null,
+     *     reference: string|null,
+     *     points: array<int, string>,
+     *     summary: string|null,
+     *     transcript: string,
+     * }
+     */
+    public function toArray(): array
+    {
+        return [
+            'title' => $this->title,
+            'series' => $this->series,
+            'reference' => $this->reference,
+            'points' => $this->points,
+            'summary' => $this->summary,
+            'transcript' => $this->transcript,
         ];
     }
 

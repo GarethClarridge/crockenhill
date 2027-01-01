@@ -29,6 +29,7 @@ use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Storage;
 use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\MockObject\Stub;
 use Tests\TestCase;
 
 class UnifiedMediaProcessorTest extends TestCase
@@ -37,11 +38,11 @@ class UnifiedMediaProcessorTest extends TestCase
 
     private UnifiedMediaProcessor $processor;
 
-    private LivestreamSegmentationService $livestreamService;
+    private LivestreamSegmentationService&Stub $livestreamService;
 
     private ProcessingPipelineBuilder $pipelineBuilder;
 
-    private ProcessingInitiator $processingInitiator;
+    private ProcessingInitiator&Stub $processingInitiator;
 
     private MetadataExtractionService $metadataService;
 
@@ -51,11 +52,20 @@ class UnifiedMediaProcessorTest extends TestCase
     {
         parent::setUp();
 
-        $this->livestreamService = $this->createMock(LivestreamSegmentationService::class);
         $this->pipelineBuilder = $this->createStub(ProcessingPipelineBuilder::class);
-        $this->processingInitiator = $this->createMock(ProcessingInitiator::class);
         $this->metadataService = $this->createStub(MetadataExtractionService::class);
         $this->mediaValidation = $this->createStub(MediaValidationService::class);
+
+        $this->useDoubles();
+    }
+
+    /** The collaborators are stubs unless the test passes a mock to set expectations on. */
+    private function useDoubles(
+        (LivestreamSegmentationService&Stub)|null $livestreamService = null,
+        (ProcessingInitiator&Stub)|null $processingInitiator = null,
+    ): void {
+        $this->livestreamService = $livestreamService ?? $this->createStub(LivestreamSegmentationService::class);
+        $this->processingInitiator = $processingInitiator ?? $this->createStub(ProcessingInitiator::class);
 
         $this->app->instance(LivestreamSegmentationService::class, $this->livestreamService);
         $this->app->instance(ProcessingPipelineBuilder::class, $this->pipelineBuilder);
@@ -159,6 +169,7 @@ class UnifiedMediaProcessorTest extends TestCase
     #[Test]
     public function it_routes_livestream_to_livestream_segmentation_service(): void
     {
+        $this->useDoubles(livestreamService: $this->createMock(LivestreamSegmentationService::class));
         $file = UploadedFile::fake()->create('livestream.mp4', 5120);
         $expectedResult = ProcessingResult::success(
             processingId: 'livestream-123',
@@ -180,6 +191,7 @@ class UnifiedMediaProcessorTest extends TestCase
     #[Test]
     public function an_approved_historic_dispatch_skips_the_generic_file_hash(): void
     {
+        $this->useDoubles(livestreamService: $this->createMock(LivestreamSegmentationService::class));
         Config::set([
             'media-processing.storage.historic_staging_disk' => 'historic_staging',
             'media-processing.storage.sermon_disk' => 'historic_staging',
@@ -497,19 +509,22 @@ class UnifiedMediaProcessorTest extends TestCase
     }
 
     #[Test]
-    public function it_marks_unknown_audio_retry_steps_for_manual_review(): void
+    public function it_retries_an_audio_run_whose_sermon_record_could_not_be_made(): void
     {
+        Bus::fake();
         $log = MediaProcessingLog::factory()->audio()->failed()->create([
             'current_step' => 'creating_sermon_record_failed',
         ]);
 
+        $this->pipelineBuilder
+            ->method('buildAudioPipeline')
+            ->willReturn([new AudioStubJob, new AudioStubJob, new AudioStubJob]);
+
         $result = $this->processor->retry($log->processing_id);
 
         $this->assertTrue($result->success);
-
-        $log->refresh();
-        $this->assertSame(ProcessingStatus::Failed, $log->status);
-        $this->assertSame('manual_review_required', $log->current_step);
+        $this->assertSame(ProcessingStatus::Pending, $log->refresh()->status);
+        Bus::assertDispatched(AudioStubJob::class, 1);
     }
 
     #[Test]
@@ -624,6 +639,7 @@ class UnifiedMediaProcessorTest extends TestCase
     #[Test]
     public function it_persists_auto_trim_video_processing_metadata_for_direct_video_runs(): void
     {
+        $this->useDoubles(processingInitiator: $this->createMock(ProcessingInitiator::class));
         Bus::fake();
 
         $file = UploadedFile::fake()->create('sermon-video.mp4', 2048);

@@ -13,6 +13,7 @@ use App\Models\Song;
 use App\Services\ChurchService\OutputEdges\EvidenceNeeds;
 use App\Services\ChurchService\OutputEdges\EvidenceStage;
 use App\Services\ChurchService\OutputEdges\OutputEdgeEvidence;
+use App\Services\ChurchService\OutputEdges\SpokenEnds\ClosingSongAnnouncement;
 use App\Services\Media\Audio\SustainedNotes;
 use App\Services\Processing\StorageAdapterHelper;
 use App\Services\Sermon\SermonExtractionPlanResolver;
@@ -67,6 +68,15 @@ class PrepareOutputEdgeEvidence
         return $summary;
     }
 
+    /** What a first pass would ask for now, from what is banked. It gathers and records nothing. */
+    public function outstanding(MediaProcessingLog $run): EvidenceNeeds
+    {
+        $needs = new EvidenceNeeds;
+        $this->plan($run, $this->resolver->compose($run), $needs);
+
+        return $needs;
+    }
+
     /**
      * Plans, gathers what the rules asked for at the first stage with anything outstanding, and plans again.
      *
@@ -104,8 +114,9 @@ class PrepareOutputEdgeEvidence
     }
 
     /**
-     * Every song and the sermon, planned from what is banked. A reading or talk is asked only for the words at its edges:
-     * no rule of its plan has been prepared for beyond those.
+     * Every song, reading, talk and the sermon, planned from what is banked. A reading or talk is asked for the words at its
+     * edges, a talk's end being before a song announcement it closes on, and then for whatever its own plan reads beyond
+     * those: a cut a dead feed moves is checked where the sound returns (#1523).
      *
      * @param  array<string, mixed>  $composition
      */
@@ -126,7 +137,14 @@ class PrepareOutputEdgeEvidence
                     $unplanned ??= $missing;
                 }
             } elseif (in_array($section->section_type, [ServiceSectionType::BibleReading, ServiceSectionType::ShortTalk], true)) {
-                $this->cutPlans->askAtEdges($evidence, [['start_time' => $span['start_time'], 'end_time' => $this->plannedEnd($section, $run, $selectedIds)]]);
+                $end = $this->plannedEnd($section, $run, $selectedIds);
+                $before = $section->section_type === ServiceSectionType::ShortTalk ? app(ClosingSongAnnouncement::class)->lineBefore($evidence, $span['start_time'], $end) : null;
+                $this->cutPlans->askAtEdges($evidence, [['start_time' => $span['start_time'], 'end_time' => $before['end'] ?? $end]]);
+                try {
+                    $this->cutPlans->forSection($section, evidence: $evidence);
+                } catch (OutputEdgeTimingsMissing) {
+                    // What it asked for is noted; one whose words cannot be had is left to extraction, which refuses it by name.
+                }
             }
         }
 

@@ -152,6 +152,8 @@
       and hearing God's word preached. We also meet on Sunday evenings at
       6:00pm for a service mostly focussed on prayer.
     </p>
+    <x-meeting-change-notice meeting="sunday-mornings" class="mb-4" />
+    <x-meeting-change-notice meeting="sunday-evenings" />
     <p>
       You're more than welcome to join us - we'd love to see you! If you can't make it in person you can watch our morning services on
       <a class="inline" href="{{ config('church.social.youtube') }}">

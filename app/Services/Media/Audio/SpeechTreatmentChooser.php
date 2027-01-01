@@ -24,6 +24,9 @@ use Symfony\Component\Process\Process;
  *    the untreated version's content words, today's `afftdn` tier for the part's
  *    pause level is tried, and if that keeps too few too, the part is published
  *    untreated (with its notches).
+ * 4. Put back: a few windows can miss a voice the model wiped out, so where the kept model's version all but
+ *    silenced a stretch, that stretch is transcribed both ways, and one that lost its words gets the part's own
+ *    sound back, cleaned by a filter that lowers the noise without judging what is a voice. A silenced pause stays silent.
  *
  * Only the model's outcome is new audio: today's tier and untreated are what the
  * cut's own filter chain already does, so for those the choice is filters.
@@ -41,12 +44,13 @@ class SpeechTreatmentChooser
         private readonly DeepFilterDenoiser $denoiser,
         private readonly SpeechCheckWindowTranscripts $transcripts,
         private readonly SectionAudioTreatment $treatment,
+        private readonly SilencedStretches $silenced,
     ) {}
 
     /**
      * @param  list<array{start: float, end: float, text?: string}>  $cues  the service transcript's cues, on the input's axis
      * @param  bool  $transcriptReadable  false when the transcript could not be read at all: no cues then means no evidence, not a part with nothing to say
-     * @return array{choice: string, model_wav: string|null, notches: list<string>, afftdn: string|null, working_gain_db: float, pause_relative: float|null, hum: array<string, mixed>, hum_after_notch: array<string, mixed>|null, windows: list<array{start: float, end: float}>, short_of_windows: bool, references: int, short_of_references: bool, transcript_readable: bool, checked: bool, denoiser_sha256: string|null, scores: array<string, float|null>, thresholds: array<string, float|int>}
+     * @return array{choice: string, model_wav: string|null, notches: list<string>, afftdn: string|null, working_gain_db: float, pause_relative: float|null, hum: array<string, mixed>, hum_after_notch: array<string, mixed>|null, windows: list<array{start: float, end: float}>, short_of_windows: bool, references: int, short_of_references: bool, transcript_readable: bool, checked: bool, denoiser_sha256: string|null, silenced: list<array{start: float, end: float, kept: float|null, put_back: bool}>, scores: array<string, float|null>, thresholds: array<string, float|int|string>}
      *
      * @throws DenoiserUnavailableException when the model cannot treat the part
      */
@@ -101,6 +105,18 @@ class SpeechTreatmentChooser
             }
         }
 
+        $silenced = [];
+
+        if ($choice === self::MODEL && $model !== null) {
+            $silenced = $this->silencedStretches($log, $untreated, $prepared, $model, $thresholds, $workDirectory);
+            $lost = array_values(array_filter($silenced, static fn (array $stretch): bool => $stretch['put_back']));
+
+            if ($lost !== []) {
+                $own = $this->render($prepared, 0.0, $duration, $thresholds['put_back_filters'] === '' ? [] : [$thresholds['put_back_filters']], $workDirectory.'/own.wav');
+                $model = $this->silenced->putBack($own, $model, $lost, $workDirectory.'/put-back.wav');
+            }
+        }
+
         return [
             'choice' => $choice,
             'model_wav' => $choice === self::MODEL ? $model : null,
@@ -117,13 +133,14 @@ class SpeechTreatmentChooser
             'transcript_readable' => $transcriptReadable,
             'checked' => $scores['model'] !== null,
             'denoiser_sha256' => $model === null ? null : $this->denoiser->binarySha256(),
+            'silenced' => array_map(static fn (array $stretch): array => [...$stretch, 'start' => $stretch['start'] + $start, 'end' => $stretch['end'] + $start], $silenced),
             'scores' => array_map(static fn (?float $score): ?float => $score === null ? null : round($score, 3), $scores),
             'thresholds' => $thresholds,
         ];
     }
 
     /**
-     * @return array{hum_notch_db: float, min_content_words_kept: float, min_window_content_words: int, window_seconds: float, min_windows: int, max_windows: int, min_references: int}
+     * @return array{hum_notch_db: float, min_content_words_kept: float, min_window_content_words: int, window_seconds: float, min_windows: int, max_windows: int, min_references: int, silenced_db: float, silenced_window_seconds: float, silenced_min_content_words: int, put_back_filters: string}
      */
     public function thresholds(): array
     {
@@ -137,6 +154,10 @@ class SpeechTreatmentChooser
             'min_windows' => (int) ($config['min_windows'] ?? 4),
             'max_windows' => (int) ($config['max_windows'] ?? 6),
             'min_references' => (int) ($config['min_references'] ?? 2),
+            'silenced_db' => (float) ($config['silenced_db'] ?? 20.0),
+            'silenced_window_seconds' => (float) ($config['silenced_window_seconds'] ?? 5.0),
+            'silenced_min_content_words' => (int) ($config['silenced_min_content_words'] ?? 3),
+            'put_back_filters' => (string) ($config['put_back_filters'] ?? 'highpass=f=80,afftdn=nr=24:nf=-28:tn=1'),
         ];
     }
 
@@ -184,6 +205,43 @@ class SpeechTreatmentChooser
         }
 
         return $picked;
+    }
+
+    /**
+     * Each stretch the model all but silenced, and whether words went with it. A long stretch is judged on
+     * windows spread across it, as a part is.
+     *
+     * @param  array{min_content_words_kept: float, window_seconds: float, max_windows: int, silenced_db: float, silenced_window_seconds: float, silenced_min_content_words: int}  $thresholds
+     * @return list<array{start: float, end: float, kept: float|null, put_back: bool}> times relative to the part
+     */
+    private function silencedStretches(MediaProcessingLog $log, string $untreated, string $prepared, string $model, array $thresholds, string $workDirectory): array
+    {
+        $judged = [];
+        $minimum = ['min_window_content_words' => $thresholds['silenced_min_content_words']];
+
+        foreach ($this->silenced->find($prepared, $model, $thresholds['silenced_db'], $thresholds['silenced_window_seconds']) as $index => $stretch) {
+            $length = $stretch['end'] - $stretch['start'];
+            $pieces = max(1, (int) ceil($length / $thresholds['window_seconds']));
+            $count = min($pieces, $thresholds['max_windows']);
+            $windows = [];
+
+            for ($window = 0; $window < $count; $window++) {
+                $piece = $count === 1 ? 0 : (int) round($window * ($pieces - 1) / ($count - 1));
+                $windows[] = ['start' => $stretch['start'] + $piece * $length / $pieces, 'end' => $stretch['start'] + ($piece + 1) * $length / $pieces];
+            }
+
+            $directory = $workDirectory.'/silenced-'.$index;
+
+            if (! @mkdir($directory, 0775, true) && ! is_dir($directory)) {
+                throw new VideoProcessingException("Could not create the speech treatment directory [{$directory}].");
+            }
+
+            $references = $this->references($log, $untreated, $windows, $minimum, $directory);
+            $kept = $this->kept($log, $references, $model, $windows, $minimum, $directory);
+            $judged[] = [...$stretch, 'kept' => $kept === null ? null : round($kept, 3), 'put_back' => $kept !== null && $kept < $thresholds['min_content_words_kept']];
+        }
+
+        return $judged;
     }
 
     /**

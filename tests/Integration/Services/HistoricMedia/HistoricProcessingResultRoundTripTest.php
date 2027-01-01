@@ -14,6 +14,7 @@ use App\Models\SermonScriptureFilter;
 use App\Models\ServiceSection;
 use App\Services\HistoricMedia\HistoricMediaGraphPersister;
 use App\Services\HistoricMedia\HistoricProcessingResultInventory;
+use App\Support\PlayedRecordingPartners;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Storage;
 use PHPUnit\Framework\Attributes\Test;
@@ -136,7 +137,7 @@ class HistoricProcessingResultRoundTripTest extends TestCase
 
         $this->assertNotSame($song->id, $target->id);
         $this->assertTrue($target->fresh()->isPlayedRecording());
-        $this->assertSame([$replacement->id], $target->fresh()->playedRecordingPartners());
+        $this->assertSame([PlayedRecordingPartners::key($replacement)], $target->fresh()->playedRecordingPartnerKeys());
         $this->assertSame($graph['logical_hash'], $inventory->build($result['processing_log']->fresh())['logical_hash']);
     }
 

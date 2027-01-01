@@ -139,12 +139,4 @@ class MediaValidationService
             throw new InvalidFileException(['Invalid file extension. Allowed: '.implode(', ', $allowedExtensions)]);
         }
     }
-
-    /**
-     * @return array<MediaType>
-     */
-    public function supportedTypes(): array
-    {
-        return MediaType::cases();
-    }
 }

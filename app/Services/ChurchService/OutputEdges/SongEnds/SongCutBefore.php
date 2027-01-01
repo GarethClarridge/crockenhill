@@ -72,8 +72,8 @@ class SongCutBefore
 
     /**
      * Where a speech cue's first words were said when the decode smeared them over a song's fading
-     * music: the first of its words heard at speaking pace, less {@see EdgeTimings::SMEARED_WORD_SECONDS}
-     * for each smeared word before it. 1250 §3131's reading opened on 3.5 s of music because
+     * music: the first of its words heard at speaking pace, less the time the smeared words before it take to say
+     * at the speaker's own pace ({@see DecodedWords::secondsPerLetter()}). 1250 §3131's reading opened on 3.5 s of music because
      * "Marlene" ran 4.4 s up to "is" (operator listening, 2026-10-29); 1216, 1235 and 1342 heard
      * either way. Null when the cue's first word is heard at speaking pace, is not heard reaching
      * the cue, or no later word of the cue is.
@@ -94,6 +94,7 @@ class SongCutBefore
         ))));
         $at = 0;
         $smeared = 0;
+        $letters = 0;
 
         foreach ($words as $word) {
             $heard = TranscriptCueEvidence::tokens($word['word']);
@@ -112,11 +113,12 @@ class SongCutBefore
 
             if (! $atSpeakingPace) {
                 $smeared++;
+                $letters += DecodedWords::letters($word['word']);
 
                 continue;
             }
 
-            return ['time' => round($word['start'] - EdgeTimings::SMEARED_WORD_SECONDS * $smeared, 3), 'heard' => $heard[0], 'smeared' => $smeared];
+            return ['time' => round($word['start'] - $letters * DecodedWords::secondsPerLetter($words, $word['start']), 3), 'heard' => $heard[0], 'smeared' => $smeared];
         }
 
         return null;

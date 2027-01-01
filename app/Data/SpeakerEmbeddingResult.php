@@ -4,21 +4,19 @@ declare(strict_types=1);
 
 namespace App\Data;
 
-use Spatie\LaravelData\Data;
-
-class SpeakerEmbeddingResult extends Data
+final readonly class SpeakerEmbeddingResult
 {
     /**
      * @param  list<float>|null  $embedding
      */
     public function __construct(
-        public readonly bool $success,
-        public readonly ?array $embedding = null,
-        public readonly ?float $durationUsed = null,
-        public readonly ?string $errorMessage = null,
-        public readonly ?int $windowCount = null,
-        public readonly bool $insufficientAudio = false,
-        public readonly ?float $audibleShare = null,
+        public bool $success,
+        public ?array $embedding = null,
+        public ?float $durationUsed = null,
+        public ?string $errorMessage = null,
+        public ?int $windowCount = null,
+        public bool $insufficientAudio = false,
+        public ?float $audibleShare = null,
     ) {}
 
     /**

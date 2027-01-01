@@ -7,7 +7,6 @@ namespace App\Models;
 use App\Actions\MarkPlayedRecordingSongs;
 use App\Data\ServiceSectionMetadata;
 use App\Data\ServiceSectionMetadataCast;
-use App\Data\TalkSpeakerMetadata;
 use App\Enums\MediaOutputKind;
 use App\Enums\ServiceSectionPublicationStatus;
 use App\Enums\ServiceSectionSongMatchType;
@@ -19,7 +18,6 @@ use App\Services\ChurchService\TalkReadingPairing;
 use App\Support\BirthdaySong;
 use App\Support\MediaAssetPath;
 use App\Support\MediaProcessingVersion;
-use App\Support\PlayedRecordingPartners;
 use Database\Factories\ServiceSectionFactory;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
@@ -383,22 +381,6 @@ class ServiceSection extends Model
             && ($this->playedRecordingPartnerKeys() !== [] || $this->legacyPlayedRecordingPartnerIds() !== []);
     }
 
-    /**
-     * The song sections found playing the same recording as this one.
-     *
-     * @return list<int>
-     */
-    public function playedRecordingPartners(): array
-    {
-        $ids = [
-            ...$this->legacyPlayedRecordingPartnerIds(),
-            ...array_map(static fn (ServiceSection $section): int => $section->id, array_values(PlayedRecordingPartners::resolve($this->playedRecordingPartnerKeys()))),
-        ];
-        sort($ids);
-
-        return array_values(array_unique($ids));
-    }
-
     /** @return list<string> */
     public function playedRecordingPartnerKeys(): array
     {
@@ -430,16 +412,6 @@ class ServiceSection extends Model
         $matched = $this->metadata?->toArray()['transcript_song_match']['song_id'] ?? null;
 
         return is_int($matched) ? $matched : null;
-    }
-
-    /**
-     * @return array<string, mixed>
-     */
-    public function talkSpeakerMetadata(): array
-    {
-        $speaker = $this->metadata?->talkSpeaker;
-
-        return $speaker instanceof TalkSpeakerMetadata ? $speaker->toArray() : [];
     }
 
     /**

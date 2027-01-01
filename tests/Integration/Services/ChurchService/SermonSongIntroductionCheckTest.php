@@ -395,6 +395,37 @@ class SermonSongIntroductionCheckTest extends TestCase
         OpenAI::assertNothingSent();
     }
 
+    /**
+     * 32792 (22 November 2026, #1541): two of three answers ended the sermon on its closing prayer and
+     * split only on whether the hymn ties to it, so each side was left with one line and the earlier won,
+     * 50 s short. A line named twice stands whatever the answers say of the hymn; the answering Amen
+     * they named is still left out.
+     */
+    #[Test]
+    public function a_sermon_line_two_answers_name_stands_though_they_differ_on_the_hymn(): void
+    {
+        $log = $this->service(sections: [['sermon', 0.0, 3024.83]], timeline: [[2950, 3080, 0.01, 0.8]]);
+        $check = app(SermonSongIntroductionCheck::class);
+        $identity = $check->question($log, $this->spans())['identity'];
+        $kind = 'sermon-song-introduction-'.hash('sha256', json_encode($identity, JSON_THROW_ON_ERROR | JSON_PRESERVE_ZERO_FRACTION));
+        $calls = array_map(static fn (array $call): array => ['sermon_last_line' => $call[0], 'ties_to_sermon' => $call[1], 'video_last_line' => $call[2], 'reason' => 'banked'],
+            [[6, false, 6], [17, true, 18], [17, false, 17]]);
+        app(ServiceArtifactStorage::class)->putJson($log->processing_id, $kind, ['identity' => $identity, 'calls_completed' => true,
+            'end' => 2037.96, 'ties_to_sermon' => false, 'line' => 'He is the great life giver.', 'calls' => $calls, 'lines' => [
+                ['n' => 6, 'start' => 2035.32, 'end' => 2037.96, 'text' => 'He is the great life giver.', 'music' => 'no'],
+                ['n' => 7, 'start' => 2038.64, 'end' => 2042.6, 'text' => "Let's just bow our heads in prayer before we sing and pray together.", 'music' => 'no'],
+                ['n' => 14, 'start' => 2082.94, 'end' => 2083.64, 'text' => 'Hear our prayer.', 'music' => 'no'],
+                ['n' => 15, 'start' => 2084.1, 'end' => 2085.44, 'text' => "In Jesus' name we pray.", 'music' => 'no'],
+                ['n' => 16, 'start' => 2086.1, 'end' => 2086.5, 'text' => 'Amen.', 'music' => 'no'],
+                ['n' => 17, 'start' => 2087.94, 'end' => 2088.42, 'text' => 'Amen.', 'music' => 'no'],
+                ['n' => 18, 'start' => 2088.52, 'end' => 2091.74, 'text' => "Well, let's sing about the word of God the Father.", 'music' => 'no'],
+            ]]);
+        OpenAI::fake([]);
+
+        $this->assertSame(['end' => 2086.5, 'ties_to_sermon' => false, 'line' => 'Amen.'], $check->read($log->fresh(), $this->spans()));
+        OpenAI::assertNothingSent();
+    }
+
     /** A lone Amen after a line already ending on one answers it, and stays out beyond the video vote too. */
     #[Test]
     public function a_lone_amen_answering_the_kept_lines_amen_stays_out_beyond_the_video_vote(): void

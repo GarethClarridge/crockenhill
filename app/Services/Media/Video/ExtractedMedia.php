@@ -39,11 +39,6 @@ final readonly class ExtractedMedia
         return $this->audioCheck['observed_samples'] / $this->audioCheck['sample_rate'];
     }
 
-    public function isAudioOnly(): bool
-    {
-        return $this->videoPath === null;
-    }
-
     /**
      * The video of a cut that was asked for one.
      *

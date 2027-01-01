@@ -127,12 +127,6 @@ class MediaValidationServiceTest extends TestCase
         );
     }
 
-    #[Test]
-    public function it_returns_supported_types(): void
-    {
-        $this->assertEquals(MediaType::cases(), $this->service->supportedTypes());
-    }
-
     // ---- validateUploadedFile ----
 
     #[Test]
@@ -195,7 +189,7 @@ class MediaValidationServiceTest extends TestCase
     #[Test]
     public function all_types_produce_consistent_rules_from_config(): void
     {
-        foreach ($this->service->supportedTypes() as $type) {
+        foreach (MediaType::cases() as $type) {
             $rules = $this->service->rulesForType($type);
             $config = config("media-processing.types.{$type->value}");
 

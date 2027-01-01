@@ -20,8 +20,6 @@ use App\Models\Song;
 use App\Models\SongAuthor;
 use App\Models\SongBook;
 use App\Models\SongVideo;
-use App\Models\SpeakerProfile;
-use App\Models\SpeakerSample;
 use App\Services\Import\ProductionCensusExporter;
 use Illuminate\Database\Connection;
 use Illuminate\Database\Events\QueryExecuted;
@@ -85,9 +83,12 @@ class ProductionCensusCommandTest extends TestCase
         ]);
         SongVideo::factory()->create(['song_id' => $song->id, 'church_service_id' => $service->id,
             'service_section_id' => $section->id, 'video_file_path' => 'clip.mp4', 'asset_disk' => 'census']);
-        $profile = SpeakerProfile::factory()->create(['centroid_embedding' => [0.125, 0.875]]);
-        SpeakerSample::factory()->create(['speaker_profile_id' => $profile->id, 'embedding' => [0.25, 0.75]]);
-        $profile->preacher->aliases()->create(['alias' => 'census preacher alias']);
+        $preacher = Preacher::factory()->create();
+        $profileId = DB::table('speaker_profiles')->insertGetId(['preacher_id' => $preacher->id, 'provider' => 'resemblyzer',
+            'model_version' => 'v1.0', 'centroid_embedding' => '[0.125,0.875]']);
+        DB::table('speaker_samples')->insert(['speaker_profile_id' => $profileId, 'embedding' => '[0.25,0.75]',
+            'duration_seconds' => 60, 'source' => 'backfill']);
+        $preacher->aliases()->create(['alias' => 'census preacher alias']);
         foreach (['audio.mp3', 'video.mp4', 'text.txt', 'thumb.webp', 'plain.webp', 'candidate.webp', 'section.mp4', 'section.mp3', 'clip.mp4'] as $path) {
             Storage::disk('census')->put($path, 'bytes-'.$path);
         }
@@ -118,7 +119,7 @@ class ProductionCensusCommandTest extends TestCase
         $this->assertTrue($out['_assets']['thumbnail_metadata.plain_thumbnail_path']['exists']);
         $this->assertTrue($out['_assets']['thumbnail_metadata.thumbnail_candidates.0.plain_path']['exists']);
         $this->assertNotNull($this->row($rows, 'church_service_items', $deleted->id)['deleted_at']);
-        $profileRow = $this->row($rows, 'speaker_profiles', $profile->id);
+        $profileRow = $this->row($rows, 'speaker_profiles', $profileId);
         $this->assertArrayNotHasKey('centroid_embedding', $profileRow);
         $this->assertSame(hash('sha256', '[0.125,0.875]'), $profileRow['centroid_embedding_sha256']);
         $songRow = $this->row($rows, 'songs', $song->id);

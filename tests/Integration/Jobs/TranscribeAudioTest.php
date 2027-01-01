@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Integration\Jobs;
 
 use App\Contracts\TranscriptionServiceInterface;
+use App\Enums\ProcessingStatus;
 use App\Exceptions\NonRetryableTranscriptionException;
 use App\Exceptions\TranscriptionException;
 use App\Jobs\TranscribeAudio;
@@ -215,7 +216,7 @@ class TranscribeAudioTest extends TestCase
             'source_file_path' => null,
         ]);
 
-        $mockService = $this->createMock(TranscriptionServiceInterface::class);
+        $mockService = $this->createStub(TranscriptionServiceInterface::class);
 
         Log::shouldReceive('info')->atLeast()->once();
         Log::shouldReceive('error')->atLeast()->once();
@@ -257,7 +258,7 @@ class TranscribeAudioTest extends TestCase
     }
 
     #[Test]
-    public function it_marks_processing_log_as_failed_on_exception(): void
+    public function it_leaves_the_run_to_the_failure_handler_on_exception(): void
     {
         $log = MediaProcessingLog::factory()->audio()->processing()->create([
             'source_file_path' => 'sermons/audio/test.mp3',
@@ -283,11 +284,11 @@ class TranscribeAudioTest extends TestCase
         }
 
         $log->refresh();
-        $this->assertEquals('failed', $log->status->value);
+        $this->assertNotSame(ProcessingStatus::Failed, $log->status, 'The failure handler decides that, once no attempt is left.');
     }
 
     #[Test]
-    public function failed_method_marks_processing_log_as_failed(): void
+    public function failed_method_leaves_the_run_to_the_failure_handler(): void
     {
         $sermon = Sermon::factory()->create();
         $log = MediaProcessingLog::factory()->audio()->processing()->create([
@@ -307,7 +308,7 @@ class TranscribeAudioTest extends TestCase
         $job->failed(new \Exception('Permanent failure'));
 
         $log->refresh();
-        $this->assertEquals('failed', $log->status->value);
+        $this->assertNotSame(ProcessingStatus::Failed, $log->status, 'The failure handler decides that, once no attempt is left.');
     }
 
     #[Test]
@@ -332,7 +333,7 @@ class TranscribeAudioTest extends TestCase
         $job->failed(new \Exception('Permanent failure'));
 
         $log->refresh();
-        $this->assertEquals('failed', $log->status->value);
+        $this->assertNotSame(ProcessingStatus::Failed, $log->status, 'The failure handler decides that, once no attempt is left.');
     }
 
     #[Test]
@@ -364,7 +365,7 @@ class TranscribeAudioTest extends TestCase
         $job->handle($mockService);
 
         $log->refresh();
-        $this->assertEquals('failed', $log->status->value);
+        $this->assertNotSame(ProcessingStatus::Failed, $log->status, 'The failure handler decides that, once no attempt is left.');
     }
 
     #[Test]

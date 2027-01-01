@@ -88,6 +88,8 @@ class HistoricProcessingMetadataSerializer
         'date_extraction_method',
         'embedded_id3_metadata',
         'exclusion',
+        // Why the last attempt failed, in the exception's own words; `error_message` carries the text that is safe to send.
+        'failure',
         'file_format',
         'final_video_path',
         'format_details',
@@ -108,6 +110,8 @@ class HistoricProcessingMetadataSerializer
         // The decision travels on the sermon's own `recording_metadata`.
         'recording_tail',
         'reconciliation_triggers',
+        // How the upload page joined the run's files; `service_source` carries the result.
+        'recorded_parts',
         // The shortening comparison and the operator's acceptance of it judge this machine's incumbent.
         'recut_shortening',
         'recut_shortening_acceptance',
@@ -126,6 +130,8 @@ class HistoricProcessingMetadataSerializer
         'service_structure_reading_recheck',
         'service_transcript_content',
         'service_transcript_suspect_blocks',
+        // What the silent-audio check measured.
+        'silent_source',
         'speaker_identification',
         'stored_video',
         'superseded_transcript_recovery_replays',

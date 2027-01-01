@@ -52,4 +52,16 @@ class JoinSpeechEvidenceRestoreTest extends TestCase
 
         self::assertSame($segments, JoinSpeechEvidence::withSplitsRestored($segments, [$this->splitAudit(25.0, 20.0, 30.0)[0]]));
     }
+
+    #[Test]
+    public function a_repeat_measures_the_original_detached_start_unless_another_rule_moved_it(): void
+    {
+        $original = [['start_time' => 5.0, 'end_time' => 20.0], ['start_time' => 45.0, 'end_time' => 90.0]];
+        $audit = [['edge' => 'start', 'reason' => 'denoised_opening', 'original_time' => 45.0, 'time' => 56.0, 'span_index' => 1]];
+        $placed = $original;
+        $placed[1]['start_time'] = 56.0;
+        self::assertSame($original, JoinSpeechEvidence::withSplitsRestored($placed, $audit));
+        $placed[1]['start_time'] = 51.0;
+        self::assertSame($placed, JoinSpeechEvidence::withSplitsRestored($placed, $audit));
+    }
 }

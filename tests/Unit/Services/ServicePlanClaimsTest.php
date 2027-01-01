@@ -8,6 +8,8 @@ use App\Data\ChurchServiceTranscript;
 use App\Data\ServiceStructure;
 use App\Data\ServiceStructureSection;
 use App\Enums\ServiceSectionType;
+use App\Enums\TalkType;
+use App\Services\ChurchService\Structure\ServicePlanClaims;
 use App\Services\ChurchService\Structure\ServiceStructureDrawExecutor;
 use App\Services\ChurchService\Structure\ValidationContext;
 use App\Services\ChurchService\Structure\ValidationResult;
@@ -70,5 +72,22 @@ class ServicePlanClaimsTest extends TestCase
             'oos_items' => $items,
             'validation_context' => ServiceStructureDrawExecutor::contextSnapshot(new ValidationContext(2400, 2300, $types)),
         ], ServiceStructure::fromSections($sections));
+    }
+
+    #[Test]
+    public function an_update_and_its_prayer_do_not_compete_for_a_prayer_focus_item(): void
+    {
+        $context = new ValidationContext(800, 700, [1 => ServiceSectionType::Prayer, 2 => ServiceSectionType::Prayer]);
+        $update = new ServiceStructureSection(ServiceSectionType::ShortTalk, 'Local Mission Trust update', 0, 200, 0.95, 1, null, null, talkType: TalkType::PartnerUpdate);
+        foreach ([null, 2] as $link) {
+            $prayer = new ServiceStructureSection(ServiceSectionType::Prayer, 'Prayer for mission', 200, 300, 0.95, $link, null, null);
+            $structure = ServiceStructure::fromSections([$update, $prayer]);
+            $claims = app(ServicePlanClaims::class);
+            foreach (['Prayer for the nation', 'Other prayer focus', 'XYZ prayer focus.pptx'] as $title) {
+                self::assertSame($structure, $claims->resolve($structure, $context, [['id' => 1, 'title' => $title]]));
+            }
+            $result = $claims->resolve($structure, $context, [['id' => 1, 'title' => 'LMT prayer focus.pptx'], ['id' => 2, 'title' => 'Prayer - LMT focus']]);
+            self::assertSame([null, $link ?? 1], array_column($result->sections, 'oosItemId'));
+        }
     }
 }

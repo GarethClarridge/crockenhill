@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace App\Actions;
 
 use App\Models\MediaProcessingLog;
+use App\Services\ChurchService\OutputEdges\OutputEdgeEvidence;
 use App\Services\ChurchService\OutputEdgeWordTimings;
+use App\Services\Media\Audio\AudioTimeline;
 use App\Services\Media\Audio\LeadingQuietAssessment;
 use App\Services\Media\Audio\RmsAnalysisService;
 use App\Support\ServiceArtifactDisk;
@@ -38,7 +40,7 @@ class TrimSermonLeadingQuiet
             return null;
         }
 
-        $assessment = $this->assessment->assess($rms, (float) $first['start_time'], (float) $first['end_time'], $this->cues($run));
+        $assessment = $this->assessment->assess($rms, (float) $first['start_time'], (float) $first['end_time'], $this->cues($run), timeline: $this->timeline($run));
 
         $run->writeProcessingMetadata(static function (array $metadata) use ($assessment): array {
             $metadata['leading_quiet'] = $assessment;
@@ -59,9 +61,10 @@ class TrimSermonLeadingQuiet
      *
      * @param  list<array{start_time: float, end_time: float}>  $segments  the plan's spans, in cut order
      * @param  bool  $keepTouchingStarts  the output has a picture, so a seam between parts that meet stays whole
+     * @param  list<array{0: float, 1: float}>  $untranscribed  speech nobody could transcribe, which is never trimmed as quiet
      * @return array<int, float> the new start of each span that moves, by span index
      */
-    public function forSpans(MediaProcessingLog $run, array $segments, bool $keepTouchingStarts = false): array
+    public function forSpans(MediaProcessingLog $run, array $segments, bool $keepTouchingStarts = false, array $untranscribed = []): array
     {
         $rms = $this->rms($run);
 
@@ -70,8 +73,9 @@ class TrimSermonLeadingQuiet
         }
 
         $cues = $this->cues($run);
-        $assessments = array_map(function (array $span, int $index) use ($rms, $cues, $segments, $keepTouchingStarts): array {
-            $assessment = $this->assessment->assess($rms, (float) $span['start_time'], (float) $span['end_time'], $cues);
+        $timeline = $this->timeline($run);
+        $assessments = array_map(function (array $span, int $index) use ($rms, $cues, $timeline, $segments, $keepTouchingStarts, $untranscribed): array {
+            $assessment = $this->assessment->assess($rms, (float) $span['start_time'], (float) $span['end_time'], $cues, $untranscribed, $timeline);
             $meetsBefore = $index > 0 && abs((float) $segments[$index - 1]['end_time'] - (float) $span['start_time']) < 0.001;
 
             return $keepTouchingStarts && $meetsBefore && $assessment['decision'] === 'trimmed'
@@ -95,6 +99,11 @@ class TrimSermonLeadingQuiet
         }
 
         return $starts;
+    }
+
+    private function timeline(MediaProcessingLog $run): ?AudioTimeline
+    {
+        return (new OutputEdgeEvidence($run, timings: $this->transcript))->timeline();
     }
 
     /** @return list<array{time: float, rms: float}>|null */

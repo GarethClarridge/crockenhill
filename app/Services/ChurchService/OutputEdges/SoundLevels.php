@@ -9,6 +9,9 @@ use App\Services\ChurchService\Structure\DeadFeedInsideSection;
 /** A run's sound levels and the level below which a sample counts as silence, with the questions the edge rules ask of them. */
 final class SoundLevels
 {
+    /** Known RMS logs sample at least every 0.1 s. Missing frames cannot prove silence. */
+    public const MAXIMUM_SAMPLE_GAP = 0.1;
+
     /** Seconds below the threshold that count as the silence a song ends at. */
     public const SONG_END_SILENCE_SECONDS = 1.0;
 
@@ -45,7 +48,7 @@ final class SoundLevels
      * peak −46 dB, 4 frames above a −51 dB threshold) matches the noises in 1023's dead stretch
      * (0.4 s, peak −45 dB, 1 frame above −49 dB), so both are kept and no word is lost (2026-10-15).
      */
-    private const HEARD_SECONDS = 0.1;
+    public const HEARD_SECONDS = 0.1;
 
     /** @param  list<array{time: float, rms: float}>  $samples  In time order */
     public function __construct(public readonly array $samples, public readonly float $threshold) {}
@@ -177,6 +180,13 @@ final class SoundLevels
         return $samples !== [] && ! array_any($samples, fn (array $sample): bool => ! is_finite($sample['rms']) ? false : $sample['rms'] >= $this->threshold);
     }
 
+    /** Whether anything sounds between two times. A stretch the levels do not cover may; one shorter than they measure does not. */
+    public function soundBetween(float $from, float $to): bool
+    {
+        return $to - $from > self::MAXIMUM_SAMPLE_GAP ? ! $this->quietThroughout($from, $to)
+            : array_any($this->between($from, $to), fn (array $sample): bool => $sample['rms'] >= $this->threshold);
+    }
+
     /**
      * Whether the levels fall below their threshold for {@see self::SAME_WORD_QUIET} or longer between two times.
      */
@@ -196,6 +206,48 @@ final class SoundLevels
         }
 
         return false;
+    }
+
+    /**
+     * Where the sound at a time began: its first level over the threshold since a quiet of {@see self::SAME_WORD_QUIET}
+     * or longer. The time itself where it is quiet; null where no such quiet parts it from $from.
+     */
+    public function soundBegan(float $from, float $time): ?float
+    {
+        $began = $time;
+        foreach (array_reverse($this->between($from, $time)) as $sample) {
+            if (is_finite($sample['rms']) && $sample['rms'] >= $this->threshold) {
+                $began = $sample['time'];
+            } elseif ($began - $sample['time'] >= self::SAME_WORD_QUIET) {
+                return $began;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Where the first sound still up after $within began, of those that rise out of a quiet of
+     * {@see self::SAME_WORD_QUIET} after $from and last {@see self::HEARD_SECONDS}. A sound already up at $from belongs to what came before.
+     */
+    public function firstSoundRising(float $from, float $within, float $until): ?float
+    {
+        $began = null;
+        $last = $from;
+        foreach ($this->between($from, $until) as $sample) {
+            if (! is_finite($sample['rms']) || $sample['rms'] < $this->threshold) {
+                continue;
+            }
+            if ($sample['time'] - $last >= self::SAME_WORD_QUIET) {
+                $began = $sample['time'];
+            }
+            $last = $sample['time'];
+            if ($began !== null && $last >= $within && $last - $began >= self::HEARD_SECONDS - 0.0001) {
+                return $began;
+            }
+        }
+
+        return null;
     }
 
     /**

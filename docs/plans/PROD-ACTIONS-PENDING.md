@@ -1,5 +1,17 @@
 # Pending production actions
 
+**29 December 2026 · Using this record.** Check the live state before repeating dated steps.
+Keep credentials and detailed inventories private. Require a recovery path and an agreed window
+for changes. Record the date, deployed revision, verification and any remaining hold.
+
+| Outcome | Procedure and evidence |
+|---|---|
+| Restore email | Action 15 ([#1437](https://github.com/GarethClarridge/crockenhill/issues/1437)), then an agreed delivery check for [#1398](https://github.com/GarethClarridge/crockenhill/issues/1398). Action 19 ([#1432](https://github.com/GarethClarridge/crockenhill/issues/1432)) verifies independent alerts. |
+| Protect recordings | Action 8 ([#1457](https://github.com/GarethClarridge/crockenhill/issues/1457)). Before replacement compare manifests and restore a sample to a separate location. Agree cost, retention and recurring protection. |
+| Second batch | Action 12 ([#1406](https://github.com/GarethClarridge/crockenhill/issues/1406)). Verify persistent storage on the host before proceeding. |
+| Weekly readiness | Actions 3, 4, 9 and 10 for speaker data, then the remaining [#1409](https://github.com/GarethClarridge/crockenhill/issues/1409) gates. Action 13 needs a real upload. |
+| Maintenance | Action 14 ([#1461](https://github.com/GarethClarridge/crockenhill/issues/1461)) and action 16 ([#1460](https://github.com/GarethClarridge/crockenhill/issues/1460)). Refresh inventories before acting. Keep private follow-up outside this file. |
+
 Changes that are merged in code but still need applying to production by hand, because
 they touch `.env.production` or production data rather than the repository.
 
@@ -111,34 +123,6 @@ cd /srv/crockenhill && docker compose -f docker-compose.prod.yml --env-file .env
 
 Expect `false`. `IdentifySpeaker`'s first gate then records `outcome=skipped` and returns,
 so no job chain changes and nothing else is affected.
-
-## 2. Retire the 21 zero-vector speaker profiles (from `619634926`)
-
-**Status:** not yet applied · **Urgency:** low — tidying, not a fault
-
-Production carries 25 active speaker profiles of which **21 are literal zero vectors**,
-left behind by the old bootstrap command when every extraction for a preacher failed. They
-are inert (cosine similarity against a zero-norm vector is 0.0, so they sort below every
-real candidate and never distort a match or a margin) but they misreport 21 preachers as
-identifiable when they can never be identified.
-
-Dry run first — it lists what it would change and makes no writes:
-
-```bash
-cd /srv/crockenhill && docker compose -f docker-compose.prod.yml --env-file .env.production \
-  exec -T app php artisan speaker-profiles:deactivate-empty
-```
-
-Then apply:
-
-```bash
-cd /srv/crockenhill && docker compose -f docker-compose.prod.yml --env-file .env.production \
-  exec -T app php artisan speaker-profiles:deactivate-empty --apply
-```
-
-**Expect 21 rows.** Four real profiles (Mark Drury, Gareth Clarridge, Peter Clarridge,
-Laurie Everest) must remain active. The bootstrap command no longer creates profiles in
-this state, so this is a one-off cleanup of rows predating the fix.
 
 ## 3. Correct the 53 "Visiting Speaker" sermons
 
@@ -269,7 +253,7 @@ library has recordings in it.** Item 1 switches naming off first.
 4. **Measure it.** `php artisan speakers:name --measure` scores the naming against the confirmed names, and `php artisan speakers:name`
    shows who it would name. Neither writes anything. **Judge it on visiting preachers named wrongly**, not the overall figure.
    On the development machine it named 574 of 883 and got two wrong, but only five of those named were visitors.
-5. **Switch naming on:** `SPEAKER_IDENTIFICATION_ENABLED=true` and, until [#1507](https://github.com/GarethClarridge/crockenhill/issues/1507) removes that setting, `SPEAKER_IDENTIFICATION_MODE=enforce`. Restart the
+5. **Switch naming on:** `SPEAKER_IDENTIFICATION_ENABLED=true`. There is no `SPEAKER_IDENTIFICATION_MODE` any more. Restart the
    app container.
 6. **Listen to the first few it names,** visitors above all. A wrong name is corrected on the sermon's admin page, and a name set by
    hand is never overwritten.
@@ -473,6 +457,11 @@ default folder is on the private volume, which has no second copy.
 
 ## 13. Raise the upload limits (#1397)
 
+**29 December · Verification only.** [#1397](https://github.com/GarethClarridge/crockenhill/issues/1397) records the limits, space and error handling as
+complete. Steps below describe the original setup. Recheck current free space and arrange
+one approved upload over 2 GB with an agreed processing outcome. Verify one accepted run
+and no stalled validation. Change settings again only if a new check shows drift.
+
 The app accepts livestreams up to 5 GB. It was 8 GB until 23 December 2026, but one upload needs about four
 times its size free: nginx, PHP and Livewire each keep a copy while the upload is handled, and the app then
 refuses the file unless twice its size is still free. That is 20 GiB for 5 GB, and the server had 26 GiB.
@@ -649,6 +638,101 @@ dc exec -T -u www app php artisan sermons:fix-title-ordinals --apply
 
 ---
 
+## 18. Remove the old voice and structure settings ([#1508](https://github.com/GarethClarridge/crockenhill/issues/1508), [#1507](https://github.com/GarethClarridge/crockenhill/issues/1507))
+
+**Status:** not started · **Urgency:** low, once the release that carries both is live. Nothing reads them after that
+
+Delete any of these lines that are in `/srv/crockenhill/.env.production`:
+
+```
+SPEAKER_IDENTIFICATION_MODE
+SPEAKER_IDENTIFICATION_PROVIDER
+SPEAKER_MODEL_VERSION
+SPEAKER_ACCEPT_THRESHOLD
+SPEAKER_MARGIN_THRESHOLD
+SPEAKER_EXTRACTION_DURATION
+SPEAKER_SCRIPT_PATH
+SERVICE_STRUCTURE_MODE
+SERVICE_STRUCTURE_SHADOW_MODEL
+```
+
+Keep `SPEAKER_IDENTIFICATION_ENABLED` and any `SPEAKER_NAMING_…` line.
+
+---
+
+## 19. Switch on error alerts ([#1432](https://github.com/GarethClarridge/crockenhill/issues/1432))
+
+**Status:** not started. The code sends nothing until this is done · **Urgency:** next. Nobody is told of an error today
+
+1. **Operator only.** Create an account at sentry.io. Choose the **European Union** as the data storage
+   location: it cannot be changed later. Create a project for **Laravel**, and an alert that emails you
+   about each new issue. In the project's Security & Privacy settings, turn on "Prevent Storing of IP
+   Addresses".
+2. Copy the project's DSN, its address for reports. An EU one contains `.de.sentry.io`. Add it to
+   `/srv/crockenhill/.env.production`, and nowhere else:
+
+   ```
+   SENTRY_LARAVEL_DSN=
+   ```
+
+3. Recreate the app container and rebuild the cached settings, as in steps 2 and 3 of
+   [action 15](#15-get-the-live-site-sending-email-again-1437).
+4. Send a test error. Do not use `sentry:test`: it skips the site's privacy filter.
+
+   ```bash
+   dc exec -T -u www app php artisan tinker --execute 'report(new RuntimeException("Testing error alerts"));'
+   ```
+
+**Verify:** the email arrives. In Sentry, the error names the release in `releases/running.env`, says "The
+full message is in the site's log" and shows no message, user or address.
+
+**To switch it off,** empty the value and repeat step 3.
+
+---
+
+## 20. Fill in the Sunday rota for the first time ([#1598](https://github.com/GarethClarridge/crockenhill/issues/1598))
+
+**Status:** waits for the release · **Urgency:** optional. The scheduler does the same at 03:00 the next morning
+
+```bash
+dc exec -T -u www app php artisan rota:add-sundays
+```
+
+It adds the Sundays and services missing from last Sunday to the end of next year, and changes nothing
+already there, so it is safe to repeat.
+
+**Verify:** a second run says "Sundays added to the rota: 0". The rota page no longer offers to add
+missing Sundays.
+
+---
+
+## 21. Turn on the members' list ([#1606](https://github.com/GarethClarridge/crockenhill/issues/1606))
+
+**Status:** waits for the release · **Urgency:** now. Until this is done, anyone who signs up and confirms
+an email address can use the members' area, and the site does not show a sign-up link
+
+1. Open `/admin/member-list`. Paste the email column from the members' contact list, check the changes and
+   save them.
+2. Look at "Accounts that would lose access". Approve your own address if it is there, and any account the
+   church uses to upload recordings: it stops working otherwise. Leave anybody who is not a member.
+3. Add this to `/srv/crockenhill/.env.production`:
+
+   ```
+   MEMBERS_LIST_REQUIRED=true
+   ```
+
+4. Recreate the app container and rebuild the cached settings, as in steps 2 and 3 of
+   [action 15](#15-get-the-live-site-sending-email-again-1437).
+
+**Verify:** you can still open `/admin/member-list`, and it says the list is in use. The login page offers
+"Sign up". An account that is not on the list sees "Members only". The next upload through the API works.
+
+**If you are locked out:** `dc exec -u www app php artisan members:recover-admin <your address>`. To switch the
+list off, remove the line and repeat step 4.
+
+---
+
 ## Not on this list
 
-The old Resemblyzer profiles are not re-enrolled: the ECAPA library (item 9) replaced them.
+The old Resemblyzer profiles are not re-enrolled: the ECAPA library (item 9) replaced them. Item 2, which retired the empty ones,
+was dropped on 25 December: #1508 removed the code that read them, and a later release drops their tables.

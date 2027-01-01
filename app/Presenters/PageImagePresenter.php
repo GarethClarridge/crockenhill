@@ -23,21 +23,6 @@ class PageImagePresenter
             || $urls['small'] !== null;
     }
 
-    public function headingImageUrl(Page $page): ?string
-    {
-        return $this->pageImageCacheService->get($page)['desktop'];
-    }
-
-    public function headingImageTabletUrl(Page $page): ?string
-    {
-        return $this->pageImageCacheService->get($page)['tablet'];
-    }
-
-    public function headingImageMobileUrl(Page $page): ?string
-    {
-        return $this->pageImageCacheService->get($page)['mobile'];
-    }
-
     public function headingImageSmallUrl(Page $page): ?string
     {
         return $this->pageImageCacheService->get($page)['small'];

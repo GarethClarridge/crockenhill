@@ -24,8 +24,23 @@ enum EdgeReason: string
     /** The edge sits in a pause between two decoded words. */
     case WordPause = 'word_pause';
 
+    /** A part's first line was stretched over a gap with no voice, so it starts just before the first denoised speech. */
+    case DenoisedOpening = 'denoised_opening';
+
+    /** A line that only tells people to sit is left out, and the part starts in the pause after it. */
+    case AfterSeating = 'after_seating';
+
+    /** A prayer response or an invitation to the reader ends before the reading itself. */
+    case AfterHandover = 'after_handover';
+
+    /** The opening reading lost its start to the feed, so the part starts at the next whole reading. */
+    case IntactReading = 'intact_reading';
+
     /** No word was decoded at the edge, so every transcript line it falls inside is kept whole. */
     case NoWordsWholeCue = 'no_words_whole_cue';
+
+    /** The decoder heard words but could not time them reliably. */
+    case UnusableWordTimes = 'unusable_word_times';
 
     /**
      * The audit reason for an edge on a cue boundary whose opening or closing run is heard more
@@ -110,6 +125,9 @@ enum EdgeReason: string
     /** A song's end moved on while its music plays past the cut ({@see SongMusicEdges}). */
     case SongEndMusicPlaysOn = 'song_end_music_plays_on';
 
+    /** A song's end moved on to where its last note stopped, or to the talking over it. */
+    case SongEndLastNote = 'song_end_last_note';
+
     /** A song's end moved back to where its music stopped. */
     case SongEndNoMusicLeft = 'song_end_no_music_left';
 
@@ -185,7 +203,7 @@ enum EdgeReason: string
      */
     public function isUnresolved(): bool
     {
-        return in_array($this, [self::AmbiguousCueAnchor, self::SongEndUnresolved, self::SpokenEndUnresolved, self::SpokenStartUnresolved], true);
+        return in_array($this, [self::UnusableWordTimes, self::AmbiguousCueAnchor, self::SongEndUnresolved, self::SpokenEndUnresolved, self::SpokenStartUnresolved], true);
     }
 
     /** Whether it moves a song's end past a cut while the next item keeps that cut ({@see SongEnding::cutBeforeTheMove()}). */

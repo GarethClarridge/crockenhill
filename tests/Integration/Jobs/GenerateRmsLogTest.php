@@ -41,7 +41,7 @@ class GenerateRmsLogTest extends TestCase
             'file_size' => 1024,
         ]);
 
-        $mockService = $this->createMock(VideoSegmentationService::class);
+        $mockService = $this->createStub(VideoSegmentationService::class);
 
         Log::shouldReceive('info')->atLeast()->once();
         Log::shouldReceive('warning')->atLeast()->once(); // For file waiting attempts
@@ -274,7 +274,7 @@ class GenerateRmsLogTest extends TestCase
     }
 
     #[Test]
-    public function it_marks_processing_log_as_failed_on_segmentation_exception(): void
+    public function it_leaves_the_run_to_the_failure_handler_on_segmentation_exception(): void
     {
         $tempDir = storage_path('app');
         $videoFilename = 'test-fail-'.uniqid().'.mp4';
@@ -309,8 +309,7 @@ class GenerateRmsLogTest extends TestCase
         }
 
         $log->refresh();
-        $this->assertEquals('failed', $log->status->value);
-        $this->assertStringContainsString('RMS log generation failed', $log->error_message);
+        $this->assertNotSame(ProcessingStatus::Failed, $log->status, 'The failure handler decides that, once no attempt is left.');
         $this->assertSame(
             ProcessingStatus::Failed,
             SermonProcessingStep::query()
@@ -321,7 +320,7 @@ class GenerateRmsLogTest extends TestCase
     }
 
     #[Test]
-    public function failed_method_marks_processing_log_as_failed(): void
+    public function failed_method_leaves_the_run_to_the_failure_handler(): void
     {
         $log = MediaProcessingLog::factory()->livestream()->processing()->create();
 
@@ -331,8 +330,7 @@ class GenerateRmsLogTest extends TestCase
         $job->failed(new \Exception('Permanent failure after retries'));
 
         $log->refresh();
-        $this->assertEquals('failed', $log->status->value);
-        $this->assertStringContainsString('RMS log generation failed after', $log->error_message);
+        $this->assertNotSame(ProcessingStatus::Failed, $log->status, 'The failure handler decides that, once no attempt is left.');
     }
 
     #[Test]

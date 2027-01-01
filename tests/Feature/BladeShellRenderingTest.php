@@ -135,7 +135,7 @@ class BladeShellRenderingTest extends TestCase
         $response = $this->get('/login');
 
         $response->assertOk();
-        $response->assertSee('<title>Log in | Crockenhill Baptist Church</title>', false);
+        $response->assertSee('<title>Members&#039; log in | Crockenhill Baptist Church</title>', false);
     }
 
     #[Test]
@@ -144,7 +144,7 @@ class BladeShellRenderingTest extends TestCase
         $response = $this->get('/login');
 
         $response->assertOk();
-        $response->assertSee('<meta name="description" content="Log in to your account">', false);
+        $response->assertSee('<meta name="description" content="Log in to the members&#039; area of Crockenhill Baptist Church">', false);
     }
 
     #[Test]

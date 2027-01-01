@@ -5,9 +5,8 @@ declare(strict_types=1);
 namespace App\Data;
 
 use App\Enums\LivestreamSegmentClassification;
-use Spatie\LaravelData\Data;
 
-class LivestreamSegment extends Data
+final class LivestreamSegment
 {
     public function __construct(
         public float $startTime,

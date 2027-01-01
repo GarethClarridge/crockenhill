@@ -10,10 +10,13 @@ use Illuminate\Notifications\Events\NotificationFailed;
 use Illuminate\Support\Facades\Log;
 use Symfony\Component\Mailer\Exception\TransportExceptionInterface;
 
+use function Sentry\captureException;
+
 /**
  * Remembers that the mail service refuses the website's email, for {@see EmailDeliveryCheck} to show
- * without an email. The first refusal of an outage is logged; the next email accepted ends it. A
- * release does not: a check that went green would send no warning, and so never find email still broken.
+ * without an email. The first refusal of an outage is logged and sent to Sentry; the next email accepted
+ * ends it. A release does not: a check that went green would send no warning, and so never find email
+ * still broken.
  *
  * Laravel announces a refused notification but not a refused `Mail::` message, so only notifications
  * (health, backup and account emails) are noticed.
@@ -33,6 +36,9 @@ final class EmailDelivery
                 'notification' => $event->notification::class,
                 'error' => $exception->getMessage(),
             ]);
+
+            // Sentry sends its own email. The health check catches the refusal, so nothing else would report it.
+            captureException($exception);
         }
     }
 

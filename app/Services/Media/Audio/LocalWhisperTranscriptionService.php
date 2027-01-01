@@ -103,43 +103,6 @@ class LocalWhisperTranscriptionService implements TranscriptionServiceInterface
         }
     }
 
-    /**
-     * @param  array{
-     *     url?: string,
-     *     transcription_path?: string,
-     *     model?: string,
-     *     timeout?: int,
-     * }  $configuration
-     *
-     * @throws TranscriptionException
-     */
-    public function transcribeWithConfiguration(
-        string $audioFilePath,
-        string $processingId,
-        ?string $disk,
-        array $configuration,
-    ): string {
-        $originalConfig = [
-            'media-processing.transcription.local_whisper_url' => config('media-processing.transcription.local_whisper_url'),
-            'media-processing.transcription.local_whisper_transcription_path' => config('media-processing.transcription.local_whisper_transcription_path'),
-            'media-processing.transcription.local_whisper_model' => config('media-processing.transcription.local_whisper_model'),
-            'media-processing.transcription.local_whisper_timeout' => config('media-processing.transcription.local_whisper_timeout'),
-        ];
-
-        config(array_filter([
-            'media-processing.transcription.local_whisper_url' => $configuration['url'] ?? null,
-            'media-processing.transcription.local_whisper_transcription_path' => $configuration['transcription_path'] ?? null,
-            'media-processing.transcription.local_whisper_model' => $configuration['model'] ?? null,
-            'media-processing.transcription.local_whisper_timeout' => $configuration['timeout'] ?? null,
-        ], fn (mixed $value): bool => $value !== null));
-
-        try {
-            return $this->transcribe($audioFilePath, $processingId, $disk);
-        } finally {
-            config($originalConfig);
-        }
-    }
-
     private function isAbsolutePath(string $path): bool
     {
         return str_starts_with($path, DIRECTORY_SEPARATOR)

@@ -154,6 +154,72 @@
         </div>
 
         <div class="space-y-6">
+            <x-card heading="Bible passages">
+                <div class="space-y-4 text-sm">
+                    @if($curatedPassages->isNotEmpty())
+                        <ul class="space-y-2" aria-label="Linked passages">
+                            @foreach($curatedPassages as $passage)
+                                <li wire:key="passage-{{ $passage->id }}" class="flex items-center justify-between gap-3">
+                                    <span class="font-medium">{{ $passage->reference }}</span>
+                                    <x-form-button type="button" variant="outline" size="xs"
+                                        wire:click="removePassage({{ $passage->id }})"
+                                        aria-label="Remove {{ $passage->reference }}"
+                                    >
+                                        Remove
+                                    </x-form-button>
+                                </li>
+                            @endforeach
+                        </ul>
+                    @else
+                        <p class="text-gray-500">No passages linked yet.</p>
+                    @endif
+
+                    <form wire:submit="addPassages" class="space-y-2">
+                        <x-input
+                            wire:model="newPassages"
+                            label="Add passages"
+                            hint="For example, Psalm 23; John 10:11-18"
+                            autocomplete="off"
+                        />
+                        <x-form-button type="submit" variant="outline" size="sm" wire:target="addPassages">Add</x-form-button>
+                    </form>
+
+                    @if($suggestedPassages->isNotEmpty())
+                        <div class="space-y-2 border-t border-gray-200 pt-4">
+                            <h3 class="font-medium">Suggested by AI</h3>
+                            <p class="text-xs text-gray-500">
+                                @if(config('songs.scripture.show_suggestions'))
+                                    Members see suggestions rated {{ number_format((float) config('songs.scripture.minimum_confidence'), 2) }} or higher.
+                                @else
+                                    Members cannot see these. Add the ones that are right.
+                                @endif
+                            </p>
+                            <ul class="space-y-2" aria-label="Suggested passages">
+                                @foreach($suggestedPassages as $passage)
+                                    <li wire:key="passage-{{ $passage->id }}" class="flex items-center justify-between gap-3">
+                                        <span>{{ $passage->reference }} <span class="text-xs text-gray-500">{{ number_format((float) $passage->confidence, 2) }}</span></span>
+                                        <span class="flex gap-2">
+                                            <x-form-button type="button" variant="outline" size="xs"
+                                                wire:click="acceptPassage({{ $passage->id }})"
+                                                aria-label="Add {{ $passage->reference }}"
+                                            >
+                                                Add
+                                            </x-form-button>
+                                            <x-form-button type="button" variant="outline" size="xs"
+                                                wire:click="removePassage({{ $passage->id }})"
+                                                aria-label="Remove suggestion {{ $passage->reference }}"
+                                            >
+                                                Remove
+                                            </x-form-button>
+                                        </span>
+                                    </li>
+                                @endforeach
+                            </ul>
+                        </div>
+                    @endif
+                </div>
+            </x-card>
+
             <x-card heading="Authors">
                 <div class="space-y-2 text-sm">
                     @forelse($song->authors as $author)

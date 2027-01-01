@@ -24,6 +24,8 @@ use Throwable;
  * `partial_recording` to the sermon, unless the flag was set by hand. Weekly and historic alike:
  * on the 475 stored weekly runs measured on 2026-11-19 no sermon ran into a padded tail, and the
  * 48 gated tails after the service were left alone.
+ *
+ * @phpstan-import-type Tail from RecordingTailAssessment
  */
 class FlagSermonRunsIntoRecordingEnd
 {
@@ -39,20 +41,10 @@ class FlagSermonRunsIntoRecordingEnd
      */
     public function __invoke(MediaProcessingLog $run, array $segments): ?float
     {
-        $last = array_key_last($segments);
-        $rms = $this->rms($run);
+        $assessment = $this->assess($run, $segments);
 
-        if ($last === null || $rms === null) {
+        if ($assessment === null) {
             return null;
-        }
-
-        $sermonEnd = $segments[$last]['end_time'];
-        $assessment = $this->assessment->assess($rms, $sermonEnd, $this->cues($run), (float) $segments[$last]['start_time']);
-        $trimTo = $assessment['trim_to_seconds'];
-        $cut = $trimTo !== null && $sermonEnd > $trimTo && $trimTo > $segments[$last]['start_time'] ? $trimTo : null;
-
-        if ($cut !== null) {
-            $assessment['trimmed_from_seconds'] = $sermonEnd;
         }
 
         $run->writeProcessingMetadata(static function (array $metadata) use ($assessment): array {
@@ -65,7 +57,31 @@ class FlagSermonRunsIntoRecordingEnd
             $this->apply($section, $assessment['decision'] === 'ambiguous_ending');
         }
 
-        return $cut;
+        return isset($assessment['trimmed_from_seconds']) ? $assessment['trim_to_seconds'] : null;
+    }
+
+    /**
+     * What the ending is judged to be, recording nothing. `trimmed_from_seconds` is there only when the end must move to
+     * `trim_to_seconds`.
+     *
+     * @param  list<array{start_time: float, end_time: float}>  $segments  the sermon's planned spans
+     * @return Tail|null Null when the run has no sermon spans or no readable levels
+     */
+    public function assess(MediaProcessingLog $run, array $segments): ?array
+    {
+        $last = array_key_last($segments);
+        $rms = $this->rms($run);
+
+        if ($last === null || $rms === null) {
+            return null;
+        }
+
+        $sermonEnd = $segments[$last]['end_time'];
+        $assessment = $this->assessment->assess($rms, $sermonEnd, $this->cues($run), (float) $segments[$last]['start_time']);
+        $trimTo = $assessment['trim_to_seconds'];
+
+        return $trimTo !== null && $sermonEnd > $trimTo && $trimTo > $segments[$last]['start_time']
+            ? [...$assessment, 'trimmed_from_seconds' => $sermonEnd] : $assessment;
     }
 
     /** @return list<array{time: float, rms: float}>|null */

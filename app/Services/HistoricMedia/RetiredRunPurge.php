@@ -85,8 +85,8 @@ class RetiredRunPurge
     /** Keys removed from inside a kept `historic_import` block: editorial content, not identity. */
     private const HISTORIC_IMPORT_SCRUBBED = ['editorial_facts'];
 
-    /** Retirement-record fields that carry the withdrawn sermon's title. */
-    private const RETIREMENT_SERMON_SCRUBBED = ['title', 'slug'];
+    /** Retirement-record fields that carry the withdrawn sermon's title or text. */
+    private const RETIREMENT_SERMON_SCRUBBED = ['title', 'slug', 'cleared'];
 
     /** Content-bearing columns on the run row, set to null. */
     private const SCRUBBED_COLUMNS = ['ai_analysis', 'error_message', 'rms_stats', 'visual_samples', 'song_clusters'];
@@ -916,7 +916,8 @@ class RetiredRunPurge
                 'left' => $plan['left'],
             ];
 
-            $run->forceFill(['processing_metadata' => $metadata] + array_fill_keys(self::SCRUBBED_COLUMNS, null))->save();
+            // The whole record on purpose: `$metadata` was built above from this row, locked, without what is scrubbed.
+            $run->writeProcessingMetadata(static fn (): array => $metadata, array_fill_keys(self::SCRUBBED_COLUMNS, null));
         });
     }
 

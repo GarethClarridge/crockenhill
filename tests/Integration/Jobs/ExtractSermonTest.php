@@ -28,8 +28,10 @@ use App\Models\MediaProcessingLog;
 use App\Models\Sermon;
 use App\Models\ServiceSection;
 use App\Services\ChurchService\Structure\ServiceStructureValidator;
+use App\Services\ChurchService\Structure\UntranscribedSpeechBeforeSection;
 use App\Services\Media\Audio\PartLoudness;
 use App\Services\Media\Audio\ServiceArtifactStorage;
+use App\Services\Media\Audio\UntranscribedSpeechRecovery;
 use App\Services\Media\ExtractedMediaDurationProbe;
 use App\Services\Media\Video\ExtractedMedia;
 use App\Services\Media\Video\VideoExtractionService;
@@ -47,6 +49,7 @@ use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Storage;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\Attributes\TestWith;
 use Tests\Concerns\CreatesHistoricImportOperations;
 use Tests\TestCase;
 
@@ -134,7 +137,7 @@ class ExtractSermonTest extends TestCase
         ]);
         $video = [['start_time' => 300.0, 'end_time' => 1000.0], ['start_time' => 1000.0, 'end_time' => 2100.0]];
         $mp3 = [['start_time' => 300.0, 'end_time' => 990.0], ['start_time' => 1020.0, 'end_time' => 2100.0]];
-        $resolver = $this->createMock(SermonExtractionPlanResolver::class);
+        $resolver = $this->createStub(SermonExtractionPlanResolver::class);
         $resolver->method('resolve')->willReturn([
             'mode' => 'concat_spans', 'source' => 'service_sections', 'segments' => $video, 'audio_segments' => $mp3,
             'metadata' => ['requires_review' => false, 'reason' => null, 'strategy' => 'identified_sections'],
@@ -217,7 +220,7 @@ class ExtractSermonTest extends TestCase
         ]);
         $video = [['start_time' => 300.0, 'end_time' => 1000.0], ['start_time' => 1000.0, 'end_time' => 2100.0]];
         $mp3 = [['start_time' => 300.0, 'end_time' => 990.0], ['start_time' => 1020.0, 'end_time' => 2100.0]];
-        $resolver = $this->createMock(SermonExtractionPlanResolver::class);
+        $resolver = $this->createStub(SermonExtractionPlanResolver::class);
         $resolver->method('resolve')->willReturn([
             'mode' => 'concat_spans', 'source' => 'service_sections', 'segments' => $video, 'audio_segments' => $mp3,
             'metadata' => ['requires_review' => false, 'reason' => null, 'strategy' => 'identified_sections'],
@@ -293,7 +296,7 @@ class ExtractSermonTest extends TestCase
             'media_processing_log_id' => $log->id, 'section_type' => ServiceSectionType::Sermon,
             'start_time' => 300.0, 'end_time' => 2100.0, 'duration' => 1800.0, 'needs_manual_review' => false,
         ]);
-        $resolver = $this->createMock(SermonExtractionPlanResolver::class);
+        $resolver = $this->createStub(SermonExtractionPlanResolver::class);
         $resolver->method('resolve')->willReturn([
             'mode' => 'concat_spans', 'source' => 'service_sections',
             'segments' => [['start_time' => 300.0, 'end_time' => 1000.0], ['start_time' => 1000.0, 'end_time' => 2100.0]],
@@ -360,14 +363,14 @@ class ExtractSermonTest extends TestCase
             'media_processing_log_id' => $log->id, 'section_type' => ServiceSectionType::Sermon,
             'start_time' => 300.0, 'end_time' => 2100.0, 'duration' => 1800.0, 'needs_manual_review' => false,
         ]);
-        $resolver = $this->createMock(SermonExtractionPlanResolver::class);
+        $resolver = $this->createStub(SermonExtractionPlanResolver::class);
         $resolver->method('resolve')->willReturn([
             'mode' => 'concat_spans', 'source' => 'service_sections',
             'segments' => [['start_time' => 300.0, 'end_time' => 2100.0]],
             'audio_segments' => null,
             'metadata' => ['requires_review' => false, 'reason' => null, 'strategy' => 'identified_sections'],
         ]);
-        $extractor = $this->createMock(VideoExtractionService::class);
+        $extractor = $this->createStub(VideoExtractionService::class);
         // The chooser banks a window's transcript while the cut is made, through a model of its own.
         $extractor->method('extractMedia')->willReturnCallback(function () use ($log): ExtractedMedia {
             app(ServiceArtifactStorage::class)->putJson($log->processing_id, 'speech-check-banked-during-the-cut', ['text' => 'grace and peace']);
@@ -405,7 +408,7 @@ class ExtractSermonTest extends TestCase
             'media_processing_log_id' => $log->id, 'section_type' => ServiceSectionType::Sermon,
             'start_time' => 300.0, 'end_time' => 2100.0, 'duration' => 1800.0, 'needs_manual_review' => false,
         ]);
-        $resolver = $this->createMock(SermonExtractionPlanResolver::class);
+        $resolver = $this->createStub(SermonExtractionPlanResolver::class);
         $resolver->method('resolve')->willReturn([
             'mode' => 'concat_spans', 'source' => 'service_sections',
             'segments' => [['start_time' => 300.0, 'end_time' => 1000.0], ['start_time' => 1000.0, 'end_time' => 2100.0]],
@@ -848,10 +851,15 @@ class ExtractSermonTest extends TestCase
     }
 
     /**
-     * A sermon whose cut opens on a hundred near-silent seconds is cut from a second before its voice.
+     * A sermon whose cut opens on a hundred near-silent seconds is cut from a second before its voice, unless speech
+     * nobody could transcribe is in them (#1564 part 3).
+     *
+     * @param  array{0: float, 1: float}|null  $untranscribed
      */
     #[Test]
-    public function a_sermon_cut_that_opens_on_a_long_quiet_stretch_starts_just_before_the_voice(): void
+    #[TestWith([null, 699.0, 'trimmed'])]
+    #[TestWith([[650.0, 680.0], 600.0, 'untranscribed_speech_in_quiet'])]
+    public function a_sermon_cut_that_opens_on_a_long_quiet_stretch_starts_just_before_the_voice(?array $untranscribed, float $expected, string $decision): void
     {
         config(['media-processing.storage.temp_disk' => 'local']);
         config(['filesystems.disks.local.driver' => 'local']);
@@ -887,15 +895,24 @@ class ExtractSermonTest extends TestCase
         $section = ServiceSection::factory()->create([
             'media_processing_log_id' => $log->id, 'section_type' => 'sermon',
             'start_time' => 600.0, 'end_time' => 1800.0, 'duration' => 1200.0, 'needs_manual_review' => false,
-            'metadata' => ['confidence_level' => 'high', 'classification_mode' => 'openlp_aligned'],
+            'metadata' => ['confidence_level' => 'high', 'classification_mode' => 'openlp_aligned',
+                ...($untranscribed === null ? [] : ['review_flags' => [ServiceStructureValidator::FLAG_UNTRANSCRIBED_SPEECH_BEFORE_SECTION],
+                    'ai_notes' => [UntranscribedSpeechBeforeSection::note(...$untranscribed)]])],
         ]);
+        if ($untranscribed !== null) {
+            $log->writeProcessingMetadata(static function (array $metadata) use ($untranscribed): array {
+                $metadata[UntranscribedSpeechRecovery::METADATA_KEY] = [['start' => $untranscribed[0], 'end' => $untranscribed[1], 'words' => 0, 'cues' => 0]];
+
+                return $metadata;
+            });
+        }
 
         $mockExtractor = $this->createMock(VideoExtractionService::class);
         $mockExtractor->expects($this->once())
             ->method('extractMedia')
             ->with(
                 $this->anything(),
-                $this->callback(fn (array $spans): bool => abs((float) $spans[0]['start_time'] - 699.0) < 1.0),
+                $this->callback(fn (array $spans): bool => abs((float) $spans[0]['start_time'] - $expected) < 1.0),
                 AudioProfile::Speech, $this->anything(), $this->anything(), $this->anything(), true, $this->anything(), false, $this->anything(),
             )
             ->willReturn(new ExtractedMedia(null, 'temp/quiet-open-service.mp3', null, [
@@ -911,9 +928,9 @@ class ExtractSermonTest extends TestCase
         $this->runJob(new ExtractSermon($log), $mockExtractor, $this->createStub(VideoStorageService::class));
 
         $quiet = $log->fresh()->processing_metadata->toArray()['leading_quiet'];
-        $this->assertSame('trimmed', $quiet['decision']);
+        $this->assertSame($decision, $quiet['decision']);
         $this->assertEqualsWithDelta(600.0, $quiet['original_start'], 0.001);
-        $this->assertEqualsWithDelta(699.0, $quiet['new_start'], 1.0);
+        $this->assertEqualsWithDelta($expected, $quiet['new_start'] ?? $quiet['original_start'], 1.0);
         $this->assertNotNull($section->fresh());
 
         @unlink($sourceFile);
@@ -1672,7 +1689,7 @@ class ExtractSermonTest extends TestCase
     }
 
     #[Test]
-    public function it_marks_as_failed_when_extraction_throws(): void
+    public function it_throws_when_extraction_throws(): void
     {
         config(['media-processing.storage.temp_disk' => 'local']);
         config(['filesystems.disks.local.driver' => 'local']);
@@ -1719,8 +1736,7 @@ class ExtractSermonTest extends TestCase
         }
 
         $log->refresh();
-        $this->assertEquals('failed', $log->status->value);
-        $this->assertStringContainsString('Sermon extraction failed', $log->error_message);
+        $this->assertNotSame(ProcessingStatus::Failed, $log->status, 'The failure handler decides that, once no attempt is left.');
 
         @unlink($videoFile);
     }
@@ -1845,14 +1861,14 @@ class ExtractSermonTest extends TestCase
         }
 
         $log->refresh();
-        $this->assertSame('failed', $log->status->value);
+        $this->assertNotSame(ProcessingStatus::Failed, $log->status, 'The failure handler decides that, once no attempt is left.');
 
         @unlink($videoFile);
         @unlink($extractedAudioFile);
     }
 
     #[Test]
-    public function failed_method_marks_processing_log_as_failed(): void
+    public function failed_method_leaves_the_run_to_the_failure_handler(): void
     {
         $log = MediaProcessingLog::factory()->livestream()->processing()->create();
 
@@ -1862,8 +1878,7 @@ class ExtractSermonTest extends TestCase
         $job->failed(new \Exception('Extraction timeout'));
 
         $log->refresh();
-        $this->assertEquals('failed', $log->status->value);
-        $this->assertStringContainsString('Sermon extraction failed after', $log->error_message);
+        $this->assertNotSame(ProcessingStatus::Failed, $log->status, 'The failure handler decides that, once no attempt is left.');
     }
 
     /**
