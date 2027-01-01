@@ -324,7 +324,7 @@ class HistoricProcessingResultBundleExporterTest extends TestCase
             ], $chunk));
         }
         DB::statement('ANALYZE TABLE media_processing_logs');
-        $plan = DB::selectOne("EXPLAIN SELECT * FROM media_processing_logs WHERE processing_id IN ('a1-bulky', 'b2-bulky') ORDER BY id");
+        $plan = DB::selectOne("EXPLAIN FORMAT=TRADITIONAL SELECT * FROM media_processing_logs WHERE processing_id IN ('a1-bulky', 'b2-bulky') ORDER BY id");
         $this->assertSame('media_processing_logs_processing_id_unique', $plan->key, 'the lookup this test needs the optimizer to choose');
 
         DB::statement('SET SESSION sort_buffer_size = 32768');

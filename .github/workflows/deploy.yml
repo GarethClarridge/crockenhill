@@ -82,7 +82,7 @@ jobs:
 
     services:
       mysql:
-        image: mysql:8.0
+        image: mysql:9.7
         command: --log-error-verbosity=1
         env:
           MYSQL_ROOT_PASSWORD: testing
@@ -135,7 +135,7 @@ jobs:
 
     services:
       mysql:
-        image: mysql:8.0
+        image: mysql:9.7
         command: --log-error-verbosity=1
         env:
           MYSQL_ROOT_PASSWORD: testing
