@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\HasOneThrough;
 use Illuminate\Support\Carbon;
 
 /**
@@ -19,6 +20,7 @@ use Illuminate\Support\Carbon;
  * @property string $user_name
  * @property list<array{field: string, from: string|null, to: string|null}> $changes
  * @property Carbon $created_at
+ * @property-read RotaOperation|null $operation The change to several services that this was part of
  */
 class RotaChange extends Model
 {
@@ -43,6 +45,12 @@ class RotaChange extends Model
             'changes' => 'array',
             'created_at' => 'datetime',
         ];
+    }
+
+    /** @return HasOneThrough<RotaOperation, RotaOperationChange, $this> */
+    public function operation(): HasOneThrough
+    {
+        return $this->hasOneThrough(RotaOperation::class, RotaOperationChange::class, 'rota_change_id', 'id', 'id', 'rota_operation_id');
     }
 
     /** Who and when, in UK time. */

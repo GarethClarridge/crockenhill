@@ -5,38 +5,39 @@ declare(strict_types=1);
 namespace Tests\Unit\Services;
 
 use App\Services\Media\Video\VideoSegmentationService;
+use FFMpeg\FFProbe;
+use FFMpeg\FFProbe\DataMapping\Format;
 use PHPUnit\Framework\Attributes\Test;
+use RuntimeException;
 use Tests\TestCase;
 
 class VideoSegmentationServiceTest extends TestCase
 {
-    private VideoSegmentationService $service;
-
-    protected function setUp(): void
+    #[Test]
+    public function it_accepts_a_container_it_supports_and_refuses_one_it_does_not(): void
     {
-        parent::setUp();
-        $this->service = $this->app->make(VideoSegmentationService::class);
+        $this->assertTrue($this->serviceProbing('mov,mp4,m4a,3gp,3g2,mj2')->validateVideoFile('/path/to/video.mp4'));
+        $this->assertFalse($this->serviceProbing('image2')->validateVideoFile('/path/to/picture.jpg'));
     }
 
     #[Test]
-    public function it_validates_any_video_file_in_testing_environment(): void
+    public function it_refuses_a_file_the_probe_cannot_read(): void
     {
-        // In the testing environment, VideoSegmentationService intentionally skips
-        // FFProbe initialization (see constructor guard).
-        // The contract is that validateVideoFile() returns true when $ffprobe is null.
-        // This documents and tests the safe-by-default behavior for tests.
-        $this->assertTrue($this->service->validateVideoFile('/path/to/any/video.mp4'));
-        $this->assertTrue($this->service->validateVideoFile('/path/to/any/video.mkv'));
-        $this->assertTrue($this->service->validateVideoFile('/path/to/any/video.avi'));
+        $probe = $this->createStub(FFProbe::class);
+        $probe->method('format')->willThrowException(new RuntimeException('Unable to probe'));
+        $service = $this->app->make(VideoSegmentationService::class, ['ffprobe' => $probe]);
+
+        $this->assertFalse($service->validateVideoFile('/path/to/video.mp4'));
+
+        $this->expectExceptionMessage('Unable to probe');
+        $service->getVideoMetadata('/path/to/video.mp4');
     }
 
-    #[Test]
-    public function it_returns_empty_metadata_in_testing_environment(): void
+    private function serviceProbing(string $formatName): VideoSegmentationService
     {
-        // When FFProbe is null in testing, getVideoMetadata() returns a safe empty array.
-        // This ensures tests don't accidentally depend on real FFProbe behavior.
-        $metadata = $this->service->getVideoMetadata('/path/to/video.mp4');
+        $probe = $this->createStub(FFProbe::class);
+        $probe->method('format')->willReturn(new Format(['format_name' => $formatName]));
 
-        $this->assertIsArray($metadata);
+        return $this->app->make(VideoSegmentationService::class, ['ffprobe' => $probe]);
     }
 }

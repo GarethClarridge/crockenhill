@@ -27,7 +27,6 @@ use App\Models\Sermon;
 use App\Models\ServiceSection;
 use App\Services\ChurchService\Structure\ServiceStructureValidator;
 use App\Services\Preacher\PreacherResolutionService;
-use App\Support\MediaAssetPath;
 use App\Support\NonPersonPreacherName;
 use App\Support\PlaceholderSermonTitle;
 use App\Support\PublicationCandidate;
@@ -94,7 +93,7 @@ class SermonCreationService
         MediaProcessingLog $processingLog,
         SermonCreationOptions $options
     ): Sermon {
-        if ($processingLog->historic_import_operation_id === null && MediaAssetPath::holdingDisk() === null) {
+        if (! $processingLog->resultsAwaitRelease()) {
             return $this->upsert($processingLog, $options, recordOwnership: false);
         }
 
@@ -905,7 +904,7 @@ class SermonCreationService
             $preacher,
         );
 
-        if ($processingLog->historic_import_operation_id !== null || MediaAssetPath::holdingDisk() !== null) {
+        if ($processingLog->resultsAwaitRelease()) {
             $sermonData['publication_state'] = SermonPublicationState::Quarantined;
             $sermonData['asset_disk'] = $this->sermonDisk();
             $sermonData['historic_import_operation_id'] = $processingLog->historic_import_operation_id;
@@ -931,7 +930,7 @@ class SermonCreationService
     {
         $writesMedia = array_intersect_key($updates, array_flip(['audio_file_path', 'video_file_path', 'transcript_file_path'])) !== [];
 
-        if (! $writesMedia || ($processingLog->historic_import_operation_id === null && MediaAssetPath::holdingDisk() === null)) {
+        if (! $writesMedia || ! $processingLog->resultsAwaitRelease()) {
             return [];
         }
 

@@ -4,9 +4,8 @@ declare(strict_types=1);
 
 namespace App\Actions;
 
-use App\Contracts\RotaEntry;
 use App\Exceptions\RotaEntryChangedElsewhere;
-use App\Models\RotaChange;
+use App\Models\RotaServiceOrder;
 use App\Models\RotaServicePlan;
 use App\Models\RotaSunday;
 use App\Models\User;
@@ -20,8 +19,10 @@ use Illuminate\Support\Facades\DB;
  */
 class SaveRotaEntry
 {
+    public function __construct(private readonly WriteRotaEntry $write) {}
+
     /**
-     * @template TEntry of RotaServicePlan|RotaSunday
+     * @template TEntry of RotaServicePlan|RotaSunday|RotaServiceOrder
      *
      * @param  TEntry  $entry
      * @param  array<string, mixed>  $attributes
@@ -29,52 +30,38 @@ class SaveRotaEntry
      *
      * @throws RotaEntryChangedElsewhere
      */
-    public function execute(RotaServicePlan|RotaSunday $entry, int $openedVersion, array $attributes, User $user): bool
+    public function execute(RotaServicePlan|RotaSunday|RotaServiceOrder $entry, int $openedVersion, array $attributes, User $user): bool
     {
         return DB::transaction(function () use ($entry, $openedVersion, $attributes, $user): bool {
-            /** @var RotaServicePlan|RotaSunday $current */
+            /** @var RotaServicePlan|RotaSunday|RotaServiceOrder $current */
             $current = $entry->newQuery()->whereKey($entry->getKey())->lockForUpdate()->firstOrFail();
 
             if ($current->version !== $openedVersion) {
                 throw new RotaEntryChangedElsewhere;
             }
 
-            $before = $current->summary();
-            $current->fill($attributes);
+            $before = clone $current;
 
-            if (! $current->isDirty()) {
+            if ($this->write->execute($current, $attributes, $user) === null) {
                 return false;
             }
 
-            $current->version++;
-            $current->save();
-            $current->unsetRelations();
-
-            RotaChange::query()->create([
-                ...$current->changeKeys(),
-                'user_id' => $user->id,
-                'user_name' => $user->name,
-                'changes' => $this->changes($before, $current),
-            ]);
+            if ($before instanceof RotaServicePlan && $current instanceof RotaServicePlan) {
+                $this->keepReplacedItems($before, $current);
+            }
 
             return true;
         });
     }
 
-    /**
-     * @param  array<string, string|null>  $before
-     * @return list<array{field: string, from: string|null, to: string|null}>
-     */
-    private function changes(array $before, RotaEntry $entry): array
+    /** A series item this edit put something else in place of waits in its series, with the words it had. */
+    private function keepReplacedItems(RotaServicePlan $before, RotaServicePlan $after): void
     {
-        $changes = [];
-
-        foreach ($entry->summary() as $field => $to) {
-            if ($before[$field] !== $to) {
-                $changes[] = ['field' => $field, 'from' => $before[$field], 'to' => $to];
+        foreach ($after->seriesItems()->get() as $item) {
+            if (! $item->stillOn($before, $after)) {
+                $words = $before->material($item->material);
+                $item->update(['rota_service_plan_id' => null, 'title' => $words['title'], 'passage' => $words['passage']]);
             }
         }
-
-        return $changes;
     }
 }

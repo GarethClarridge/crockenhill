@@ -129,6 +129,21 @@ class SpeechTreatmentInCutTest extends TestCase
         $this->assertLessThan($unlevelled - 9.0, $levelled);
     }
 
+    /** Sermon 1377 (run 1377, heard 2026-12-31): "Can we turn in our Bibles now" came out about 30 dB down, between a silent start and a silent pause. */
+    #[Test]
+    public function a_sentence_between_silences_is_not_turned_down_by_the_levelling(): void
+    {
+        $this->standIn('cp "$4" "$3/$(basename "$4")"');
+        $recording = $this->directory.'/pauses.wav';
+        (new Process(['/usr/bin/ffmpeg', '-v', 'error', '-y', '-i', $this->recording(), '-af', "volume=0:enable='lt(t,4)+between(t,8,24)'", $recording]))->mustRun();
+
+        $media = $this->extractor()->extractMedia($recording, [self::SERMON], AudioProfile::Speech, withPublicAudio: true, withVideo: false, speechRun: $this->speechRun());
+
+        $this->assertSame(SpeechTreatmentChooser::MODEL, $media->audio['parts'][0]['speech_choice']['choice']);
+        $mp3 = Storage::disk('local')->path((string) $media->audioPath);
+        $this->assertGreaterThan($this->meanVolume($mp3, 40.0, 10.0) - 6.0, $this->meanVolume($mp3, 3.0, 2.0));
+    }
+
     #[Test]
     public function a_model_that_loses_the_words_leaves_today_s_tier_in_the_cut(): void
     {

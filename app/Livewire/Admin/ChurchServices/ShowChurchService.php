@@ -19,6 +19,7 @@ use App\Enums\ServiceSectionType;
 use App\Livewire\Admin\ChurchServices\Concerns\EditsPlannedItems;
 use App\Livewire\Admin\ChurchServices\Concerns\ManagesSectionPublication;
 use App\Livewire\Admin\ChurchServices\Concerns\ReviewsServiceSections;
+use App\Livewire\Admin\Rota\ShowRotaSunday;
 use App\Livewire\Forms\ChurchServiceFormData;
 use App\Livewire\Traits\WithAdminAuthorization;
 use App\Livewire\Traits\WithNotifications;
@@ -181,6 +182,7 @@ class ShowChurchService extends Component
             'reviewEmailIds' => app(ReviewInboxQuery::class)->emailIdsFor($this->churchService),
             'recordingAudio' => $recordingAudio,
             'plannedRows' => app(PlannedServicePresenter::class)->rows($this->churchService, $readModel->primaryProcessingRunView?->run),
+            'rotaUrl' => ShowRotaSunday::urlFor($this->churchService),
             'recordings' => app(ServiceRecordingsQuery::class)->forService($this->churchService),
             'sectionCheckFocus' => $this->sectionCheckFocus($readModel, $checks, $recordingAudio),
             'ensembleSectionTypes' => array_map(

@@ -136,7 +136,7 @@ Every implementation PR must state which invariant it makes true.
     is the measurement, not the cut. AM15 owns this.
 12. **The historic import only orchestrates the weekly logic (register G30, added 2026-12-24):** shared code does not
     ask whether a run is historic. The import sets the disk, queue, privacy and alerts when it starts a run. A fix is
-    made for every run. [#1503](https://github.com/GarethClarridge/crockenhill/issues/1503) lists today's exceptions. The test it asks for, not yet written, will keep that list from growing.
+    made for every run. [#1503](https://github.com/GarethClarridge/crockenhill/issues/1503) lists the differences. `HistoricImportStaysSeparateTest` lists every shared file that still knows about the import, and keeps that list from growing.
 
 ## Maintainer decisions
 

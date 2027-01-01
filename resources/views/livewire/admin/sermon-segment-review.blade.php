@@ -25,6 +25,12 @@
             @endif
         </div>
 
+        @if($processingLog->recordedParts())
+            <div class="mb-5">
+                @include('livewire.admin.church-services.partials.recorded-parts', ['run' => $processingLog])
+            </div>
+        @endif
+
         @unless($sourceAvailable)
             <div class="mb-5 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800" role="alert">
                 The source video is no longer available, so this run cannot be resumed.

@@ -32,12 +32,4 @@ trait ReadsSectionMetadata
             array_map(static fn (mixed $flag): ?string => is_string($flag) ? $flag : null, $flags)
         ));
     }
-
-    /**
-     * @param  array<int, string>  $reviewFlags
-     */
-    private function hasBlockingReviewFlag(array $reviewFlags): bool
-    {
-        return $reviewFlags !== [];
-    }
 }

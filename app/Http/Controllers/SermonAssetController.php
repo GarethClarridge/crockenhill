@@ -97,7 +97,7 @@ class SermonAssetController extends Controller
             abort(404, 'Invalid video file path.');
         }
 
-        $disk = $this->assetDisk($sermon, (string) config('media-processing.storage.sermon_disk', 'public'));
+        $disk = $this->assetDisk($sermon, config()->string('media-processing.storage.sermon_disk', 'public'));
 
         if (! Storage::disk($disk)->exists($sermon->video_file_path)) {
             abort(404, 'Video file not found.');
@@ -131,7 +131,7 @@ class SermonAssetController extends Controller
             abort(404, 'Invalid thumbnail file path.');
         }
 
-        $disk = $this->assetDisk($sermon, (string) config('thumbnail-generation.storage.disk', 'public'));
+        $disk = $this->assetDisk($sermon, config()->string('thumbnail-generation.storage.disk', 'public'));
 
         if (! Storage::disk($disk)->exists($sermon->thumbnail_file_path)) {
             abort(404, 'Thumbnail file not found.');
@@ -161,7 +161,7 @@ class SermonAssetController extends Controller
             abort(404, 'Invalid thumbnail file path.');
         }
 
-        $disk = $this->assetDisk($sermon, (string) config('thumbnail-generation.storage.disk', 'public'));
+        $disk = $this->assetDisk($sermon, config()->string('thumbnail-generation.storage.disk', 'public'));
 
         if (! Storage::disk($disk)->exists($plainThumbnailPath)) {
             abort(404, 'Thumbnail file not found.');
@@ -194,7 +194,7 @@ class SermonAssetController extends Controller
             abort(404, 'Invalid thumbnail file path.');
         }
 
-        $disk = $this->assetDisk($sermon, (string) config('thumbnail-generation.storage.disk', 'public'));
+        $disk = $this->assetDisk($sermon, config()->string('thumbnail-generation.storage.disk', 'public'));
 
         if (! Storage::disk($disk)->exists($cardThumbnailPath)) {
             abort(404, 'Thumbnail file not found.');
