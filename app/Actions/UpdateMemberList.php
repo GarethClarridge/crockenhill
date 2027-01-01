@@ -105,13 +105,23 @@ class UpdateMemberList
      */
     public function grantAdvanceAdmin(User $user): void
     {
-        $waiting = MemberEmail::query()->where('email', $user->email)->where('make_admin', true)->exists();
+        $granted = DB::transaction(function () use ($user): bool {
+            // Read under the lock that setAdmin() takes, so that this cannot undo a newer decision.
+            $entry = MemberEmail::query()->where('email', $user->email)->lockForUpdate()->first();
 
-        if (! $waiting || ! $user->hasVerifiedEmail()) {
+            if (! $entry?->make_admin || ! $user->hasVerifiedEmail()) {
+                return false;
+            }
+
+            $this->setAdmin($user->email, true);
+
+            return true;
+        });
+
+        if (! $granted) {
             return;
         }
 
-        $this->setAdmin($user->email, true);
         $user->refresh();
 
         Log::warning('Admin access granted to a confirmed address, as decided earlier', ['target_user_id' => $user->id]);

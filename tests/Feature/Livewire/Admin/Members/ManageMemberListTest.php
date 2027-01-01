@@ -13,6 +13,7 @@ use App\Models\User;
 use Illuminate\Auth\Events\Verified;
 use Illuminate\Auth\Notifications\VerifyEmail;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\URL;
@@ -271,6 +272,39 @@ class ManageMemberListTest extends TestCase
         $this->assertFalse($user->refresh()->is_admin);
 
         $page->call('setAdmin', 'stranger@example.com', true)->assertDispatched('notify', type: 'error');
+    }
+
+    #[Test]
+    public function an_advance_admin_is_read_under_the_lock_that_grants_it(): void
+    {
+        MemberEmail::factory()->create(['email' => 'early@example.com', 'make_admin' => true]);
+        $user = User::factory()->create(['email' => 'early@example.com']);
+        DB::enableQueryLog();
+
+        event(new Verified($user));
+
+        $reads = collect(DB::getQueryLog())->pluck('query')->filter(fn (string $sql): bool => str_starts_with($sql, 'select') && str_contains($sql, 'from `member_emails`'));
+        $this->assertTrue($user->refresh()->is_admin);
+        $this->assertNotEmpty($reads);
+        $this->assertSame([], $reads->reject(fn (string $sql): bool => str_ends_with($sql, 'for update'))->values()->all(), 'An unlocked read could restore admin rights that were just taken back.');
+    }
+
+    #[Test]
+    public function the_account_form_shows_and_settles_an_advance_admin(): void
+    {
+        $entry = MemberEmail::factory()->create(['email' => 'early@example.com', 'make_admin' => true]);
+        $user = User::factory()->create(['email' => 'early@example.com', 'email_verified_at' => null]);
+
+        Livewire::test(EditUser::class, ['user' => $user])->assertSet('isAdmin', true)
+            ->set('isAdmin', false)->call('save')->assertHasNoErrors();
+        $this->assertFalse($entry->refresh()->make_admin);
+        $user->refresh()->markEmailAsVerified();
+        event(new Verified($user));
+        $this->assertFalse($user->refresh()->is_admin);
+
+        $entry->update(['make_admin' => true]);
+        Livewire::test(EditUser::class, ['user' => $user])->set('email', 'moved@example.com')->set('isAdmin', false)->call('save')->assertHasNoErrors();
+        $this->assertFalse($entry->refresh()->make_admin, 'The old address must not keep the decision.');
     }
 
     #[Test]

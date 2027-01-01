@@ -63,7 +63,7 @@ class EditUser extends Component
         $this->user = $user;
         $this->name = $user->name;
         $this->email = $user->email;
-        $this->isAdmin = $user->is_admin;
+        $this->isAdmin = app(MemberAccess::class)->isOrWillBeAdmin($user);
     }
 
     /**
@@ -94,11 +94,12 @@ class EditUser extends Component
 
         $this->adminSave(
             save: function () use ($validated, $changePassword): array {
+                $oldEmail = $this->user->email;
+                $oldIsAdmin = app(MemberAccess::class)->isOrWillBeAdmin($this->user);
+                $newIsAdmin = (bool) $validated['isAdmin'];
+
                 $this->user->name = $validated['name'];
                 $this->user->email = $validated['email'];
-
-                $oldIsAdmin = $this->user->is_admin;
-                $newIsAdmin = (bool) $validated['isAdmin'];
 
                 // Set sensitive attributes via explicit assignment to bypass mass-assignment protection
                 $this->user->is_admin = $newIsAdmin;
@@ -109,11 +110,17 @@ class EditUser extends Component
 
                 $this->user->save();
 
+                // What the form says now replaces any decision still waiting on the members' list.
+                $updateMemberList = app(UpdateMemberList::class);
+                $updateMemberList->setAdmin($this->user->email, $newIsAdmin);
+
+                if ($oldEmail !== $this->user->email) {
+                    $updateMemberList->setAdmin($oldEmail, false);
+                }
+
                 if ($oldIsAdmin === $newIsAdmin) {
                     return ['target_user_id' => $this->user->id];
                 }
-
-                app(UpdateMemberList::class)->setAdmin($this->user->email, $newIsAdmin);
 
                 return [
                     'target_user_id' => $this->user->id,

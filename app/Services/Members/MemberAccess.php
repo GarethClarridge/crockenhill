@@ -48,6 +48,14 @@ class MemberAccess
         return $this->listed[$email] ??= MemberEmail::query()->where('email', $email)->exists();
     }
 
+    /**
+     * Whether this account is an administrator, or will be once it has confirmed its address.
+     */
+    public function isOrWillBeAdmin(User $user): bool
+    {
+        return $user->is_admin || MemberEmail::query()->where('email', $user->email)->where('make_admin', true)->exists();
+    }
+
     public function forget(): void
     {
         $this->listed = [];
