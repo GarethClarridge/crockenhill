@@ -14,5 +14,9 @@ final readonly class CalendarServiceReading
         public ?CalendarEvent $event = null,
         /** False when several events are the service and they differ, so `event` is only one answer. */
         public bool $isOneTimeAndPlace = true,
+        /** False when `event` is a separate one that only may stand in for the service. */
+        public bool $isServiceEvent = true,
+        /** @var list<CalendarEvent> Every event that is the service or may be, when `Unknown` because of what they say */
+        public array $inDoubt = [],
     ) {}
 }

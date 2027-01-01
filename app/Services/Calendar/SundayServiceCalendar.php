@@ -123,23 +123,25 @@ class SundayServiceCalendar
         $undecided = $own->first(fn (CalendarEvent $event): bool => ! in_array($event->status, [CalendarEventStatus::Confirmed, CalendarEventStatus::Cancelled], true));
 
         if ($undecided !== null) {
-            return new CalendarServiceReading(CalendarServiceStatus::Unknown, $undecided);
+            return new CalendarServiceReading(CalendarServiceStatus::Unknown, $undecided, inDoubt: $this->notCancelled($own, $service));
         }
 
         [$cancelled, $running] = $own->partition(fn (CalendarEvent $event): bool => $this->isCancelled($event, $service));
         $unclear = $running->first(fn (CalendarEvent $event): bool => $this->isUnclear($event, $service));
 
         if ($unclear !== null) {
-            return new CalendarServiceReading(CalendarServiceStatus::Unknown, $unclear);
+            return new CalendarServiceReading(CalendarServiceStatus::Unknown, $unclear, inDoubt: array_values($running->all()));
         }
 
         if ($running->isNotEmpty()) {
             $places = $running->map(fn (CalendarEvent $event): CalendarServiceStatus => $this->place($event))->unique(null, true);
+            $status = $places->count() === 1 && ! $this->contradict($cancelled, $running) ? $places->firstOrFail() : CalendarServiceStatus::Unknown;
 
             return new CalendarServiceReading(
-                $places->count() === 1 && ! $this->contradict($cancelled, $running) ? $places->firstOrFail() : CalendarServiceStatus::Unknown,
+                $status,
                 $running->first(),
                 $running->unique(fn (CalendarEvent $event): string => $event->start_datetime->format('H:i').' '.$this->placeName($event))->count() === 1,
+                inDoubt: $status === CalendarServiceStatus::Unknown ? array_values($running->all()) : [],
             );
         }
 
@@ -157,7 +159,7 @@ class SundayServiceCalendar
                 && $this->startsInWindow($replacement, $service)
                 && ! CalendarTitle::isUnclear($replacement->title);
 
-            return new CalendarServiceReading($isClear ? $this->place($replacement) : CalendarServiceStatus::Unknown, $replacement);
+            return new CalendarServiceReading($isClear ? $this->place($replacement) : CalendarServiceStatus::Unknown, $replacement, isServiceEvent: false);
         }
 
         if ($cancelled->isNotEmpty()) {
@@ -166,7 +168,16 @@ class SundayServiceCalendar
 
         $unexplained = $separate->first(fn (CalendarEvent $event): bool => $this->startsInWindow($event, $service));
 
-        return $unexplained === null ? null : new CalendarServiceReading(CalendarServiceStatus::Unknown, $unexplained);
+        return $unexplained === null ? null : new CalendarServiceReading(CalendarServiceStatus::Unknown, $unexplained, isServiceEvent: false);
+    }
+
+    /**
+     * @param  Collection<int, CalendarEvent>  $events
+     * @return list<CalendarEvent>
+     */
+    private function notCancelled(Collection $events, string $service): array
+    {
+        return array_values($events->reject(fn (CalendarEvent $event): bool => $this->isCancelled($event, $service))->all());
     }
 
     /**

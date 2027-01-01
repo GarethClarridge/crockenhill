@@ -15,12 +15,16 @@ use Illuminate\Support\Facades\DB;
  */
 class AddRotaSundays
 {
+    public function __construct(
+        private readonly FillRotaNotices $fillNotices,
+    ) {}
+
     /** @return int How many Sundays were added */
     public function execute(RotaDateRange $range): int
     {
         $dates = $range->sundays();
 
-        return DB::transaction(function () use ($dates): int {
+        $added = DB::transaction(function () use ($dates): int {
             $timestamps = ['created_at' => now(), 'updated_at' => now()];
             $added = RotaSunday::query()->insertOrIgnore(
                 array_map(static fn (string $date): array => ['date' => $date, ...$timestamps], $dates),
@@ -42,5 +46,11 @@ class AddRotaSundays
 
             return $added;
         });
+
+        if ($added > 0) {
+            $this->fillNotices->execute();
+        }
+
+        return $added;
     }
 }

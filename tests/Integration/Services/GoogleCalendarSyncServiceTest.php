@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Integration\Services;
 
+use App\Actions\FillRotaNotices;
 use App\Exceptions\CalendarSyncAlreadyRunning;
 use App\Models\CalendarEvent;
 use App\Models\CalendarSync;
@@ -500,6 +501,7 @@ class GoogleCalendarSyncServiceTest extends TestCase
         /** @var GoogleCalendarSyncService&Mockery\MockInterface $service */
         $service = Mockery::mock(GoogleCalendarSyncService::class, [
             app(PublicMeetingReadModelCache::class),
+            app(FillRotaNotices::class),
         ])
             ->makePartial()
             ->shouldAllowMockingProtectedMethods();

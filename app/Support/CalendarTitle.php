@@ -49,6 +49,15 @@ final class CalendarTitle
         return preg_match(self::UNCLEAR, $title) === 1;
     }
 
+    /** What the meeting is called, once the words that cancel it, a date and any reason are taken out. */
+    public static function withoutCancellation(string $title): string
+    {
+        $name = (string) preg_replace([self::REASON.'i', self::DATE.'i', '/\b(?:no|cancell?ed)\b/i', '/[(\[]\s*[)\]]/'], ' ', $title);
+        $name = (string) preg_replace(['/\s+/', '/^[\s\p{P}]+|[\s\p{P}]+$/u', '/\s(?:is|are)$/i'], [' ', '', ''], $name);
+
+        return trim($name);
+    }
+
     private static function words(string $text): string
     {
         return trim((string) preg_replace('/[^a-z0-9]+/', ' ', mb_strtolower($text)));

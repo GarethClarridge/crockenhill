@@ -41,9 +41,6 @@ class MeetingChangeNotices
     /** On Sundays, the UK hour when the evening service's notice moves on to the next Sunday. */
     private const int CHANGEOVER_HOUR = 20;
 
-    /** The sync runs every four hours. After this long without one, the calendar may have changed. */
-    private const int TRUSTED_SYNC_HOURS = 24;
-
     /** @var array<string, MeetingChangeNotice|null> */
     private array $notices = [];
 
@@ -75,7 +72,7 @@ class MeetingChangeNotices
 
         $now = CarbonImmutable::now('Europe/London');
         $sync = $this->sync ??= CalendarSync::query()->first();
-        if ($sync === null || $sync->synced_at->lt($now->subHours(self::TRUSTED_SYNC_HOURS))) {
+        if ($sync === null || $sync->synced_at->lt($now->subHours(CalendarSync::TRUSTED_HOURS))) {
             return null;
         }
 

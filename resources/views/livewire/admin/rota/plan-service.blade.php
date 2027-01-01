@@ -130,18 +130,7 @@
                     <x-card heading="History">
                         <details class="text-sm">
                             <summary class="min-h-11 cursor-pointer py-2">Last changed by {{ $history->first()->byline() }}</summary>
-                            <ol class="space-y-3">
-                                @foreach($history as $change)
-                                    <li wire:key="plan-change-{{ $change->id }}">
-                                        <p class="font-medium">{{ $change->byline() }}</p>
-                                        <ul>
-                                            @foreach($change->changes as $line)
-                                                <li>{{ $line['field'] }}: {{ $line['from'] ?? 'blank' }} → {{ $line['to'] ?? 'blank' }}</li>
-                                            @endforeach
-                                        </ul>
-                                    </li>
-                                @endforeach
-                            </ol>
+                            @include('livewire.admin.rota.partials.history-list')
                         </details>
                     </x-card>
                 @endif

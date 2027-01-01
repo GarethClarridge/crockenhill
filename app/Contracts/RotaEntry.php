@@ -25,6 +25,6 @@ interface RotaEntry
      */
     public function meaningsOfBlank(): array;
 
-    /** @return array{rota_sunday_id: int, rota_service_plan_id: int|null} */
+    /** @return array{rota_sunday_id: int, rota_service_plan_id: int|null, is_notice?: false} */
     public function changeKeys(): array;
 }

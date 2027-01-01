@@ -187,7 +187,7 @@ class PlanService extends Component
             'changedElsewhere' => $order->version !== $this->openedVersion,
             'hasUnsavedChanges' => $this->form->differsFrom($order),
             'email' => $emails->email($order),
-            'history' => RotaChange::query()->where($plan->changeKeys())->latest('id')->limit(50)->get(),
+            'history' => RotaChange::query()->with('operation')->where($plan->changeKeys())->latest('id')->limit(50)->get(),
             'rotaLink' => route('admin.rota.show', ['date' => $date, 'service' => $plan->service->value]),
         ])->layout('layouts.admin', ['title' => $title, 'heading' => $title]);
     }
