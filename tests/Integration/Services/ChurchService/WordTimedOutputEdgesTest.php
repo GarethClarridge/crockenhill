@@ -3287,6 +3287,80 @@ class WordTimedOutputEdgesTest extends TestCase
         }
     }
 
+    /**
+     * #1546: the closing Amen sounds for a little longer than it is timed, the next speaker waits for longer or shorter, and
+     * the decode is a tenth of a second out. The whole word stays in and the next speaker stays out.
+     */
+    #[Test]
+    public function a_spoken_end_keeps_its_last_word_as_its_sound_the_pause_and_the_timing_vary(): void
+    {
+        foreach ([2997.4, 2997.6, 2997.7] as $sounds) {
+            foreach ([0.5, 1.0, 2.5] as $pause) {
+                foreach ([-0.1, 0.0, 0.1] as $drift) {
+                    $end = $this->closingAmen($sounds, $sounds + $pause, $drift);
+                    $this->assertTrue($end >= $sounds - 0.001 && $end <= $sounds + $pause, "sounds to {$sounds}, pause {$pause} s, timed {$drift} s out: {$end}");
+                }
+            }
+        }
+
+        // The same unbroken sound, but the next speaker's word from 2997.4.
+        $this->assertEqualsWithDelta(2997.4, $this->closingAmen(2997.4, 2997.4, 0.0), 0.05);
+    }
+
+    private function closingAmen(float $sounds, float $next, float $drift): float
+    {
+        $log = $this->logWithCues([['start' => 2990.0, 'end' => 2996.2, 'text' => "Hear our prayer, and we ask it in Jesus' name."],
+            ['start' => 2996.9, 'end' => 2997.4, 'text' => 'Amen.'], ['start' => $next, 'end' => $next + 1.1, 'text' => 'Well, good morning.']]);
+        $this->withLevels($log, [[2996.2, 2996.9, -60.0], [$sounds, $next, -60.0], [$next + 1.1, $next + 4.0, -60.0]]);
+        $this->bankDrifted($log, 2997.4, $drift, [[2995.95, 2996.2, ' name.'], [2996.9, 2997.4, ' Amen.'], [$next, $next + 0.3, ' Well,'], [$next + 0.35, $next + 0.6, ' good'], [$next + 0.65, $next + 1.1, ' morning.']]);
+
+        return app(CueSafeExtractionPlan::class)->forSpans($log->fresh(), [['start_time' => 2100.0, 'end_time' => 2997.4]])['segments'][0]['end_time'];
+    }
+
+    /** #1546: as above, for the first word after another item's last sentence. */
+    #[Test]
+    public function a_spoken_start_keeps_its_first_word_as_the_pause_and_the_timing_vary(): void
+    {
+        foreach ([0.2, 0.4, 0.5, 0.6, 1.0, 2.5] as $pause) {
+            foreach ([-0.1, 0.0, 0.1] as $drift) {
+                $start = $this->goodMorning($pause, $drift, ['in', 'his', 'name.']);
+                $this->assertTrue($start >= 3000.0 - $pause - 0.001 && $start <= 3000.001, "pause {$pause} s, timed {$drift} s out: {$start}");
+            }
+        }
+
+        // The same sound and times, but the words before run on into it: the start goes back for the whole sentence.
+        $this->assertLessThanOrEqual(2998.6, $this->goodMorning(0.2, 0.0, ['and', 'so', 'we']));
+    }
+
+    /** @param array{0: string, 1: string, 2: string} $before The last words of the line before */
+    private function goodMorning(float $pause, float $drift, array $before): float
+    {
+        $previous = 3000.0 - $pause;
+        $log = $this->logWithCues([['start' => $previous - 6.0, 'end' => $previous, 'text' => 'We ask all this '.implode(' ', $before)],
+            ['start' => 3000.0, 'end' => 3001.4, 'text' => 'Good morning, everyone.'], ['start' => 3001.9, 'end' => 3009.0, 'text' => 'Please turn to the first chapter.']]);
+        $this->withLevels($log, [[$previous, 3000.0, -60.0]]);
+        $this->bankDrifted($log, 3000.0, $drift, [[$previous - 1.2, $previous - 0.9, ' '.$before[0]], [$previous - 0.85, $previous - 0.5, ' '.$before[1]], [$previous - 0.45, $previous, ' '.$before[2]],
+            [3000.0, 3000.3, ' Good'], [3000.35, 3000.8, ' morning,'], [3000.85, 3001.4, ' everyone.'], [3001.9, 3002.1, ' Please'], [3002.15, 3002.4, ' turn']]);
+
+        return app(CueSafeExtractionPlan::class)->forSpans($log->fresh(), [['start_time' => 3000.0, 'end_time' => 4200.0]])['segments'][0]['start_time'];
+    }
+
+    /**
+     * Words every decode around an edge times by the same amount out, each decode hearing only what its own window holds.
+     *
+     * @param  list<array{0: float, 1: float, 2: string}>  $words
+     */
+    private function bankDrifted(MediaProcessingLog $log, float $edge, float $drift, array $words): void
+    {
+        $evidence = app(OutputEdgeWordTimings::class);
+        foreach (array_filter([$evidence->timingWindow($evidence->cues($log), $edge, 5000.0), $evidence->leadInWindow($evidence->cues($log), $edge, 5000.0)]) as $window) {
+            $heard = array_values(array_filter(array_map(static fn (array $word): array => ['start' => round($word[0] + $drift, 3), 'end' => round($word[1] + $drift, 3), 'word' => $word[2]], $words),
+                static fn (array $word): bool => $word['start'] >= $window['start'] - 0.05 && $word['end'] <= $window['end'] + 0.05));
+            $identity = $evidence->identity($log, $window);
+            app(ServiceArtifactStorage::class)->putJson($log->processing_id, $evidence->kind($identity), ['identity' => $identity, 'words' => $heard, 'compute_seconds' => 1.0]);
+        }
+    }
+
     /** @param list<array{start: float, end: float, word: string}> $words */
     private function bankWindow(MediaProcessingLog $log, float $edge, array $words): void
     {

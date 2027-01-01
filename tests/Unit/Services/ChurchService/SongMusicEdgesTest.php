@@ -121,6 +121,96 @@ class SongMusicEdgesTest extends TestCase
         }
     }
 
+    /**
+     * #1546: the song plays on by itself after its last words. How long it is held, and short rests in it, decide nothing:
+     * the end comes after the last note and before the talking. The same notes are left out once they belong to someone else.
+     */
+    #[Test]
+    public function a_held_ending_stays_whole_across_its_length_and_its_rests(): void
+    {
+        foreach ([3.0, 4.0, 10.0, 20.0, 29.0] as $held) {
+            $talking = 5.0 * ceil((10.0 + $held) / 5.0);
+            $placed = $this->place($this->played('end', 10.0, [[0.0, 10.0 + $held]], 50, talkingFrom: $talking));
+            $this->assertNotNull($placed, "held {$held} s");
+            $this->assertBetween(10.0 + $held, $talking, $placed, "held {$held} s");
+        }
+
+        foreach ([0.3, 0.8, 1.0] as $rest) {
+            foreach ([7.0, 12.0, 16.5] as $at) {
+                $placed = $this->place($this->played('end', 5.0, [[0.0, $at], [$at + $rest, 19.0]], 30, talkingFrom: 20.0));
+                $this->assertBetween(19.0, 20.0, $placed ?? 5.0, "a rest of {$rest} s at {$at} s");
+            }
+        }
+
+        $talkedOver = $this->place($this->played('end', 5.0, [[0.0, 19.0]], 30, talkingFrom: 15.0));
+        $this->assertBetween(5.0, 15.0, $talkedOver ?? 5.0, 'Someone is talking from 15 s.');
+        $nextSong = [...$this->played('end', 10.0, [[0.0, 18.0], [22.0, 40.0]], 40, talkingFrom: 40.0), 'songs' => [[22.0, 60.0]]];
+        $this->assertBetween(10.0, 22.0, $this->place($nextSong) ?? 10.0, 'The music from 22 s is the next song.');
+    }
+
+    /** #1546: as above, for the music before the first words. */
+    #[Test]
+    public function an_introduction_stays_whole_across_its_length_and_its_rests(): void
+    {
+        foreach ([4.0, 8.0, 20.0, 45.0, 58.0] as $length) {
+            foreach ([-0.3, 0.0, 0.3] as $drift) {
+                $first = 70.0 - $length;
+                $placed = $this->place($this->played('start', 70.0 + $drift, [[$first, 90.0]], 90, talkingUntil: 5.0 * floor($first / 5.0)));
+                $this->assertBetween($first - 1.0, $first, $placed ?? 70.0 + $drift, "{$length} s long, start found {$drift} s off");
+            }
+        }
+
+        foreach ([0.5, 1.0] as $rest) {
+            foreach ([12.0, 20.0, 26.0] as $at) {
+                $placed = $this->place($this->played('start', 35.0, [[10.0, $at], [$at + $rest, 45.0]], 45, talkingUntil: 10.0));
+                $this->assertBetween(9.0, 10.0, $placed ?? 35.0, "a rest of {$rest} s at {$at} s");
+            }
+        }
+
+        $afterAnother = [...$this->played('start', 35.0, [[10.0, 45.0]], 45, talkingUntil: 10.0), 'songs' => [[1.0, 30.0]]];
+        $this->assertBetween(30.0, 35.0, $this->place($afterAnother) ?? 35.0, 'The music up to 30 s is the song before.');
+    }
+
+    /** #1546: a song may keep or lose silence beside it, but moving across either limit never costs a note. */
+    #[Test]
+    public function no_length_of_silence_beside_a_song_costs_it_a_note(): void
+    {
+        foreach ([1.0, 3.0, 5.0, 6.0, 6.4, 6.6, 7.0, 12.0] as $quiet) {
+            $end = $this->place([...$this->played('end', 12.0 + $quiet, [[0.0, 12.0]], 40, talkingFrom: 40.0),
+                'windows' => array_map(static fn (int $window): array => $window < 3 ? self::MUSIC : self::QUIET, range(0, 7))]);
+            $this->assertGreaterThanOrEqual(12.0, $end ?? 12.0 + $quiet, "{$quiet} s of silence after the song");
+
+            $start = $this->place([...$this->played('start', 10.0, [[10.0 + $quiet, 40.0]], 40),
+                'windows' => array_map(static fn (int $window): array => $window * 5 + 5 <= 10 + $quiet ? self::QUIET : self::MUSIC, range(0, 7))]);
+            $this->assertLessThanOrEqual(10.0 + $quiet, $start ?? 10.0, "{$quiet} s of silence before the song");
+        }
+    }
+
+    private const array MUSIC = [0.8, 0.01, 0, 0];
+
+    private const array TALKING = [0.01, 0.8, 0, 0];
+
+    private const array QUIET = [0.01, 0.01, 0, 0];
+
+    private function assertBetween(float $from, float $to, float $time, string $message): void
+    {
+        $this->assertTrue($time >= $from - 0.001 && $time <= $to + 0.001, "{$message}: {$time} is not in {$from}–{$to}");
+    }
+
+    /**
+     * An edge beside notes held over the given spans, with talking and no music outside the song.
+     *
+     * @param  list<array{0: float, 1: float}>  $held
+     * @return array<string, mixed>
+     */
+    private function played(string $edge, float $cut, array $held, int $seconds, float $talkingUntil = 0.0, float $talkingFrom = INF): array
+    {
+        return ['edge' => $edge, 'cut' => $cut, 'songs' => [], 'cues' => [],
+            'windows' => array_map(static fn (int $window): array => $window * 5 < $talkingUntil || $window * 5 >= $talkingFrom ? self::TALKING : self::MUSIC, range(0, intdiv($seconds, 5) - 1)),
+            'notes' => array_map(static fn (int $tenth): float => array_any($held, static fn (array $span): bool => $tenth / 10 >= $span[0] - 0.001 && $tenth / 10 < $span[1] - 0.001)
+                ? 12.0 + $tenth % 17 : 0.0, range(0, $seconds * 10 - 1))];
+    }
+
     /** @return iterable<string, array{array<string, mixed>}> */
     public static function approved(): iterable
     {
