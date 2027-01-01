@@ -199,10 +199,15 @@ class WeeklyMeetingCalendar
     {
         $sample = $past->concat($coming);
 
-        // A change from a later date is not normal until the meeting before it is over.
-        $current = $past->concat($coming->take(1))->map($this->slot(...));
-        $isSettled = $past->count() === self::PAST_SAMPLE && $coming->isNotEmpty() && $current->unique()->count() === 1;
-        $slot = $isSettled ? $this->mostCommon($current) : $this->mostCommon($sample->map($this->slot(...)));
+        // A change from a later date is not normal until the meeting before it is over. One of the last
+        // two dates may have been moved on its own, and so may the next one.
+        $next = $coming->first();
+        $pastSlots = $past->map($this->slot(...));
+        $isCurrent = $next !== null && $pastSlots->contains($this->slot($next)) && (
+            ($past->count() === self::PAST_SAMPLE && $pastSlots->unique()->count() === 1)
+            || $this->seriesSlots[(string) $next->seriesId(sinceSplit: true)] === $this->slot($next)
+        );
+        $slot = $isCurrent ? $this->slot($next) : $this->mostCommon($sample->map($this->slot(...)));
         $atSlot = $sample->filter(fn (CalendarEvent $event): bool => $this->slot($event) === $slot);
         if ($atSlot->count() < 2) {
             return null;

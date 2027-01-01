@@ -135,12 +135,15 @@ class NormalMeetingTimes
     private function hasFinished(string $slug): bool
     {
         $sync = CalendarSync::query()->first();
+        // Google adds "_" and the date to the ID of each date in a series.
+        $series = CalendarEvent::query()->where('meeting_slug', $slug)->where('google_event_id', 'like', '%\_%');
 
         return $sync !== null
             && ($sync->failed_dates ?? []) === []
             && CalendarEvent::query()->upcoming()->exists()
-            // Google adds "_" and the date to the ID of each date in a series.
-            && CalendarEvent::query()->where('meeting_slug', $slug)->where('google_event_id', 'like', '%\_%')->exists();
+            && $series->clone()->exists()
+            // With only one date to come, its normal time is not known, but it has not finished.
+            && $series->clone()->upcoming()->confirmed()->doesntExist();
     }
 
     private function now(): CarbonImmutable

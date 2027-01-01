@@ -126,6 +126,31 @@ class NormalMeetingTimesTest extends TestCase
     }
 
     #[Test]
+    public function a_moved_week_before_a_change_does_not_bring_the_change_forward(): void
+    {
+        $this->weekly('baby-talk', '2026-11-04', '09:30', ['2027-01-06' => '2027-01-07 14:00'], weeks: 11);
+        $this->weekly('baby-talk', '2027-01-21', '10:00', id: 'newseries');
+
+        $this->assertSame(['Wednesdays, 9:30am'], $this->lines('baby-talk'));
+    }
+
+    #[Test]
+    public function two_weeks_moved_to_the_same_time_do_not_change_the_normal_one(): void
+    {
+        $this->weekly('baby-talk', '2026-12-02', '09:30', ['2027-01-06' => '2027-01-07 14:00', '2027-01-13' => '2027-01-14 14:00']);
+
+        $this->assertSame(['Wednesdays, 9:30am'], $this->lines('baby-talk'));
+    }
+
+    #[Test]
+    public function a_series_with_one_date_known_keeps_what_is_typed(): void
+    {
+        $this->weekly('baby-talk', '2027-01-13', '09:30', weeks: 1);
+
+        $this->assertSame(['Old day, 9:15am'], $this->lines('baby-talk'));
+    }
+
+    #[Test]
     public function a_series_with_nothing_to_come_gives_no_day_or_time(): void
     {
         $this->weekly('baby-talk', '2026-08-05', '09:30', weeks: 6);
