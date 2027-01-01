@@ -3886,7 +3886,7 @@ minutes in). #1561 widens both; not built.
 
 #### 9. The big re-cut, planned again (2026-12-30)
 
-**Not started. Nothing was cut, paid for or published to make this plan.** It replaces the group sizes, order and estimates of parts 4 and 6. Listening
+**Baseline from 30 December.** It replaces the group sizes, order and estimates of parts 4 and 6. Listening
 answers and rulings there still stand. All 459 current whole-service recordings were planned on `7d64ef916` and each planned cut
 was compared with the finished one. Times within 0.05 s count as the same.
 
@@ -3895,12 +3895,26 @@ was compared with the finished one. Times within 0.05 s count as the same.
 | Work | Size | State |
 |---|---|---|
 | New runs from better sources (groups A, B and F) | 51: 50 replacements and Carols by Candlelight (20 December 2020) | 37 held for the Takeout (below). Of all 51, five old runs refuse to be replaced (below) |
-| Sermons cut again from the same source | 86, by more than a quarter of a second | Ready. 33 of them may be held for badly timed words (#1561) |
+| Sermons cut again from the same source | 89, by more than a quarter of a second | 34 of them may be held for badly timed words (#1561) |
 | Songs and talks cut again | 397 songs and 90 talks, on 177 recordings | Ready. 283 of the songs start later |
 | Sermons that can't be planned yet | 62 | Their words or their ending beside a song haven't been read. Known after step 1 |
 
 The sermon and clip work is on 198 recordings altogether. `sections:recut` keeps a clip only if its planned cut is unchanged, so
-songs that move because a rule changed are included. It may also make clips that don't exist yet: up to 155 songs and 31 talks.
+songs that move because a rule changed are included. It may also make clips that don't exist yet: up to 154 songs and 31 talks.
+
+**Reading starts and muted songs (31 December).** These changes apply to the remaining work, including another cut of 1250 from the middle group.
+The counts above include the new decisions. They are totals for the planned batch, before subtracting work already done.
+
+- Re-cut **1295, 1306 and 1329**. Their final starts are 1831.74 s, 1381.74 s and 1840.89 s respectively.
+  On 1295 the reader now starts just 0.64 s earlier than in the finished file. On 1329 the reader repeats Luke 24 verses 1–12.
+- Include **965, 1218 and 1250** subject to the existing word timing checks (#1561). Check both the first and third readings on 1250.
+  The reader must repeat the complete reference before an announcement naming it can be dropped.
+- Keep **1268 and 1271** in the failed group and **1272** with the unapplied answers. Use the updated reading starts when those holds clear.
+- Retire four unpublished clips after backup and a fresh publication check. On **1377** retire section 4780, on **18423** sections 335931
+  and 335936, and on **32792** section 504790. Include 32792 even though it belongs to the earlier five. Keep the songs in the service records.
+  Skip extraction for **1138** section 2124 and **1198** section 499505. Neither has a clip.
+- The local batch lists use `handover-and-muted.json` for these nine sermon plans and six song decisions. Rebuild that input when the
+  evidence changes. Keep the retirement work separate from sermon re-cuts and respect the existing holds.
 
 **Added for their sound (30 December).** Speech is now levelled and words lost to noise removal are put back (#1544), but that does not move a cut, so
 nothing would re-cut a recording for it. 205 finished recordings whose cut is unmoved, or moves a quarter of a second or less, were compared with their
@@ -3920,6 +3934,14 @@ The scan can miss losses under about five seconds and voices too faint for the t
 - 43 recordings whose saved answers aren't in their sections. They refuse a sermon re-cut until `historic-import:rerun-recompose`
   has run. 41 are finished recordings, with 81 songs and 18 talks that would move. Recompose them after the batch, except 942-style hand edits (X7).
 - 51 recordings that failed or stopped. They belong to the review queue (#1407).
+
+**Takeout review and source decision (G36, maintainer, 31 December).** The Takeout has been recovered and compared; the checklist below records the original request, not outstanding download work. Where the stream covers the whole service, use it alone; do not join camera speech merely to prefer the camera. Mend only 5 June 2022, 19 November 2023, 5 and 12 May, 2 June, 1 and 15 September and 27 October 2024, 6 April and 1 June 2025, using camera across the stream skips. The pilots are 1 September 2024 (run 1140, mend) and 20 July 2025 (stream alone). Full service coverage, words, sound synchronisation and song transitions still need verification; sound-level matching does not prove them. The one-file-per-service importer constraint remains. A draft manifest and practice importer run precede release, but neither is authorised now.
+
+**Pilot listening answers (1 January 2027).** The maintainer listened to both joins and two restored speech passages in the 1 September 2024 mended pilot, and to the opening, a song, sermon and ending of the 20 July 2025 stream: **all eight samples were OK**. On 20 July the opening is during background music before the service, which is normal. The ending cuts off during the handover to communion, also normal. The last line before that handover is hard to hear and will probably be cut; that is an observation, not a settled cut boundary. These answers accept the samples, not unlistened parts or the complete service coverage and transitions.
+
+The 1 September pilot uses stream until 1993.467 s, camera `11-01.mkv` from 101.500 to 1790.200 s, then stream from 3666.467 s. Its two joins were selected from waveform matches at quiet points; the camera span restores about 15.7 s relative to the stream. The 3978.766 s output decoded fully without errors. Sampled output audio matched its sources on both sides of the joins and in a restored passage; source and output picture frames were compared at the joins. The file is `/Volumes/Sonnics/recovery-pilot-20240901-20261231/2024-09-01-mended.mp4` (1,327,302,473 bytes); the eight listening clips and working evidence are in `storage/scratch/source-audit-20261230/pilot-20240901-work/`. Rendering took 4m26s and full decode 50s. The exact peak disk use was not measured. No other mend, import, importer practice run, dispatch, retirement or release was authorised by the listening answers.
+
+The Takeout wait under G34 ends for 12 November 2023 and 29 March 2026 because it adds nothing useful; that does not authorise processing. Review 4 May 2025 separately: the stream stops at 10:57 but may supply a song after the 10:30 camera ends. The 19 December 2021 evening carols have no new copy: the candidate is the morning service. The priority 4 2020 files give no established improvement. Check possible lost song time on 14 January 2024 (stream 2156–2302 s, about 6 s) and 5 May 2024 (1322–1533 s, about 3 s), without camera corroboration. The 18 August 2024 stream appears to cover 10:30–11:26, subject to content checks. Evidence and corrected service matrix: `storage/scratch/source-audit-20261230/`; dense and whole sound-level review in `claude-review-20261231/`.
 
 **Held until the new Takeout arrives (G34, maintainer, 30 December)**
 
@@ -3941,8 +3963,7 @@ What the Takeout should supply, in download order (75 services, about 290 GB at 
 - [ ] Download in groups to a new folder on a drive, never into `Services/`. On 30 December Staging had 145 GB free and Sonnics 69 GB, so all 75 do not fit
   at once. Google's links last about seven days. The export was ordered in 1 GB batches; most of these videos are larger, so it may need ordering again.
 - [ ] Check each download: whole service, resolution, sound, and words skipped where the stream dropped.
-- [ ] Build one mended file a service, camera for speech and YouTube for songs, as for group B. The importer refuses two entries for one service.
-  `BetterSermonRecording` ranks by height and then bitrate, so it would wrongly prefer YouTube's re-encoded copy to the camera's original.
+- [ ] Select one file per service under G36 above. The importer refuses two entries for one service.
 - [ ] Add the files to the draft manifest, repeat the importer's practice run, then ask before releasing the hold.
 
 **Not decided:** three of the 14 use a Studio copy in their mended file (17 May 2020, 27 October 2024 and 6 April 2025). Running them now may mean running them again.
@@ -3957,8 +3978,8 @@ Lists: `storage/scratch/source-audit-20261230/` (`takeout-wanted.csv`, `sources-
 2. **Space.** Staging has 145 GB free. The better sources need about 53 GB of working copies, and the importer keeps 20 GB clear. Re-cuts leave
    the old files in place. A rough total with every old file kept is 135 GB, so the batch may not fit in one go. Check after each stage; deleting
    old copies needs the maintainer's yes.
-3. **Changes to content, not only edges.** Compare with the finished file before accepting: 936, 942, 989, 1230, 1265, 1270, 1295, 1312, 1318,
-   1322, 1325, 1338, 1339, 1360. Run 942 no longer loses its closing prayer: its plan now ends where the finished file does. 1270 would lose
+3. **Changes to content, not only edges.** Compare with the finished file before accepting: 936, 942, 965, 989, 1218, 1230, 1250, 1265, 1270, 1306,
+   1312, 1318, 1322, 1325, 1329, 1338, 1339, 1360. Run 942 no longer loses its closing prayer: its plan now ends where the finished file does. 1270 would lose
    five minutes and must not be cut until that is explained.
 
 **Order**
@@ -4004,7 +4025,7 @@ Lists: `storage/scratch/source-audit-20261230/` (`takeout-wanted.csv`, `sources-
 |---|---|---|
 | Evidence | about 6 h | November's rate |
 | 51 new runs | 22 to 29 h; about 6 to 8 h of it for the 14 not held | the trial of six |
-| 86 to 148 sermons | about 8 to 13 h four at a time; 26 to 44 h one at a time | Four: timed on 30 December, below. One: 18 minutes each, from one sermon |
+| 89 to 151 sermons | about 8 to 13 h four at a time; 27 to 45 h one at a time | Four: timed on 30 December, below. One: 18 minutes each, from one sermon |
 | About 490 clips | about 6 h | 13 minutes for 19 songs in October |
 
 **Timed 30 December, real code with video, sermons of about 27 minutes:** one alone took 12 min 50 s, about 10 of them on sound, which uses one processor core.
@@ -4014,7 +4035,7 @@ batch's sermons average nearer 30 minutes. New runs and clips were not timed thi
 **Cut the middle group's sermons six at a time,** and compare the times with these estimates; go back to four if six is no quicker. Six is untested. The limit is
 the video encoder, which takes two at a time (set in October; leave it) and works out at a little over 2 minutes a sermon however many are running. Sound barely
 slowed with four at once, and memory is not a limit. In a steady queue, where one sermon's sound runs while others encode, the estimate is about 3½ minutes a
-sermon with four and 2½ with six: 5 to 9 hours against 4 to 6 for the 86 to 148 sermons, cutting only. Eight or more should gain little: the load already
+sermon with four and 2½ with six: 5 to 9 hours against 4 to 6 for the 89 to 151 sermons, cutting only. Eight or more should gain little: the load already
 touched 10, the number of cores, with four. The historic FFmpeg queue has one worker today, so set it to six first (`HISTORIC_MEDIA_WORKERS_FFMPEG`).
 
 That is about 42 to 54 hours of the Mac running with sermons cut four at a time, or 60 to 85 one at a time. Model calls should come to under $2: $0.73 to $0.97 for the new runs, and

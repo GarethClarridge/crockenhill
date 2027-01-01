@@ -1,6 +1,7 @@
 # Audio-Only Service Runs for the 2003–2013 Recordings
 
 **Date:** 2026-11-17 · **Revised:** 2026-11-19, after the implementation review (§13).
+**Status (12-31): new source discovery.** The old CBC drive contains candidates for 70 additional occasions and lossless tape transfers; reconcile the source census before the deferred audio-only rollout (see 12-31 handoff below). No dispatch or release authorised.
 **Status (12-20): deferred (register G21).** Stage D was never dispatched; only the held-out selection exists
 (`stage-d/`). The archive is not part of the historic import. When it runs, it is its own operation on the then-current
 revision, held-out set first, under §15.3. Earlier status lines are dated evidence.
@@ -3209,3 +3210,50 @@ The largest moves (`trace/FINDINGS-composition-trace.md`) are not composition ch
   Heard on https://claude.ai/artifact/9iXGGijUQBjav4qi9bFQpw (nine: the four that moved away from a ruling, 1219 ruled
   earlier, the four largest moves): new better 4 (1304 → 1320.1, 1219 −4.0 s, 1242 −3.2 s, 18426 −8.7 s), either 5,
   worse 0. Banked as `song-end-line-listening-20261201`.
+
+
+## 2026-12-31 — CBC drive source-recovery handoff
+
+The newly discovered old church backup (`/Volumes/CBC drive/CBC Audio`, NTFS read-only on the Mac) must be reconciled
+with the existing source census **before** stage D. This changes the input inventory, not the weekly processing rules,
+and does not lift the G21 deferral.
+
+### Evidence and limits
+
+- Inventory: 918 MP3s and 772 WAVs (1,690 files, approximately 214.6 GiB in total).
+- All 808 existing archive MP3 SHA-256 digests matched files on the drive. Those exact duplicates need not be ingested
+  again. There are 110 additional MP3 hashes; 70 match 70 date/service occasions absent from the 808-row census
+  (42 in 2010, 13 in 2008, 9 in 2007, 4 in 2006, one each in 2004 and 2005). Their headers are readable and
+  durations total 49.19 hours (20.5–75.2 minutes). One is explicitly named `125b - FAULTY.mp3`; hold it for review.
+- Of the other 40 MP3s, 16 match existing tape codes (possible alternative digitisation), 13 match existing occasions
+  with a different tape/continuation code, and 11 are undated or nonstandard material, including special events.
+  Do not silently treat these as duplicates or sermons.
+- 55 of the 70 candidate occasions have 56 corresponding WAVs (44.1 kHz, 16-bit PCM). Fifteen WAV versions run
+  more than 30 seconds longer than the MP3; for example `267b.wav` runs about 70.7 minutes versus 32.9 minutes.
+  This is a promising source of additional service material, not proof of completeness or superior audio.
+- Initial preservation set: 70 MP3s (~2.62 GiB) plus 56 WAVs (~17.75 GiB), ~20.37 GiB. Keep the original drive intact;
+  the other WAVs may be useful as alternative masters even for the existing 808 files.
+
+Evidence (local scratch, not a published catalogue): `storage/scratch/source-audit-20261230/cbc-audio-mp3-hash-audit.json`,
+`cbc-unmatched-mp3-review.json`, `cbc-unmatched-audio-review-20261231.csv`; cross-referenced against
+`storage/scratch/TapeIndex.csv` and `q6q7-20261118/all808.jsonl`. The counts are based on hashes, tape-code/occasion
+matching and ffprobe, not listening or full decode. No new audio has been imported.
+
+### Recovery and acceptance
+
+1. Preserve the candidate sources in a separate recovery area with original relative paths, byte counts and SHA-256
+   receipts; verify the copied bytes against the original. Retain the old disk and all originals (including unmatched
+   WAVs) until the source catalogue and copies are independently verified. Do not reformat the drive.
+2. Reconcile the 70 absent occasions against the live/production sermon census and tape index, checking dates,
+   service, titles, preachers, continuations and distinct talks. Investigate the other 40 with the identity rules in
+   §4.1 and Q7; keep ambiguous matches on hold. This is not a claim that 70 new sermons are ready.
+3. For each available lossless master, compare the WAV and corresponding MP3 by decoded duration, silence/dropouts,
+   audio quality and aligned speech/service contents. Prefer the original PCM only when it preserves at least the
+   usable coverage and quality of the incumbent; recover extra usable sections where present. Record any joins,
+   alternative transfers, source hashes and the selected source in the manifest. Check the explicitly faulty tape.
+4. Update the held-out selection and total source census before the separate deferred audio-only operation. Re-run
+   §15.3's held-out acceptance with examples of a newly recovered occasion, a longer lossless master, a continuation
+   and a faulty source; use the current weekly pipeline, not special historic processing rules.
+5. Prepare a reviewable manifest of genuinely new services, improved alternatives, unchanged incumbents and held
+   cases; retain the current public audio. No processing dispatch, production import or publication until the
+   existing review/release gates and operator approval are satisfied.
