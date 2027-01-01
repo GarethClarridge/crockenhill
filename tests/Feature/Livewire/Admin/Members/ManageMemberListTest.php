@@ -292,6 +292,7 @@ class ManageMemberListTest extends TestCase
     #[Test]
     public function the_account_form_shows_and_settles_an_advance_admin(): void
     {
+        Notification::fake();
         $entry = MemberEmail::factory()->create(['email' => 'early@example.com', 'make_admin' => true]);
         $user = User::factory()->create(['email' => 'early@example.com', 'email_verified_at' => null]);
 
