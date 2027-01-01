@@ -1337,8 +1337,8 @@ class WordTimedOutputEdgesTest extends TestCase
     }
 
     /**
-     * Opening sentences that only thank or invite a reader are left out where a pause follows them (K22). A sentence that also
-     * names or explains the passage is kept whole, with everything before it.
+     * Opening sentences that only thank or invite a reader are left out where a pause follows them (K22). Keep a passage
+     * introduction unless the reader repeats the complete reference after a long pause.
      *
      * @param  list<array{float, float, string}>  $lines
      */
@@ -1368,6 +1368,75 @@ class WordTimedOutputEdgesTest extends TestCase
         ), $reading];
 
         return [
+            '1329 reader repeats the whole range across cues' => [[
+                [3000.0, 3002.0, 'Joanne is going to come and do our Bible reading.'],
+                [3002.0, 3005.0, "It's from Luke chapter 24, verses 1 to 12. Luke chapter 24, verses 1 to 12."],
+                [3015.0, 3017.0, 'Okay, so Luke chapter 24,'],
+                [3017.0, 3020.0, 'verses 1 to 12.'],
+            ], true],
+            'chapter repeated without chapter label' => [[
+                [3000.0, 3003.0, 'Lisa is going to read Job chapter 31.'],
+                [3015.0, 3020.0, 'Job 31.'],
+            ], true],
+            '1250 first reading names the same book twice' => [[
+                [3000.0, 3004.0, "And we're going to have the first of three readings from the book of Job. Naomi Fernando is going to come and do the first reading, is that right? Job chapter 29."],
+                [3015.0, 3020.0, 'Job chapter 29.'],
+            ], true],
+            '1272 book and chapter in separate clauses' => [[
+                [3000.0, 3004.0, "Lisa is going to continue reading for the book of Job, and she's going to read chapter 5 to us."],
+                [3015.0, 3020.0, 'Job chapter 5.'],
+            ], true],
+            'another book in a separate clause' => [[
+                [3000.0, 3004.0, 'Lisa is going to read from the book of Job. John chapter 5.'],
+                [3015.0, 3020.0, 'John chapter 5.'],
+            ], false],
+            '1250 reference after the handover' => [[
+                [3000.0, 3004.0, "We're going to have one more chapter read to us. And Lisa is going to do that. Job chapter 31."],
+                [3015.0, 3020.0, 'Job 31.'],
+            ], true],
+            'reader gives the first verse as well' => [[
+                [3000.0, 3003.0, "I've asked Dennis to do the Bible reading, which is from John chapter 15."],
+                [3015.0, 3020.0, 'This is John chapter 15, verse 1.'],
+            ], true],
+            'reader does not repeat a second reference' => [[
+                [3000.0, 3003.0, 'Lisa is going to read Job chapter 31 and Psalm 2.'],
+                [3015.0, 3020.0, 'Job chapter 31.'],
+            ], false],
+            'reader mentions the passage only in passing' => [[
+                [3000.0, 3003.0, 'Lisa is going to read Job chapter 31.'],
+                [3015.0, 3020.0, 'Before we turn to Job chapter 31, let us pray.'],
+            ], false],
+            'reader omits the last verse' => [[
+                [3000.0, 3003.0, 'Lisa is going to read Luke chapter 24, verses 1 to 12.'],
+                [3015.0, 3020.0, 'Luke 24 verse 1.'],
+            ], false],
+            'different numbered book' => [[
+                [3000.0, 3003.0, 'Lisa is going to read 1 Peter chapter 2.'],
+                [3015.0, 3020.0, '2 Peter chapter 2.'],
+            ], false],
+            'reader omits a chapter' => [[
+                [3000.0, 3003.0, 'Sue is going to read Genesis chapter 1 and 2.'],
+                [3015.0, 3020.0, 'Genesis 1, verse 26.'],
+            ], false],
+            'explanation stays even with a repeat' => [[
+                [3000.0, 3003.0, 'Lisa is going to read Job chapter 31 about justice.'],
+                [3015.0, 3020.0, 'Job chapter 31.'],
+            ], false],
+            'a short pause before a repeat' => [[
+                [3000.0, 3013.0, 'Lisa is going to read Job chapter 31.'],
+                [3015.0, 3020.0, 'Job chapter 31.'],
+            ], false],
+            '1295 missing stop before the reader names Matthew' => [[
+                [3000.0, 3004.0, "I've asked Owen if he will please to come and bring the Bible reading to us thank you"],
+                [3015.0, 3020.0, 'The Bible reading today is from Matthew chapter 6.'],
+            ], true],
+            '1306 Peter invited without a stop' => [[
+                [2995.0, 3000.74, 'Which never has happened in me'],
+                [3000.13, 3001.5, 'Good Please be seated'],
+                [3002.0, 3009.3, "And I've asked Peter this morning if he will please So Peter Claridge to come and do the Bible reading for us Thank you Peter"],
+                [3015.0, 3020.0, 'We have two readings, both on the same page.'],
+            ], true],
+            'no stop before a continuation naming the passage' => [$opening("I've asked Owen to do the reading", 'from Matthew chapter 6.'), false],
             'an invitation and thanks' => [$opening("I've asked John to come and do the Bible reading this morning.", 'Thank you, John.'), true],
             'an aside in the invitation' => [$opening("Well, I didn't want to let Dennis off the hook,", "so I've asked him to come and do the Bible reading.", 'Thank you, Dennis.'), true],
             'thanks to the last person first' => [$opening('Thank you Laurie.', 'Jade is going to come up to the front now and read', "from God's word to us.", 'Thank you Jade.'), true],

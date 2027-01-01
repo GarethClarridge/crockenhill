@@ -68,7 +68,7 @@ class DeadFeedInsideSection
         }
 
         $samples = $this->rmsAnalysisService->extractRmsData($rmsLogContent);
-        $dropouts = $this->runsOf($samples, fn (float $level): bool => $level <= self::DROPOUT_LEVEL_DB, self::MINIMUM_SECONDS);
+        $dropouts = $this->dropoutRuns($samples);
 
         if ($dropouts === []) {
             return $structure;
@@ -108,8 +108,17 @@ class DeadFeedInsideSection
      */
     public function dropouts(string $rmsLogContent): array
     {
+        return $this->dropoutRuns($this->rmsAnalysisService->extractRmsData($rmsLogContent));
+    }
+
+    /**
+     * @param  list<array{time: float, rms: float}>  $samples
+     * @return list<array{0: float, 1: float}>
+     */
+    public function dropoutRuns(array $samples): array
+    {
         return $this->runsOf(
-            $this->rmsAnalysisService->extractRmsData($rmsLogContent),
+            $samples,
             fn (float $level): bool => $level <= self::DROPOUT_LEVEL_DB,
             self::MINIMUM_SECONDS,
         );

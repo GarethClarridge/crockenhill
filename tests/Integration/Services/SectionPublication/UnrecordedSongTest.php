@@ -60,6 +60,42 @@ class UnrecordedSongTest extends TestCase
         $this->assertFalse(app(SongPublicationHandler::class)->isEligible($section));
     }
 
+    #[Test]
+    public function a_muted_song_with_live_audio_at_both_ends_makes_no_clip(): void
+    {
+        $section = $this->song(start: 100.0, end: 318.0, recordingEnd: 500.0, music: 0.01, zeros: [117.0, 310.0]);
+
+        $this->assertSame('feed_muted', app(UnrecordedSong::class)->observe($section)['reason'] ?? null);
+        $this->assertFalse(app(SongPublicationHandler::class)->isEligible($section));
+    }
+
+    #[Test]
+    public function a_partial_dropout_leaves_a_possible_unaccompanied_song_for_review(): void
+    {
+        $section = $this->song(start: 100.0, end: 318.0, recordingEnd: 500.0, music: 0.01, zeros: [117.0, 160.0]);
+
+        $this->assertNull(app(UnrecordedSong::class)->observe($section));
+    }
+
+    #[Test]
+    public function a_brief_music_window_before_a_sustained_dropout_does_not_make_a_song_clip(): void
+    {
+        $section = $this->song(start: 100.0, end: 300.0, recordingEnd: 500.0, music: 0.8,
+            zeros: [125.0, 295.0], musicEnd: 105.0, dropoutLevel: '-90.0');
+
+        $this->assertSame('feed_muted', app(UnrecordedSong::class)->observe($section)['reason'] ?? null);
+        $this->assertFalse(app(SongPublicationHandler::class)->isEligible($section));
+    }
+
+    #[Test]
+    public function a_recorded_verse_before_a_long_dropout_stays_for_review(): void
+    {
+        $section = $this->song(start: 100.0, end: 300.0, recordingEnd: 500.0, music: 0.8,
+            zeros: [140.0, 300.0], musicEnd: 140.0);
+
+        $this->assertNull(app(UnrecordedSong::class)->observe($section));
+    }
+
     /** 1252's "Happy Birthday": no music to the classifier, but sung, and the service goes on. */
     #[Test]
     public function a_song_without_music_the_service_continues_after_keeps_its_clip(): void
@@ -267,11 +303,11 @@ class UnrecordedSongTest extends TestCase
 
     /**
      * A confirmed song section with a timeline scoring `$music` over it (none when null) and live
-     * audio at −40 dB to the recording's end, except digital zero over `$zeros`.
+     * audio at −40 dB to the recording's end, except a dropout over `$zeros`.
      *
      * @param  array{0: float, 1: float}|null  $zeros
      */
-    private function song(float $start, float $end, float $recordingEnd, ?float $music, ?array $zeros = null): ServiceSection
+    private function song(float $start, float $end, float $recordingEnd, ?float $music, ?array $zeros = null, ?float $musicEnd = null, string $dropoutLevel = '-inf'): ServiceSection
     {
         $churchService = ChurchService::factory()->create(['date' => '2021-05-02']);
         $item = ChurchServiceItem::factory()->create([
@@ -284,7 +320,7 @@ class UnrecordedSongTest extends TestCase
         for ($time = 0.0; $time <= $recordingEnd; $time += 0.5) {
             $zero = $zeros !== null && $time >= $zeros[0] && $time < $zeros[1];
             $lines[] = sprintf('pts_time:%.3f', $time);
-            $lines[] = $zero ? 'lavfi.astats.Overall.RMS_level=-inf' : 'lavfi.astats.Overall.RMS_level=-40.0';
+            $lines[] = $zero ? 'lavfi.astats.Overall.RMS_level='.$dropoutLevel : 'lavfi.astats.Overall.RMS_level=-40.0';
         }
         $rmsPath = 'service-transcripts/test-'.$log->processing_id.'.rms.json';
         Storage::disk('local')->put($rmsPath, implode("\n", $lines));
@@ -292,7 +328,7 @@ class UnrecordedSongTest extends TestCase
 
         if ($music !== null) {
             $timelinePath = 'service-transcripts/test-'.$log->processing_id.'.classes.json';
-            Storage::disk('local')->put($timelinePath, AudioTimelineFixture::json([[0, $start, 0.02, 0.85], [$start, $end, $music, 0.9], [$end, $recordingEnd, 0.02, 0.85]], $recordingEnd));
+            Storage::disk('local')->put($timelinePath, AudioTimelineFixture::json([[0, $start, 0.02, 0.85], [$start, $musicEnd ?? $end, $music, 0.9], [$end, $recordingEnd, 0.02, 0.85]], $recordingEnd));
             $log->forceFill(['audio_timeline_path' => $timelinePath])->save();
         }
 
