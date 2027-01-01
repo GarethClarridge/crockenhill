@@ -107,7 +107,7 @@ class AdminLivewireComponentsUseTraitTest extends TestCase
     private const array ACTIONS = [
         EditCalendarEvent::class => ['changes' => ['save']],
         ListCalendarEvents::class => ['changes' => ['categorize', 'syncCalendar']],
-        AddToService::class => ['changes' => ['importPlan'], 'display' => ['resetEmailForm']],
+        AddToService::class => ['changes' => ['importPlan'], 'display' => ['resetEmailForm', 'updatedFile']],
         EditsPlannedItems::class => [
             'changes' => ['save'],
             'display' => ['addItem', 'removeItem', 'moveItemUp', 'moveItemDown', 'selectSong', 'updatedFormItems'],

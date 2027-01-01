@@ -84,6 +84,17 @@ class OpenLpServiceParser
         }
 
         $identity = $uploadIdentity ?? $embeddedIdentity;
+
+        // A file renamed without a service keeps the one saved inside the archive.
+        if (
+            $identity['slot_known'] === false
+            && $embeddedIdentity !== null
+            && $embeddedIdentity['slot_known'] === true
+            && $embeddedIdentity['date'] === $identity['date']
+        ) {
+            $identity = $embeddedIdentity;
+        }
+
         $parseMethod = $uploadIdentity !== null ? 'upload_filename' : 'embedded_filename';
         $confidence = $uploadIdentity !== null ? 1.0 : 0.8;
 
@@ -96,7 +107,10 @@ class OpenLpServiceParser
 
         if ($uploadIdentity !== null && $embeddedIdentity !== null) {
             $dateDisagrees = $uploadIdentity['date'] !== $embeddedIdentity['date'];
-            $serviceDisagrees = $embeddedIdentity['slot_known'] === true
+            // A save time is weaker than a service named in the upload filename.
+            $serviceDisagrees = $uploadIdentity['slot_known'] === true
+                && $embeddedIdentity['slot_known'] === true
+                && $embeddedIdentity['from_time'] === false
                 && $uploadIdentity['service'] !== $embeddedIdentity['service'];
 
             if ($dateDisagrees || $serviceDisagrees) {
@@ -107,7 +121,7 @@ class OpenLpServiceParser
         }
 
         if ($identity['slot_known'] === false) {
-            $warnings[] = 'Service slot was not detected in filename and defaulted to other.';
+            $warnings[] = 'The filename does not say which service this is.';
             $confidence -= 0.15;
         }
 
@@ -120,6 +134,7 @@ class OpenLpServiceParser
             service: $identity['service'],
             items: $this->extractItems($decoded),
             needsReview: $needsReview,
+            serviceKnown: $identity['slot_known'],
             importMetadata: [
                 'confidence_score' => $confidence,
                 'parse_method' => $parseMethod,
@@ -249,7 +264,10 @@ class OpenLpServiceParser
     }
 
     /**
-     * @return array{date: string, service: SermonService, slot_known: bool}|null
+     * `slot_known` false means the service is `Other` for want of anything
+     * better. Nothing may be saved under it until a person has chosen.
+     *
+     * @return array{date: string, service: SermonService, slot_known: bool, from_time: bool}|null
      */
     public function identityFromFilename(string $filename): ?array
     {
@@ -265,11 +283,21 @@ class OpenLpServiceParser
         }
 
         [$service, $slotKnown] = $this->inferService($stem);
+        $fromTime = false;
+
+        if (! $slotKnown) {
+            $timed = $this->inferServiceFromSaveTime($stem, $date);
+
+            if ($timed !== null) {
+                [$service, $slotKnown, $fromTime] = [$timed, true, true];
+            }
+        }
 
         return [
             'date' => $date,
             'service' => $service,
             'slot_known' => $slotKnown,
+            'from_time' => $fromTime,
         ];
     }
 
@@ -332,6 +360,32 @@ class OpenLpServiceParser
         }
 
         return [SermonService::Other, false];
+    }
+
+    /**
+     * OpenLP on the church PC names a file `Service 2026-10-11 10-14`. The time
+     * is when the file was saved, not when the service began, so only a save on
+     * a Sunday close to a service answers the question. A save on another day,
+     * in the afternoon between services, or late at night may be for a service
+     * still to come, and is left for a person to decide.
+     */
+    private function inferServiceFromSaveTime(string $stem, string $date): ?SermonService
+    {
+        if (preg_match('/\d{4}-\d{2}-\d{2}[ _]+([01]\d|2[0-3])-[0-5]\d(?!\d)/', $stem, $matches) !== 1) {
+            return null;
+        }
+
+        if ((new DateTimeImmutable($date))->format('N') !== '7') {
+            return null;
+        }
+
+        $hour = (int) $matches[1];
+
+        return match (true) {
+            $hour >= 7 && $hour < 13 => SermonService::Morning,
+            $hour >= 17 && $hour < 22 => SermonService::Evening,
+            default => null,
+        };
     }
 
     private function normaliseDate(string $date): ?string
@@ -408,7 +462,7 @@ class OpenLpServiceParser
     }
 
     /**
-     * @param  array{date: string, service: SermonService, slot_known: bool}|null  $identity
+     * @param  array{date: string, service: SermonService, slot_known: bool, from_time: bool}|null  $identity
      * @return array{date: string, service: string, slot_known: bool}|null
      */
     private function formatIdentityForMetadata(?array $identity): ?array

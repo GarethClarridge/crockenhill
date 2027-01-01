@@ -8,6 +8,7 @@ use App\Enums\SermonService;
 use App\Services\Song\OpenLpServiceParser;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Validation\ValidationException;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\Support\OpenLpArchiveFactory;
 use Tests\TestCase;
@@ -121,6 +122,69 @@ class OpenLpServiceParserTest extends TestCase
 
         $this->assertSame('2024-01-07', $result->date);
         $this->assertSame(SermonService::Other, $result->service);
+    }
+
+    /**
+     * The church PC names files by the time they were saved (#1536).
+     */
+    #[Test]
+    #[DataProvider('timeNamedFiles')]
+    public function a_file_named_by_save_time_is_read_as_the_right_service(
+        string $name,
+        SermonService $service,
+        bool $known,
+    ): void {
+        $result = $this->parser->parse(OpenLpArchiveFactory::makeUpload(
+            archiveName: "{$name}.osz",
+            osjName: "{$name}.osj",
+        ));
+
+        $this->assertSame($service, $result->service);
+        $this->assertSame($known, $result->serviceKnown);
+        $this->assertFalse($result->importMetadata['filename_mismatch']);
+    }
+
+    /**
+     * @return array<string, array{string, SermonService, bool}>
+     */
+    public static function timeNamedFiles(): array
+    {
+        return [
+            'before the morning service' => ['Service 2026-10-11 10-14', SermonService::Morning, true],
+            'saved late in the morning' => ['Service 2026-11-08 11-58', SermonService::Morning, true],
+            'before the evening service' => ['Service 2026-10-11 17-52', SermonService::Evening, true],
+            'copy of a saved file' => ['Service 2026-10-11 10-14 (1)', SermonService::Morning, true],
+            'between the services' => ['Service 2026-10-11 14-30', SermonService::Other, false],
+            'late at night' => ['Service 2026-10-11 22-15', SermonService::Other, false],
+            'early in the morning' => ['Service 2026-10-11 06-05', SermonService::Other, false],
+            'saved the day before' => ['Service 2026-10-10 10-14', SermonService::Other, false],
+            'impossible time' => ['Service 2026-10-11 27-90', SermonService::Other, false],
+            'half a time' => ['Service 2026-10-11 10', SermonService::Other, false],
+        ];
+    }
+
+    #[Test]
+    public function a_service_named_in_the_upload_filename_beats_the_save_time_inside(): void
+    {
+        $result = $this->parser->parse(OpenLpArchiveFactory::makeUpload(
+            archiveName: '2026-10-11 PM.osz',
+            osjName: 'Service 2026-10-11 12-10.osj',
+        ));
+
+        $this->assertSame(SermonService::Evening, $result->service);
+        $this->assertFalse($result->importMetadata['filename_mismatch']);
+    }
+
+    #[Test]
+    public function a_renamed_file_keeps_the_service_saved_inside_it(): void
+    {
+        $result = $this->parser->parse(OpenLpArchiveFactory::makeUpload(
+            archiveName: '2026-10-11 Harvest.osz',
+            osjName: 'Service 2026-10-11 10-14.osj',
+        ));
+
+        $this->assertSame(SermonService::Morning, $result->service);
+        $this->assertTrue($result->serviceKnown);
     }
 
     /**

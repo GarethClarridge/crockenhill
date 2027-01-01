@@ -33,7 +33,11 @@ class ImportChurchServiceFromOpenLp
     ) {}
 
     /**
+     * A caller that resolves the date and service itself (a person's choice, or
+     * a curation manifest) passes both; otherwise the filename must say.
+     *
      * @throws ModelNotFoundException
+     * @throws OpenLpServiceUnknownException
      */
     public function import(
         UploadedFile $uploadedFile,
@@ -44,6 +48,10 @@ class ImportChurchServiceFromOpenLp
     ): OpenLpImportResult {
         $parsed = $this->parser->parse($uploadedFile);
         $parsed = $this->withManifestIdentity($parsed, $resolvedDate, $resolvedService);
+
+        if (! $parsed->serviceKnown) {
+            throw OpenLpServiceUnknownException::forDate($parsed->date);
+        }
 
         $existingService = $this->identityResolver->resolve($parsed->date, $parsed->service);
 
@@ -136,7 +144,7 @@ class ImportChurchServiceFromOpenLp
         }
 
         if ($resolvedDate === null || ! $resolvedService instanceof SermonService) {
-            throw new InvalidArgumentException('OpenLP manifest identity must specify both date and service.');
+            throw new InvalidArgumentException('A resolved OpenLP identity must specify both date and service.');
         }
 
         return new OpenLpParseResult(
