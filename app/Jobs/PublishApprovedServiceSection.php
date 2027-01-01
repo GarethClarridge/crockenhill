@@ -10,20 +10,12 @@ use App\Exceptions\MediaCustodyMismatch;
 use App\Models\ServiceSection;
 use App\Services\ChurchService\SectionPublication\SectionPublicationHandlerFactory;
 use App\Services\ChurchService\ServiceSectionPublicationTransitionService;
-use Illuminate\Contracts\Queue\ShouldQueue;
-use Illuminate\Foundation\Queue\Queueable;
-use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\Middleware\WithoutOverlapping;
-use Illuminate\Queue\SerializesModels;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
-class PublishApprovedServiceSection implements ShouldQueue
+class PublishApprovedServiceSection extends SectionPublicationJob
 {
-    use InteractsWithQueue;
-    use Queueable;
-    use SerializesModels;
-
     public int $tries = 3;
 
     public int $timeout = 600;
@@ -108,6 +100,7 @@ class PublishApprovedServiceSection implements ShouldQueue
 
             try {
                 $handler->publish($section);
+                AutoPublishServiceSection::recordOutcome($section->id);
             } catch (MediaCustodyMismatch $refusal) {
                 // The talk transaction rolled back, but its in-memory paths and status changed.
                 $section->refresh();
@@ -135,11 +128,8 @@ class PublishApprovedServiceSection implements ShouldQueue
             : null;
     }
 
-    public function failed(\Throwable $exception): void
+    protected function sectionId(): int
     {
-        Log::error('PublishApprovedServiceSection job failed', [
-            'service_section_id' => $this->serviceSectionId,
-            'error' => $exception->getMessage(),
-        ]);
+        return $this->serviceSectionId;
     }
 }

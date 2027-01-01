@@ -652,15 +652,13 @@ return [
     | LLM-First Service Structure Pipeline
     |--------------------------------------------------------------------------
     | Full-service transcription + one-call LLM structure detection, replacing
-    | the retired heuristic classification cluster. Shadow mode remains the
-    | model-upgrade evaluation path; primary is authoritative.
+    | the retired heuristic classification cluster. A new model is tried offline
+    | with structure:evaluate.
     */
     'service_structure' => [
-        // shadow|primary — primary matches the production pipeline.
-        'mode' => env('SERVICE_STRUCTURE_MODE', 'primary'),
         // mock|openai — the ServiceStructureInterface binding.
         'detector' => env('SERVICE_STRUCTURE_DETECTOR', 'mock'),
-        // Single-model structure calls (spoken-edge sentence check, shadow and
+        // Single-model structure calls (spoken-edge sentence check and
         // evaluation runs); detection itself uses the ensemble below. Adopted
         // 2026-08-28 (IC5 item 6d) and used through the historic work.
         'model' => env('SERVICE_STRUCTURE_MODEL', 'gpt-5.6-luna'),
@@ -669,11 +667,6 @@ return [
             'draw_timeout_seconds' => 300,
         ],
         'reasoning_effort' => env('SERVICE_STRUCTURE_REASONING_EFFORT', 'medium'),
-        // Candidate model for shadow runs. When set, shadow detection uses
-        // this model while `model` stays authoritative — the permanent
-        // model-upgrade mechanism once the heuristic baseline is retired.
-        // Null means shadow runs the bound model.
-        'shadow_model' => env('SERVICE_STRUCTURE_SHADOW_MODEL'),
         // mock|openai|local — the ServiceTranscriptionInterface binding.
         'transcription_service' => env('SERVICE_TRANSCRIPTION_SERVICE', 'mock'),
         // Whisper model for the whole-recording pass. Must support verbose_json

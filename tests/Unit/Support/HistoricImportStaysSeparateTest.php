@@ -163,7 +163,7 @@ class HistoricImportStaysSeparateTest extends TestCase
         'app/Actions/ServiceReview/SaveServiceSection.php' => 1,
         'app/Http/Controllers/Admin/ServiceArtifactAudioController.php' => 1,
         'app/Http/Controllers/Admin/ServiceSectionCandidateMediaController.php' => 1,
-        'app/Jobs/AnalyzeSegments.php' => 3,
+        'app/Jobs/AnalyzeSegments.php' => 2,
         'app/Jobs/DetectServiceStructure.php' => 2,
         'app/Jobs/ExtractSermon.php' => 1,
         'app/Jobs/PrepareSectionPublicationCandidates.php' => 9,

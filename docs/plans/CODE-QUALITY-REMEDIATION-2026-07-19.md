@@ -440,8 +440,7 @@ needed only before the final config flip:
    siblings; `SermonRepository` pluck generics; `PodcastFeedService`; `SermonApiController`.
 3. **Session 3 — external payload boundaries**: `GoogleCalendarSyncService` full typing (delete
    the 12 ignores WP2.7 annotated); `ApiBibleClient`; `StructureEvaluateCommand` (44), which **stays** (successor regression mechanism
-   per the remainder plan) so it must be typed, mostly `config()`/JSON casts. Leave out
-   `StructureShadowReportCommand` (34): it is to be deleted ([#1507](https://github.com/GarethClarridge/crockenhill/issues/1507)).
+   per the remainder plan) so it must be typed, mostly `config()`/JSON casts.
 4. **Session 4 — media-services remainder + the flip**: whatever survives in
    `app/Services/Media/**` post-R10/R11 (ffmpeg param casts, `file_exists` on mixed, etc.);
    then set `level: 9` in `phpstan.neon`, run `vendor/bin/sail composer phpstan` → must be 0,

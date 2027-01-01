@@ -1,11 +1,21 @@
 <x-mail::message>
+@if($unpublishedSectionId ?? null)
+# Song or Talk Not Published
+
+One song or talk from this service could not be published. The rest of the service went ahead, and the sermon was not held back. To try again, approve it in the review inbox.
+
+**Section:** {{ $unpublishedSectionId }}
+@else
 # Livestream Processing Failed
 
 A livestream processing job has failed and requires attention.
+@endif
 
 **Processing ID:** {{ $processingId }}
 
+@unless($unpublishedSectionId ?? null)
 **Failed Step:** {{ $step }}
+@endunless
 
 **Error Message:** {{ $errorMessage }}
 

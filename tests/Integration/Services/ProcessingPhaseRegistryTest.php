@@ -366,13 +366,13 @@ class ProcessingPhaseRegistryTest extends TestCase
     }
 
     #[Test]
-    public function livestream_retry_offsets_follow_the_service_structure_mode(): void
+    public function livestream_retry_offsets_follow_the_chain(): void
     {
         $registry = app(ProcessingPhaseRegistry::class);
         $builder = app(ProcessingPipelineBuilder::class);
 
         // Every retryable livestream phase must resume at the job it is
-        // anchored to in the chain the current mode actually builds.
+        // anchored to in the chain.
         $stepToJobClass = [
             'project_livestream_service_structure' => ProjectLivestreamServiceStructure::class,
             'match_songs_from_transcript' => MatchSongsFromTranscript::class,
@@ -380,29 +380,25 @@ class ProcessingPhaseRegistryTest extends TestCase
             'cleanup' => CleanupTemporaryFiles::class,
         ];
 
-        foreach (['shadow', 'primary'] as $mode) {
-            config(['media-processing.service_structure.mode' => $mode]);
+        $chainClasses = array_map(
+            static fn (object $job): string => $job::class,
+            $builder->buildLivestreamChainJobs(MediaProcessingLog::factory()->livestream()->make())
+        );
 
-            $chainClasses = array_map(
-                static fn (object $job): string => $job::class,
-                $builder->buildLivestreamChainJobs(MediaProcessingLog::factory()->livestream()->make())
+        foreach ($stepToJobClass as $step => $jobClass) {
+            $log = MediaProcessingLog::factory()->livestream()->create([
+                'status' => ProcessingStatus::Failed,
+                'current_step' => $step,
+            ]);
+
+            $plan = $registry->retryPlanFor($log);
+
+            $this->assertSame('dispatch_livestream_chain', $plan['action'], "step {$step}");
+            $this->assertSame(
+                array_search($jobClass, $chainClasses, true),
+                $plan['job_offset'],
+                "Retrying step {$step} must resume at {$jobClass}"
             );
-
-            foreach ($stepToJobClass as $step => $jobClass) {
-                $log = MediaProcessingLog::factory()->livestream()->create([
-                    'status' => ProcessingStatus::Failed,
-                    'current_step' => $step,
-                ]);
-
-                $plan = $registry->retryPlanFor($log);
-
-                $this->assertSame('dispatch_livestream_chain', $plan['action'], "step {$step} in mode {$mode}");
-                $this->assertSame(
-                    array_search($jobClass, $chainClasses, true),
-                    $plan['job_offset'],
-                    "Retrying step {$step} in mode {$mode} must resume at {$jobClass}"
-                );
-            }
         }
     }
 
@@ -410,8 +406,6 @@ class ProcessingPhaseRegistryTest extends TestCase
     public function llm_structure_steps_are_retryable_when_their_jobs_are_in_the_chain(): void
     {
         $registry = app(ProcessingPhaseRegistry::class);
-
-        config(['media-processing.service_structure.mode' => 'shadow']);
 
         $log = MediaProcessingLog::factory()->livestream()->create([
             'status' => ProcessingStatus::Failed,

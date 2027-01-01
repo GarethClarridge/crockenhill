@@ -191,10 +191,10 @@ class HistoricVideoPassStatus
         $facts = $alert->payload['facts'] ?? null;
         $facts = is_array($facts) ? $facts : [];
 
-        if ($alert->kind === 'excluded_source_audio_silent') {
+        if (isset($facts['frame_count'])) {
             return sprintf(
                 'source audio is digitally silent (%d frames, all -inf)',
-                (int) ($facts['frame_count'] ?? 0),
+                (int) $facts['frame_count'],
             );
         }
 

@@ -13,6 +13,7 @@ use App\Models\HistoricImportOperation;
 use App\Models\MediaProcessingLog;
 use App\Services\ChurchService\SourceAdapters\LivestreamSourceAdapter;
 use App\Services\Import\HistoricReleaseReviewHolds;
+use App\Services\Processing\MediaProcessingRunTransitionService;
 use App\Services\Processing\ProcessingNotificationRouter;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
@@ -23,7 +24,8 @@ use RuntimeException;
  * coming back to.
  *
  * Only reasons a person can establish belong here. A silent source is detected
- * from the audio and recorded by {@see AnalyzeSegments} without anyone looking.
+ * from the audio by {@see AnalyzeSegments}, which holds the run; a person excludes it
+ * once they know there is no copy with sound (#1632).
  *
  * "This recording holds no sermon" used to be written here and nowhere else, on
  * the grounds that it could not be detected at all. That stopped being true when
@@ -77,7 +79,7 @@ use RuntimeException;
  */
 class HistoricRunExclusion
 {
-    /** Reasons an operator may record. Silent audio is excluded: the pipeline owns it. */
+    /** Reasons an operator may record of any run, and take back. A silent source is recorded only of a run held as one. */
     public const OPERATOR_REASONS = [
         MediaProcessingLog::EXCLUSION_REASON_NO_SERMON_IN_SOURCE,
         MediaProcessingLog::EXCLUSION_REASON_REHEARSAL_DUPLICATE,
@@ -104,6 +106,7 @@ class HistoricRunExclusion
 
     public function __construct(
         private readonly ProcessingNotificationRouter $notificationRouter,
+        private readonly MediaProcessingRunTransitionService $transitions,
     ) {}
 
     /**
@@ -153,8 +156,12 @@ class HistoricRunExclusion
 
             if ($run->isExcludedSilentAudio()) {
                 throw new RuntimeException(
-                    "Run [{$processingId}] is already excluded as a silent source; the pipeline owns that decision."
+                    "Run [{$processingId}] is already excluded as a silent recording."
                 );
+            }
+
+            if ($reason === MediaProcessingLog::EXCLUSION_REASON_SOURCE_AUDIO_SILENT && ! $this->isHeldAsSilent($run)) {
+                throw new RuntimeException("Run [{$processingId}] is not held as a silent recording.");
             }
 
             $entries[] = [
@@ -207,7 +214,12 @@ class HistoricRunExclusion
             DB::transaction(function () use ($run, $operation, $reason, $note, $entry): void {
                 $service = $entry['removes_service'];
 
+                $silence = $reason === MediaProcessingLog::EXCLUSION_REASON_SOURCE_AUDIO_SILENT
+                    ? (array) data_get($run->processing_metadata?->toArray(), 'silent_source')
+                    : [];
+
                 $run->putExclusion($reason, array_filter([
+                    ...$silence,
                     'recorded_by' => 'operator',
                     'note' => $note,
                     'manifest_item_key' => $entry['item_key'],
@@ -227,6 +239,11 @@ class HistoricRunExclusion
                 // After the exclusion is written: the foreign key clears the run's
                 // service link, and the cascade takes the items and source records.
                 $service?->delete();
+
+                // Nothing more can come of it, and a confirmed sermon it keeps a record of may now go out.
+                if ($reason === MediaProcessingLog::EXCLUSION_REASON_SOURCE_AUDIO_SILENT) {
+                    $this->transitions->markAsCompleted($run);
+                }
 
                 $this->notificationRouter->suppressIfHistoric(
                     $run->fresh() ?? $run,
@@ -275,17 +292,25 @@ class HistoricRunExclusion
     }
 
     /**
-     * @phpstan-assert value-of<self::OPERATOR_REASONS> $reason
+     * @phpstan-assert value-of<self::OPERATOR_REASONS>|MediaProcessingLog::EXCLUSION_REASON_SOURCE_AUDIO_SILENT $reason
      */
     private function guardReason(string $reason): void
     {
-        if (! in_array($reason, self::OPERATOR_REASONS, true)) {
+        $reasons = [...self::OPERATOR_REASONS, MediaProcessingLog::EXCLUSION_REASON_SOURCE_AUDIO_SILENT];
+
+        if (! in_array($reason, $reasons, true)) {
             throw new RuntimeException(sprintf(
                 'Reason [%s] is not one an operator may record. Available: %s.',
                 $reason,
-                implode(', ', self::OPERATOR_REASONS),
+                implode(', ', $reasons),
             ));
         }
+    }
+
+    private function isHeldAsSilent(MediaProcessingLog $run): bool
+    {
+        return $run->requiresManualSermonReview()
+            && ($run->manualReviewMetadata()['reason_code'] ?? null) === MediaProcessingLog::EXCLUSION_REASON_SOURCE_AUDIO_SILENT;
     }
 
     /**

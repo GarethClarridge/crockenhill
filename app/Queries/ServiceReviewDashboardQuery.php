@@ -370,7 +370,7 @@ class ServiceReviewDashboardQuery
         if ($section->publication_status === ServiceSectionPublicationStatus::PendingApproval) {
             $reasons[] = [
                 'key' => 'pending_approval',
-                'label' => 'Pending approval',
+                'label' => isset($section->metadata?->publication->raw['failure']) ? 'Publishing failed' : 'Pending approval',
                 'classes' => 'bg-amber-100 text-amber-800',
             ];
         }

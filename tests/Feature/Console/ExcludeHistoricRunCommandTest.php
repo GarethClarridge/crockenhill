@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Feature\Console;
 
 use App\Enums\ChurchServiceSource;
+use App\Enums\MediaType;
 use App\Enums\ProcessingStatus;
 use App\Enums\SermonService;
 use App\Models\ChurchService;
@@ -15,6 +16,7 @@ use App\Models\HistoricImportOperation;
 use App\Models\MediaProcessingLog;
 use App\Services\ChurchService\SourceAdapters\LivestreamSourceAdapter;
 use App\Services\HistoricMedia\HistoricVideoPassStatus;
+use App\Services\Processing\MediaProcessingRunTransitionService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
@@ -174,7 +176,7 @@ class ExcludeHistoricRunCommandTest extends TestCase
     }
 
     #[Test]
-    public function it_refuses_a_reason_the_pipeline_owns(): void
+    public function it_calls_a_recording_silent_only_where_the_pipeline_found_it_so(): void
     {
         $run = $this->heldRun();
 
@@ -182,12 +184,37 @@ class ExcludeHistoricRunCommandTest extends TestCase
             '--operation' => $this->operation->operation_id,
             '--processing-id' => [$run->processing_id],
             '--reason' => MediaProcessingLog::EXCLUSION_REASON_SOURCE_AUDIO_SILENT,
-            '--note' => 'Trying to hand-write a detection the pipeline owns.',
+            '--note' => 'Its sound was never found missing.',
             '--apply' => true,
             '--yes' => true,
         ])->assertFailed();
 
         $this->assertFalse($run->fresh()?->isExcluded());
+    }
+
+    /** #1632: the pipeline holds a silent recording, and a person closes it once there is no copy with sound. */
+    #[Test]
+    public function it_closes_a_run_held_as_silent(): void
+    {
+        $run = $this->heldRun();
+        $run->update(['processing_type' => MediaType::Livestream]);
+        $run->writeProcessingMetadata(static fn (array $metadata): array => [...$metadata, 'silent_source' => ['frame_count' => 21012]]);
+        app(MediaProcessingRunTransitionService::class)->markForManualReview($run, MediaProcessingLog::EXCLUSION_REASON_SOURCE_AUDIO_SILENT, 'The recording is silent.');
+
+        $this->artisan('historic-import:exclude-run', [
+            '--operation' => $this->operation->operation_id,
+            '--processing-id' => [$run->processing_id],
+            '--reason' => MediaProcessingLog::EXCLUSION_REASON_SOURCE_AUDIO_SILENT,
+            '--note' => 'There is no copy with sound.',
+            '--apply' => true,
+            '--yes' => true,
+        ])->assertSuccessful();
+
+        $run->refresh();
+        $this->assertTrue($run->isExcludedSilentAudio());
+        $this->assertSame(21012, $run->exclusionEvidence()['frame_count'] ?? null);
+        $this->assertSame(ProcessingStatus::Completed, $run->status);
+        $this->assertSame('resolved', $run->manualReviewMetadata()['status']);
     }
 
     #[Test]
@@ -630,7 +657,7 @@ class ExcludeHistoricRunCommandTest extends TestCase
     public function it_will_not_overwrite_a_silent_source_exclusion(): void
     {
         $run = $this->heldRun();
-        $run->putSilentAudioExclusion(['frame_count' => 22857]);
+        $run->putExclusion(MediaProcessingLog::EXCLUSION_REASON_SOURCE_AUDIO_SILENT, ['frame_count' => 22857]);
 
         $this->artisan('historic-import:exclude-run', [
             '--operation' => $this->operation->operation_id,
@@ -671,7 +698,7 @@ class ExcludeHistoricRunCommandTest extends TestCase
     public function a_silent_source_or_a_removed_service_is_never_rescinded(): void
     {
         $silent = $this->heldRun();
-        $silent->putSilentAudioExclusion(['frame_count' => 22857]);
+        $silent->putExclusion(MediaProcessingLog::EXCLUSION_REASON_SOURCE_AUDIO_SILENT, ['frame_count' => 22857]);
         $rehearsal = $this->heldRun('2025-11-29-morning');
         $rehearsal->putExclusion(MediaProcessingLog::EXCLUSION_REASON_REHEARSAL, ['note' => 'Rehearsal.', 'removed_service' => ['id' => 1]]);
         $standing = $this->heldRun('2025-11-30-morning');

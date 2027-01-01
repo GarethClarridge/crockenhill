@@ -807,6 +807,8 @@ outcomes and proposal comparison are testable without dispatching a job.
 
 ### AM10.1 — Resolve Shadow ownership
 
+**Done 1 January 2027.** Everything listed below is deleted.
+
 **Decided 24 December (AM-D4, register G32): delete it ([#1507](https://github.com/GarethClarridge/crockenhill/issues/1507)).** Production runs `primary`. Shadow compared the
 AI with a method since deleted, so a new recording run in it would get no sections. It asks one model once, where the live
 method combines four answers. None of this machine's 1,377 runs has a Shadow result; production was not queried. What goes:

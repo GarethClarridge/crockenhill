@@ -88,273 +88,10 @@ class DetectServiceStructureTest extends TestCase
         parent::tearDown();
     }
 
-    #[Test]
-    public function shadow_mode_records_the_proposal_without_touching_heuristic_sections(): void
-    {
-        Config::set('media-processing.service_structure.mode', 'shadow');
-
-        $log = MediaProcessingLog::factory()->livestream()->pending()->create();
-        $this->storeTranscript($log);
-        MockServiceStructureService::useStructure($this->validStructure());
-
-        $heuristicSection = ServiceSection::factory()->create([
-            'media_processing_log_id' => $log->id,
-            'section_type' => 'sermon',
-            'section_order' => 1,
-            'start_time' => 610.0,
-            'end_time' => 2190.0,
-            'status' => 'identified',
-        ]);
-        $heuristicSnapshot = $heuristicSection->fresh()->toArray();
-        $segmentCountBefore = LivestreamSegment::query()->count();
-
-        $this->runJob($log);
-
-        // The heuristic path stays authoritative: sections untouched, no
-        // synthesised segments, run still healthy.
-        $this->assertSame($heuristicSnapshot, $heuristicSection->fresh()->toArray());
-        $this->assertSame($segmentCountBefore, LivestreamSegment::query()->count());
-        $this->assertSame(1, ServiceSection::query()->where('media_processing_log_id', $log->id)->count());
-
-        $shadow = $log->refresh()->processing_metadata?->toArray()['service_structure_shadow'] ?? null;
-        $this->assertIsArray($shadow);
-        $this->assertTrue($shadow['passed_validation']);
-        $this->assertCount(4, $shadow['sections']);
-        $this->assertIsArray($shadow['diff']);
-        $this->assertSame(1, $shadow['diff']['heuristic_section_count']);
-        $this->assertSame(4, $shadow['diff']['llm_section_count']);
-        $this->assertEqualsWithDelta(-10.0, $shadow['diff']['sermon']['start_delta'], 0.01);
-        $this->assertEqualsWithDelta(10.0, $shadow['diff']['sermon']['end_delta'], 0.01);
-    }
-
-    #[Test]
-    public function shadow_mode_compares_the_candidate_with_stored_authoritative_sections(): void
-    {
-        Config::set('media-processing.service_structure.mode', 'shadow');
-        Config::set('media-processing.service_structure.model', 'gpt-5');
-        Config::set('media-processing.service_structure.shadow_model', 'gpt-6-candidate');
-
-        $log = MediaProcessingLog::factory()->livestream()->pending()->create();
-        $this->storeTranscript($log);
-
-        $boundStructure = $this->validStructure();
-        $candidateStructure = ServiceStructure::fromSections([
-            $this->section('welcome', 0.0, 120.0),
-            $this->section('bible_reading', 420.0, 590.0),
-            $this->section('sermon', 620.0, 2180.0),
-            $this->section('song', 2210.0, 2400.0),
-        ], model: 'gpt-6-candidate');
-
-        ServiceSection::factory()->create([
-            'media_processing_log_id' => $log->id,
-            'section_type' => 'sermon',
-            'section_order' => 1,
-            'start_time' => 100.0,
-            'end_time' => 200.0,
-            'status' => 'identified',
-            'metadata' => ['classification_mode' => 'llm_structure', 'model' => 'gpt-5'],
-        ]);
-
-        $detector = new class($boundStructure, $candidateStructure) implements ServiceStructureInterface
-        {
-            /** @var list<string> */
-            public array $modelsAtDetectTime = [];
-
-            public function __construct(
-                private readonly ServiceStructure $boundStructure,
-                private readonly ServiceStructure $candidateStructure,
-            ) {}
-
-            public function detect(ChurchServiceTranscript $transcript, array $oosItems, ?string $processingId = null, array $feedback = [], ?AudioTimeline $audioTimeline = null, ?string $model = null): ServiceStructure
-            {
-                $model = (string) config('media-processing.service_structure.model');
-                $this->modelsAtDetectTime[] = $model;
-
-                return $model === 'gpt-6-candidate' ? $this->candidateStructure : $this->boundStructure;
-            }
-        };
-
-        (new DetectServiceStructure($log))->handle(
-            $detector,
-            app(SilenceSnapService::class),
-            app(ServiceStructureValidator::class),
-            app(ServiceSectionSyncService::class),
-            app(SermonCandidateConfidenceService::class),
-        );
-
-        $this->assertSame(['gpt-6-candidate'], $detector->modelsAtDetectTime);
-        $this->assertSame('gpt-5', config('media-processing.service_structure.model'), 'The bound model must be restored after the shadow run.');
-
-        $shadow = $log->refresh()->processing_metadata?->toArray()['service_structure_shadow'] ?? null;
-        $this->assertIsArray($shadow);
-        $this->assertSame(['gpt-5'], $shadow['diff']['baseline']['models'] ?? null);
-        $this->assertEqualsWithDelta(500.0, $shadow['diff']['sermon']['start_delta'], 0.01);
-        $this->assertEqualsWithDelta(2000.0, $shadow['diff']['sermon']['end_delta'], 0.01);
-    }
-
-    #[Test]
-    public function shadow_mode_runs_the_bound_model_when_authoritative_sections_are_missing(): void
-    {
-        Config::set('media-processing.service_structure.mode', 'shadow');
-        Config::set('media-processing.service_structure.model', 'gpt-5');
-        Config::set('media-processing.service_structure.shadow_model', 'gpt-6-candidate');
-
-        $log = MediaProcessingLog::factory()->livestream()->pending()->create();
-        $this->storeTranscript($log);
-
-        $recoveredBoundStructure = $this->validStructure();
-        $candidateStructure = ServiceStructure::fromSections([
-            $this->section('welcome', 0.0, 120.0),
-            $this->section('bible_reading', 420.0, 590.0),
-            $this->section('sermon', 620.0, 2180.0),
-            $this->section('song', 2210.0, 2400.0),
-        ], model: 'gpt-6-candidate');
-
-        $detector = new class($recoveredBoundStructure, $candidateStructure) implements ServiceStructureInterface
-        {
-            /** @var list<string> */
-            public array $modelsAtDetectTime = [];
-
-            public function __construct(
-                private readonly ServiceStructure $recoveredBoundStructure,
-                private readonly ServiceStructure $candidateStructure,
-            ) {}
-
-            public function detect(ChurchServiceTranscript $transcript, array $oosItems, ?string $processingId = null, array $feedback = [], ?AudioTimeline $audioTimeline = null, ?string $model = null): ServiceStructure
-            {
-                $model = (string) config('media-processing.service_structure.model');
-                $this->modelsAtDetectTime[] = $model;
-
-                if ($model === 'gpt-6-candidate') {
-                    return $this->candidateStructure;
-                }
-
-                return $this->recoveredBoundStructure;
-            }
-        };
-
-        (new DetectServiceStructure($log))->handle(
-            $detector,
-            app(SilenceSnapService::class),
-            app(ServiceStructureValidator::class),
-            app(ServiceSectionSyncService::class),
-            app(SermonCandidateConfidenceService::class),
-        );
-
-        $this->assertSame(['gpt-5', 'gpt-6-candidate'], $detector->modelsAtDetectTime);
-        $this->assertSame('gpt-5', config('media-processing.service_structure.model'));
-
-        $shadow = $log->refresh()->processing_metadata?->toArray()['service_structure_shadow'] ?? null;
-        $this->assertIsArray($shadow);
-        $this->assertSame(['gpt-5'], $shadow['diff']['baseline']['models'] ?? null);
-        $this->assertEqualsWithDelta(0.0, $shadow['diff']['sermon']['start_delta'], 0.01);
-        $this->assertEqualsWithDelta(0.0, $shadow['diff']['sermon']['end_delta'], 0.01);
-    }
-
-    #[Test]
-    public function shadow_mode_does_not_score_a_candidate_against_an_invalid_bound_model_baseline(): void
-    {
-        Config::set('media-processing.service_structure.mode', 'shadow');
-        Config::set('media-processing.service_structure.model', 'gpt-5');
-        Config::set('media-processing.service_structure.shadow_model', 'gpt-6-candidate');
-
-        $log = MediaProcessingLog::factory()->livestream()->pending()->create();
-        $this->storeTranscript($log);
-
-        $invalidBoundStructure = ServiceStructure::fromSections([
-            $this->section('welcome', 0.0, 120.0),
-            $this->section('sermon', 600.0, 41410.0),
-        ], model: 'gpt-5');
-
-        $detector = new class($invalidBoundStructure, $this->validStructure()) implements ServiceStructureInterface
-        {
-            /** @var list<string> */
-            public array $modelsAtDetectTime = [];
-
-            public function __construct(
-                private readonly ServiceStructure $boundStructure,
-                private readonly ServiceStructure $candidateStructure,
-            ) {}
-
-            public function detect(ChurchServiceTranscript $transcript, array $oosItems, ?string $processingId = null, array $feedback = [], ?AudioTimeline $audioTimeline = null, ?string $model = null): ServiceStructure
-            {
-                $model = (string) config('media-processing.service_structure.model');
-                $this->modelsAtDetectTime[] = $model;
-
-                return $model === 'gpt-6-candidate' ? $this->candidateStructure : $this->boundStructure;
-            }
-        };
-
-        (new DetectServiceStructure($log))->handle(
-            $detector,
-            app(SilenceSnapService::class),
-            app(ServiceStructureValidator::class),
-            app(ServiceSectionSyncService::class),
-            app(SermonCandidateConfidenceService::class),
-        );
-
-        $this->assertSame(['gpt-5'], $detector->modelsAtDetectTime);
-        $this->assertSame('gpt-5', config('media-processing.service_structure.model'));
-
-        $shadow = $log->refresh()->processing_metadata?->toArray()['service_structure_shadow'] ?? null;
-        $this->assertIsArray($shadow);
-        $this->assertStringContainsString('did not produce a valid shadow baseline', $shadow['error']);
-        $this->assertArrayNotHasKey('diff', $shadow);
-    }
-
-    #[Test]
-    public function the_shadow_diff_records_baseline_provenance(): void
-    {
-        Config::set('media-processing.service_structure.mode', 'shadow');
-
-        $log = MediaProcessingLog::factory()->livestream()->pending()->create();
-        $this->storeTranscript($log);
-        MockServiceStructureService::useStructure($this->validStructure());
-
-        ServiceSection::factory()->create([
-            'media_processing_log_id' => $log->id,
-            'section_type' => 'sermon',
-            'section_order' => 1,
-            'start_time' => 610.0,
-            'end_time' => 2190.0,
-            'status' => 'identified',
-            'metadata' => ['classification_mode' => 'audio_only', 'model' => 'heuristic-v2'],
-        ]);
-
-        $this->runJob($log);
-
-        $shadow = $log->refresh()->processing_metadata?->toArray()['service_structure_shadow'] ?? null;
-        $this->assertIsArray($shadow);
-        $this->assertSame(
-            ['audio_only'],
-            $shadow['diff']['baseline']['classification_modes'] ?? null,
-            'The diff must record who authored the baseline it compared against.'
-        );
-        $this->assertSame(['heuristic-v2'], $shadow['diff']['baseline']['models'] ?? null);
-    }
-
-    #[Test]
-    public function shadow_mode_swallows_failures_and_records_the_error(): void
-    {
-        Config::set('media-processing.service_structure.mode', 'shadow');
-
-        // No transcript artifact stored — detection cannot run.
-        $log = MediaProcessingLog::factory()->livestream()->pending()->create();
-
-        $this->runJob($log);
-
-        $log->refresh();
-        $shadow = $log->processing_metadata?->toArray()['service_structure_shadow'] ?? null;
-        $this->assertIsArray($shadow);
-        $this->assertStringContainsString('transcript', $shadow['error']);
-        $this->assertNotSame(ProcessingStatus::Failed, $log->status, 'A shadow failure never fails the run.');
-    }
-
     /** Review finding 14: a weekly upload with no church service beforehand must get its identity before the snapshot, as an archive run does. */
     #[Test]
     public function detection_gives_a_run_with_no_church_service_row_its_identity_before_it_snapshots_the_evidence(): void
     {
-        Config::set('media-processing.service_structure.mode', 'primary');
         ChurchService::query()->delete();
 
         $log = MediaProcessingLog::factory()->livestream()->pending()->create([
@@ -378,8 +115,6 @@ class DetectServiceStructureTest extends TestCase
     #[Test]
     public function primary_mode_persists_validated_sections(): void
     {
-        Config::set('media-processing.service_structure.mode', 'primary');
-
         $log = MediaProcessingLog::factory()->livestream()->pending()->create();
         $this->storeTranscript($log);
         $this->coveringSegments($log);
@@ -433,7 +168,6 @@ class DetectServiceStructureTest extends TestCase
     #[Test]
     public function primary_mode_proposes_a_held_song_for_singing_the_detector_left_unsectioned(): void
     {
-        Config::set('media-processing.service_structure.mode', 'primary');
         Config::set('media-processing.segmentation.adaptive_thresholds.enabled', false);
 
         $log = MediaProcessingLog::factory()->livestream()->pending()->create();
@@ -468,7 +202,6 @@ class DetectServiceStructureTest extends TestCase
     #[Test]
     public function primary_mode_trims_a_spoken_announcement_off_the_start_of_a_song(): void
     {
-        Config::set('media-processing.service_structure.mode', 'primary');
         Config::set('media-processing.segmentation.adaptive_thresholds.enabled', false);
 
         $log = MediaProcessingLog::factory()->livestream()->pending()->create();
@@ -505,7 +238,6 @@ class DetectServiceStructureTest extends TestCase
     #[Test]
     public function primary_mode_flags_a_non_song_section_whose_audio_is_sung(): void
     {
-        Config::set('media-processing.service_structure.mode', 'primary');
         Config::set('media-processing.segmentation.adaptive_thresholds.enabled', false);
 
         $log = MediaProcessingLog::factory()->livestream()->pending()->create();
@@ -537,7 +269,6 @@ class DetectServiceStructureTest extends TestCase
     #[Test]
     public function primary_mode_never_flags_a_sermon_section_as_reading_sung(): void
     {
-        Config::set('media-processing.service_structure.mode', 'primary');
         Config::set('media-processing.segmentation.adaptive_thresholds.enabled', false);
 
         $log = MediaProcessingLog::factory()->livestream()->pending()->create();
@@ -562,8 +293,6 @@ class DetectServiceStructureTest extends TestCase
     #[Test]
     public function auto_trim_primary_mode_uses_the_llm_sequence_and_produces_plausible_sermon_boundaries(): void
     {
-        Config::set('media-processing.service_structure.mode', 'primary');
-
         $log = MediaProcessingLog::factory()->video()->pending()->create([
             'duration' => 2430.0,
             'sermon_start_time' => 500.0,
@@ -617,8 +346,6 @@ class DetectServiceStructureTest extends TestCase
     #[Test]
     public function auto_trim_primary_mode_keeps_the_rms_baseline_when_the_sermon_needs_review(): void
     {
-        Config::set('media-processing.service_structure.mode', 'primary');
-
         $log = MediaProcessingLog::factory()->video()->pending()->create([
             'duration' => 2430.0,
             'sermon_start_time' => 500.0,
@@ -651,8 +378,6 @@ class DetectServiceStructureTest extends TestCase
     #[Test]
     public function primary_mode_still_skips_direct_video_runs(): void
     {
-        Config::set('media-processing.service_structure.mode', 'primary');
-
         $log = MediaProcessingLog::factory()->video()->pending()->create();
 
         $this->runJob($log);
@@ -663,8 +388,6 @@ class DetectServiceStructureTest extends TestCase
     #[Test]
     public function primary_mode_never_moves_manually_confirmed_sermon_bounds(): void
     {
-        Config::set('media-processing.service_structure.mode', 'primary');
-
         $log = MediaProcessingLog::factory()->livestream()->pending()->create([
             'sermon_start_time' => 100.0,
             'sermon_end_time' => 900.0,
@@ -690,8 +413,6 @@ class DetectServiceStructureTest extends TestCase
     #[Test]
     public function primary_mode_does_not_promote_a_review_flagged_sermon_into_the_baseline(): void
     {
-        Config::set('media-processing.service_structure.mode', 'primary');
-
         $log = MediaProcessingLog::factory()->livestream()->pending()->create([
             'sermon_start_time' => 300.0,
             'sermon_end_time' => 1800.0,
@@ -723,8 +444,6 @@ class DetectServiceStructureTest extends TestCase
     #[Test]
     public function primary_mode_promotes_bounds_for_a_sermon_flagged_only_with_a_cross_type_inversion(): void
     {
-        Config::set('media-processing.service_structure.mode', 'primary');
-
         $churchService = ChurchService::factory()->create();
         $songItem = ChurchServiceItem::factory()->create([
             'church_service_id' => $churchService->id,
@@ -786,8 +505,6 @@ class DetectServiceStructureTest extends TestCase
     #[Test]
     public function detection_never_sees_order_of_service_items_only_the_recording_attests(): void
     {
-        Config::set('media-processing.service_structure.mode', 'primary');
-
         $churchService = ChurchService::factory()->create();
         ChurchServiceItem::factory()->livestream()->create([
             'church_service_id' => $churchService->id,
@@ -811,8 +528,6 @@ class DetectServiceStructureTest extends TestCase
     #[Test]
     public function detection_sees_items_an_email_openlp_or_manual_source_attests(): void
     {
-        Config::set('media-processing.service_structure.mode', 'primary');
-
         $churchService = ChurchService::factory()->create();
         $mergedIntoEmail = ChurchServiceItem::factory()->livestream()->create([
             'church_service_id' => $churchService->id,
@@ -852,8 +567,6 @@ class DetectServiceStructureTest extends TestCase
     #[Test]
     public function invalid_draw_does_not_vote_and_survivors_require_review(): void
     {
-        Config::set('media-processing.service_structure.mode', 'primary');
-
         $log = MediaProcessingLog::factory()->livestream()->pending()->create();
         $this->storeTranscript($log);
         $this->coveringSegments($log);
@@ -885,8 +598,6 @@ class DetectServiceStructureTest extends TestCase
     #[Test]
     public function disagreement_about_a_preached_reading_is_banked_for_review(): void
     {
-        Config::set('media-processing.service_structure.mode', 'primary');
-
         $log = MediaProcessingLog::factory()->livestream()->pending()->create();
         $this->storeTranscript($log);
         $this->coveringSegments($log);
@@ -930,8 +641,6 @@ class DetectServiceStructureTest extends TestCase
     #[Test]
     public function unanimous_readingless_structure_keeps_missing_reading_review_flag(): void
     {
-        Config::set('media-processing.service_structure.mode', 'primary');
-
         $log = MediaProcessingLog::factory()->livestream()->pending()->create();
         $this->storeTranscript($log);
         $this->coveringSegments($log);
@@ -970,8 +679,6 @@ class DetectServiceStructureTest extends TestCase
     #[Test]
     public function three_unavailable_draws_do_not_promote_one_valid_structure(): void
     {
-        Config::set('media-processing.service_structure.mode', 'primary');
-
         $log = MediaProcessingLog::factory()->livestream()->pending()->create();
         $this->storeTranscript($log);
         $this->coveringSegments($log);
@@ -1003,8 +710,6 @@ class DetectServiceStructureTest extends TestCase
     #[Test]
     public function no_reading_recheck_runs_when_a_reading_sits_near_the_sermon(): void
     {
-        Config::set('media-processing.service_structure.mode', 'primary');
-
         $log = MediaProcessingLog::factory()->livestream()->pending()->create();
         $this->storeTranscript($log);
         $this->coveringSegments($log);
@@ -1023,8 +728,6 @@ class DetectServiceStructureTest extends TestCase
     #[Test]
     public function competing_reading_references_are_recorded_as_ensemble_disputes(): void
     {
-        Config::set('media-processing.service_structure.mode', 'primary');
-
         $log = MediaProcessingLog::factory()->livestream()->pending()->create();
         $this->storeTranscript($log);
         $this->coveringSegments($log);
@@ -1068,7 +771,6 @@ class DetectServiceStructureTest extends TestCase
     #[Test]
     public function an_answer_carries_to_a_fresh_ensemble_of_the_same_recording(): void
     {
-        Config::set('media-processing.service_structure.mode', 'primary');
         [$service, $log, $dispute, $admin] = $this->disputedReadingRun();
 
         app(AnswerServiceStructureEnsembleQuestion::class)->execute($log->id, $dispute['question_id'], 'choose', $admin, slot: 1);
@@ -1098,7 +800,6 @@ class DetectServiceStructureTest extends TestCase
     #[Test]
     public function an_answer_carries_to_a_fresh_ensemble_after_the_same_recording_is_transcribed_again(): void
     {
-        Config::set('media-processing.service_structure.mode', 'primary');
         [, $log, $dispute, $admin] = $this->disputedReadingRun();
         app(AnswerServiceStructureEnsembleQuestion::class)->execute($log->id, $dispute['question_id'], 'choose', $admin, slot: 1);
 
@@ -1120,7 +821,6 @@ class DetectServiceStructureTest extends TestCase
     #[Test]
     public function an_answer_recorded_under_the_old_fingerprint_carries_to_the_same_recording(): void
     {
-        Config::set('media-processing.service_structure.mode', 'primary');
         [, $log, $dispute, $admin] = $this->disputedReadingRun();
         app(AnswerServiceStructureEnsembleQuestion::class)->execute($log->id, $dispute['question_id'], 'choose', $admin, slot: 1);
 
@@ -1147,7 +847,6 @@ class DetectServiceStructureTest extends TestCase
     #[Test]
     public function an_answer_carries_when_a_new_transcript_reports_another_duration_for_the_same_audio(): void
     {
-        Config::set('media-processing.service_structure.mode', 'primary');
         [, $log, $dispute, $admin] = $this->disputedReadingRun();
         app(AnswerServiceStructureEnsembleQuestion::class)->execute($log->id, $dispute['question_id'], 'choose', $admin, slot: 1);
 
@@ -1163,7 +862,6 @@ class DetectServiceStructureTest extends TestCase
     #[Test]
     public function an_answer_does_not_carry_to_a_different_recording(): void
     {
-        Config::set('media-processing.service_structure.mode', 'primary');
         [, $log, $dispute, $admin] = $this->disputedReadingRun();
         app(AnswerServiceStructureEnsembleQuestion::class)->execute($log->id, $dispute['question_id'], 'choose', $admin, slot: 1);
 
@@ -1185,7 +883,6 @@ class DetectServiceStructureTest extends TestCase
     #[Test]
     public function an_answer_naming_an_item_records_it_and_reopens_once_the_item_is_another(): void
     {
-        Config::set('media-processing.service_structure.mode', 'primary');
         $service = ChurchService::factory()->create();
         $item = ChurchServiceItem::factory()->create(['church_service_id' => $service->id, 'type' => 'custom', 'title' => 'Reading: Luke 15', 'position' => 2]);
         $log = MediaProcessingLog::factory()->livestream()->pending()->create(['church_service_id' => $service->id]);
@@ -1241,7 +938,6 @@ class DetectServiceStructureTest extends TestCase
     #[Test]
     public function an_answer_keeps_the_review_flags_validation_puts_on_the_projected_sections(): void
     {
-        Config::set('media-processing.service_structure.mode', 'primary');
         $service = ChurchService::factory()->create();
         $log = MediaProcessingLog::factory()->livestream()->pending()->create(['church_service_id' => $service->id]);
         $this->storeTranscript($log);
@@ -1291,7 +987,6 @@ class DetectServiceStructureTest extends TestCase
     #[Test]
     public function an_answer_that_would_newly_uncover_speech_is_refused_and_banks_nothing(): void
     {
-        Config::set('media-processing.service_structure.mode', 'primary');
         [$log, $admin, $songQuestion] = $this->songDisputeRun(speechAt: [[595, 700, 0.05, 0.9]]);
 
         try {
@@ -1308,7 +1003,6 @@ class DetectServiceStructureTest extends TestCase
     #[Test]
     public function an_answer_that_uncovers_only_silence_is_accepted(): void
     {
-        Config::set('media-processing.service_structure.mode', 'primary');
         [$log, $admin, $songQuestion] = $this->songDisputeRun(speechAt: []);
 
         $result = app(AnswerServiceStructureEnsembleQuestion::class)->execute($log->id, $songQuestion['question_id'], 'remove', $admin);
@@ -1320,7 +1014,6 @@ class DetectServiceStructureTest extends TestCase
     #[Test]
     public function a_question_shows_the_speech_in_its_span_that_no_section_covers(): void
     {
-        Config::set('media-processing.service_structure.mode', 'primary');
         [$log, $admin, $song] = $this->songDisputeRun(speechAt: [[595, 700, 0.05, 0.9]]);
         $metadata = $log->processing_metadata->toArray();
         $bank = $metadata['service_structure_ensemble'];
@@ -1338,7 +1031,6 @@ class DetectServiceStructureTest extends TestCase
     #[Test]
     public function a_question_over_silence_shows_no_uncovered_speech_note(): void
     {
-        Config::set('media-processing.service_structure.mode', 'primary');
         [$log, $admin] = $this->songDisputeRun(speechAt: []);
 
         Livewire::actingAs($admin)->test(ShowChurchService::class, ['churchService' => $log->churchService])
@@ -1384,7 +1076,6 @@ class DetectServiceStructureTest extends TestCase
     #[Test]
     public function an_answered_reference_outranks_fresh_draws_that_agree_on_another(): void
     {
-        Config::set('media-processing.service_structure.mode', 'primary');
         [$service, $log, $dispute, $admin] = $this->disputedReadingRun();
         app(AnswerServiceStructureEnsembleQuestion::class)->execute($log->id, $dispute['question_id'], 'choose', $admin, slot: 1);
         $psalm = $this->readingDisputeDraws()[0];
@@ -1405,7 +1096,6 @@ class DetectServiceStructureTest extends TestCase
     #[Test]
     public function answering_on_a_run_with_extracted_media_banks_the_ruling_without_resyncing_sections(): void
     {
-        Config::set('media-processing.service_structure.mode', 'primary');
         [$service, $log, $dispute, $admin] = $this->disputedReadingRun();
         $reading = ServiceSection::query()
             ->where('media_processing_log_id', $log->id)
@@ -1436,7 +1126,6 @@ class DetectServiceStructureTest extends TestCase
     #[Test]
     public function a_fresh_draw_first_recovers_untranscribed_speech(): void
     {
-        Config::set('media-processing.service_structure.mode', 'primary');
         $log = MediaProcessingLog::factory()->livestream()->pending()->create();
         $this->storeTranscript($log);
         $this->coveringSegments($log);
@@ -1458,7 +1147,6 @@ class DetectServiceStructureTest extends TestCase
     #[Test]
     public function a_fresh_draw_repairs_looping_transcript_stretches_after_recovering_speech(): void
     {
-        Config::set('media-processing.service_structure.mode', 'primary');
         $log = MediaProcessingLog::factory()->livestream()->pending()->create();
         $this->storeTranscript($log);
         $this->coveringSegments($log);
@@ -1490,7 +1178,6 @@ class DetectServiceStructureTest extends TestCase
     #[Test]
     public function the_detector_reads_a_recorded_loop_as_unobservable(): void
     {
-        Config::set('media-processing.service_structure.mode', 'primary');
         $log = MediaProcessingLog::factory()->livestream()->pending()->create();
         $this->storeTranscript($log);
         $log->writeProcessingMetadata(static function (array $metadata): array {
@@ -1529,7 +1216,6 @@ class DetectServiceStructureTest extends TestCase
     #[Test]
     public function a_recompose_does_not_repair_looping_transcript_stretches(): void
     {
-        Config::set('media-processing.service_structure.mode', 'primary');
         [, $log, $dispute, $admin] = $this->disputedReadingRun();
         app(AnswerServiceStructureEnsembleQuestion::class)->execute($log->id, $dispute['question_id'], 'choose', $admin, slot: 1);
         $this->requestRecompose($log, $log->fresh()?->processing_metadata?->toArray()['service_structure_ensemble'][0]['attempt_id']);
@@ -1546,7 +1232,6 @@ class DetectServiceStructureTest extends TestCase
     #[Test]
     public function a_recompose_does_not_recover_untranscribed_speech(): void
     {
-        Config::set('media-processing.service_structure.mode', 'primary');
         [, $log, $dispute, $admin] = $this->disputedReadingRun();
         app(AnswerServiceStructureEnsembleQuestion::class)->execute($log->id, $dispute['question_id'], 'choose', $admin, slot: 1);
         $this->requestRecompose($log, $log->fresh()?->processing_metadata?->toArray()['service_structure_ensemble'][0]['attempt_id']);
@@ -1562,7 +1247,6 @@ class DetectServiceStructureTest extends TestCase
     #[Test]
     public function a_recompose_request_applies_the_answer_to_the_reviewed_draws_without_drawing_again(): void
     {
-        Config::set('media-processing.service_structure.mode', 'primary');
         [$service, $log, $dispute, $admin] = $this->disputedReadingRun();
         $sermon = ServiceSection::query()
             ->where('media_processing_log_id', $log->id)
@@ -1598,7 +1282,6 @@ class DetectServiceStructureTest extends TestCase
     #[Test]
     public function a_recompose_can_write_its_structure_after_projection_renumbers_source_items(): void
     {
-        Config::set('media-processing.service_structure.mode', 'primary');
         $service = ChurchService::factory()->create();
         $item = ChurchServiceItem::factory()->for($service)->create([
             'position' => 9,
@@ -1628,7 +1311,6 @@ class DetectServiceStructureTest extends TestCase
     #[Test]
     public function a_recompose_request_refuses_rather_than_draws_when_the_banked_input_is_stale(): void
     {
-        Config::set('media-processing.service_structure.mode', 'primary');
         [$service, $log, $dispute, $admin] = $this->disputedReadingRun();
         $attemptId = $log->processing_metadata?->toArray()['service_structure_ensemble'][0]['attempt_id'];
         $this->requestRecompose($log, $attemptId);
@@ -1650,7 +1332,6 @@ class DetectServiceStructureTest extends TestCase
     #[Test]
     public function a_recompose_request_for_an_older_attempt_refuses_rather_than_draws(): void
     {
-        Config::set('media-processing.service_structure.mode', 'primary');
         [$service, $log, $dispute, $admin] = $this->disputedReadingRun();
         $this->requestRecompose($log, 'an-earlier-attempt');
 
@@ -1672,7 +1353,6 @@ class DetectServiceStructureTest extends TestCase
     #[Test]
     public function a_step_an_earlier_round_cancelled_does_not_stop_a_recompose(): void
     {
-        Config::set('media-processing.service_structure.mode', 'primary');
         [$service, $log, $dispute, $admin] = $this->disputedReadingRun();
         app(AnswerServiceStructureEnsembleQuestion::class)->execute($log->id, $dispute['question_id'], 'choose', $admin, slot: 1);
         SermonProcessingStep::factory()->cancelled()->create([
@@ -1707,7 +1387,6 @@ class DetectServiceStructureTest extends TestCase
     #[Test]
     public function the_review_panel_plays_the_recording_and_takes_a_structured_correction(): void
     {
-        Config::set('media-processing.service_structure.mode', 'primary');
         [$service, $log, $dispute, $admin] = $this->disputedReadingRun();
         $metadata = $log->processing_metadata?->toArray() ?? [];
         $metadata['service_artifacts'][] = ['kind' => 'audio', 'disk' => 'local', 'path' => 'service-audio/2026-03-22/morning-x.mp3'];
@@ -1794,7 +1473,6 @@ class DetectServiceStructureTest extends TestCase
     #[Test]
     public function an_answer_on_a_cut_run_is_applied_later_from_the_recorded_answers(): void
     {
-        Config::set('media-processing.service_structure.mode', 'primary');
         [, $log, $dispute, $admin] = $this->disputedReadingRun();
         $reading = ServiceSection::query()->where('media_processing_log_id', $log->id)->where('section_type', 'bible_reading')->firstOrFail();
         $sermon = ServiceSection::query()->where('media_processing_log_id', $log->id)->where('section_type', 'sermon')->firstOrFail();
@@ -1822,7 +1500,6 @@ class DetectServiceStructureTest extends TestCase
     #[Test]
     public function previewing_recorded_answers_names_a_cut_section_the_answered_structure_no_longer_holds(): void
     {
-        Config::set('media-processing.service_structure.mode', 'primary');
         [, $log, $dispute, $admin] = $this->disputedReadingRun();
         $song = ServiceSection::query()->where('media_processing_log_id', $log->id)->where('section_type', 'song')->firstOrFail();
         $song->forceFill(['extracted_video_path' => 'staging/song.mp4'])->save();
@@ -1837,8 +1514,6 @@ class DetectServiceStructureTest extends TestCase
     #[Test]
     public function an_operator_answer_corrects_banked_structure_without_resuming_the_run(): void
     {
-        Config::set('media-processing.service_structure.mode', 'primary');
-
         $service = ChurchService::factory()->create();
         $log = MediaProcessingLog::factory()->livestream()->pending()->create(['church_service_id' => $service->id]);
         $this->storeTranscript($log);
@@ -1916,7 +1591,6 @@ class DetectServiceStructureTest extends TestCase
     #[Test]
     public function answering_on_the_page_releases_an_uncut_run_held_for_its_ensemble_questions(): void
     {
-        Config::set('media-processing.service_structure.mode', 'primary');
         [$service, $log, $dispute, $admin] = $this->disputedReadingRun();
         app(MediaProcessingRunTransitionService::class)->markForManualReview($log, 'service_structure_ensemble_review', 'Held');
         $this->mock(ProcessingRunOrchestrator::class)->shouldReceive('resumeAfterManualReview')->once();
@@ -1933,7 +1607,6 @@ class DetectServiceStructureTest extends TestCase
     #[Test]
     public function a_flagged_section_and_its_structure_question_link_to_each_other(): void
     {
-        Config::set('media-processing.service_structure.mode', 'primary');
         [$service, $log, $dispute, $admin] = $this->disputedReadingRun();
         $reading = ServiceSection::query()->where('media_processing_log_id', $log->id)->where('section_type', 'bible_reading')->sole();
         $anchor = "ensemble-question-{$log->id}-{$dispute['question_id']}";
@@ -1954,7 +1627,6 @@ class DetectServiceStructureTest extends TestCase
     #[Test]
     public function each_answer_says_what_it_changes_and_the_recorded_answer_reads_back_in_the_same_words(): void
     {
-        Config::set('media-processing.service_structure.mode', 'primary');
         [$service, $log, $dispute, $admin] = $this->disputedReadingRun();
         $luke = collect($dispute['alternatives'])->first(static fn (array $alternative): bool => $alternative['section']['reading_reference'] === 'Luke 15:1-10');
         $this->assertIsArray($luke);
@@ -1991,7 +1663,6 @@ class DetectServiceStructureTest extends TestCase
     #[Test]
     public function a_reading_that_settles_a_sermon_stretch_is_counted_and_asked_once(): void
     {
-        Config::set('media-processing.service_structure.mode', 'primary');
         [$service, $log, , $admin] = $this->disputedReadingRun();
         $section = static fn (string $type, float $start, float $end, array $fields = []): array => [
             'type' => $type, 'start_time' => $start, 'end_time' => $end, 'title' => null, 'song_title' => null,
@@ -2029,7 +1700,6 @@ class DetectServiceStructureTest extends TestCase
     #[Test]
     public function not_sure_is_saved_and_leaves_the_question_open_and_an_unknown_choice_records_nothing(): void
     {
-        Config::set('media-processing.service_structure.mode', 'primary');
         [$service, $log, $dispute, $admin] = $this->disputedReadingRun();
         $anchor = "ensemble-question-{$log->id}-{$dispute['question_id']}";
 
@@ -2059,7 +1729,6 @@ class DetectServiceStructureTest extends TestCase
     #[Test]
     public function a_judgement_call_closes_the_question_keeping_the_proposal_and_names_its_class(): void
     {
-        Config::set('media-processing.service_structure.mode', 'primary');
         [$service, $log, $dispute, $admin] = $this->disputedReadingRun();
         $anchor = "ensemble-question-{$log->id}-{$dispute['question_id']}";
 
@@ -2082,7 +1751,6 @@ class DetectServiceStructureTest extends TestCase
     #[Test]
     public function a_cut_run_with_every_question_answered_says_it_awaits_a_re_cut_and_how(): void
     {
-        Config::set('media-processing.service_structure.mode', 'primary');
         [$service, $log, $dispute, $admin] = $this->disputedReadingRun();
         ServiceSection::query()->where('media_processing_log_id', $log->id)->where('section_type', 'sermon')->firstOrFail()
             ->forceFill(['extracted_video_path' => 'staging/sermon.mp4'])->save();
@@ -2103,7 +1771,6 @@ class DetectServiceStructureTest extends TestCase
     #[Test]
     public function an_uncut_run_answered_on_the_page_does_not_claim_to_await_a_re_cut(): void
     {
-        Config::set('media-processing.service_structure.mode', 'primary');
         [$service, $log, $dispute, $admin] = $this->disputedReadingRun();
 
         Livewire::actingAs($admin)
@@ -2117,8 +1784,6 @@ class DetectServiceStructureTest extends TestCase
     #[Test]
     public function a_nearby_reading_of_the_preached_passage_needs_no_recheck(): void
     {
-        Config::set('media-processing.service_structure.mode', 'primary');
-
         $log = MediaProcessingLog::factory()->livestream()->pending()->create();
         $this->storeTranscript($log);
         $this->coveringSegments($log);
@@ -2140,8 +1805,6 @@ class DetectServiceStructureTest extends TestCase
     #[Test]
     public function talk_boundary_disagreement_remains_held_when_reading_is_recovered(): void
     {
-        Config::set('media-processing.service_structure.mode', 'primary');
-
         $log = MediaProcessingLog::factory()->livestream()->pending()->create();
         $this->storeTranscript($log);
         $this->coveringSegments($log);
@@ -2198,7 +1861,6 @@ class DetectServiceStructureTest extends TestCase
     #[Test]
     public function invalid_semantic_draw_is_banked_without_a_retry(): void
     {
-        Config::set('media-processing.service_structure.mode', 'primary');
         Config::set('media-processing.email.admin_email', 'admin@example.com');
         Mail::fake();
 
@@ -2235,8 +1897,6 @@ class DetectServiceStructureTest extends TestCase
     #[Test]
     public function invalid_chronology_draw_is_preserved_without_feedback_regeneration(): void
     {
-        Config::set('media-processing.service_structure.mode', 'primary');
-
         $log = MediaProcessingLog::factory()->livestream()->pending()->create();
         $this->storeTranscript($log);
         $this->coveringSegments($log);
@@ -2265,8 +1925,6 @@ class DetectServiceStructureTest extends TestCase
     #[Test]
     public function talk_from_three_surviving_draws_is_not_held_as_degraded(): void
     {
-        Config::set('media-processing.service_structure.mode', 'primary');
-
         $log = MediaProcessingLog::factory()->livestream()->pending()->create();
         $this->storeTranscript($log);
         $this->coveringSegments($log);
@@ -2296,8 +1954,6 @@ class DetectServiceStructureTest extends TestCase
     #[Test]
     public function invalid_draw_talk_cannot_outvote_three_prayer_draws(): void
     {
-        Config::set('media-processing.service_structure.mode', 'primary');
-
         $log = MediaProcessingLog::factory()->livestream()->pending()->create();
         $this->storeTranscript($log);
         $this->coveringSegments($log);
@@ -2333,8 +1989,6 @@ class DetectServiceStructureTest extends TestCase
     #[Test]
     public function stable_talk_from_three_surviving_draws_carries_no_degraded_flag(): void
     {
-        Config::set('media-processing.service_structure.mode', 'primary');
-
         $log = MediaProcessingLog::factory()->livestream()->pending()->create();
         $this->storeTranscript($log);
         $this->coveringSegments($log);
@@ -2375,7 +2029,6 @@ class DetectServiceStructureTest extends TestCase
     #[Test]
     public function primary_mode_routes_to_manual_review_when_all_draws_fail(): void
     {
-        Config::set('media-processing.service_structure.mode', 'primary');
         Config::set('media-processing.email.admin_email', 'admin@example.com');
         Mail::fake();
 
@@ -2405,7 +2058,6 @@ class DetectServiceStructureTest extends TestCase
     #[Test]
     public function primary_mode_routes_hard_validation_failures_to_manual_review(): void
     {
-        Config::set('media-processing.service_structure.mode', 'primary');
         Config::set('media-processing.email.admin_email', 'admin@example.com');
         Mail::fake();
 
@@ -2461,8 +2113,6 @@ class DetectServiceStructureTest extends TestCase
     #[Test]
     public function a_reconcile_run_syncs_sections_without_touching_run_state(): void
     {
-        Config::set('media-processing.service_structure.mode', 'primary');
-
         $log = MediaProcessingLog::factory()->livestream()->completed()->create([
             'current_step' => 'completed',
         ]);
@@ -2495,7 +2145,6 @@ class DetectServiceStructureTest extends TestCase
     #[Test]
     public function a_reconcile_run_matches_its_songs_again_after_the_sync(): void
     {
-        Config::set('media-processing.service_structure.mode', 'primary');
         Bus::fake();
 
         $log = MediaProcessingLog::factory()->livestream()->completed()->create(['current_step' => 'completed']);
@@ -2517,7 +2166,6 @@ class DetectServiceStructureTest extends TestCase
     #[Test]
     public function a_reconcile_run_that_keeps_its_sections_matches_nothing_again(): void
     {
-        Config::set('media-processing.service_structure.mode', 'primary');
         Config::set('media-processing.email.admin_email', 'admin@example.com');
         Mail::fake();
         Bus::fake();
@@ -2538,8 +2186,6 @@ class DetectServiceStructureTest extends TestCase
     #[Test]
     public function a_reconcile_run_rolls_section_review_state_up_to_the_oos_backed_service(): void
     {
-        Config::set('media-processing.service_structure.mode', 'primary');
-
         $churchService = ChurchService::factory()->create(['needs_review' => false]);
         ChurchServiceItem::factory()->create([
             'church_service_id' => $churchService->id,
@@ -2575,7 +2221,6 @@ class DetectServiceStructureTest extends TestCase
     #[Test]
     public function a_reconcile_run_keeps_existing_sections_and_run_state_on_hard_validation_failure(): void
     {
-        Config::set('media-processing.service_structure.mode', 'primary');
         Config::set('media-processing.email.admin_email', 'admin@example.com');
         Mail::fake();
 
@@ -2629,7 +2274,6 @@ class DetectServiceStructureTest extends TestCase
     #[Test]
     public function an_unplaced_content_hold_parks_the_run_instead_of_retrying_the_paid_detection(): void
     {
-        Config::set('media-processing.service_structure.mode', 'primary');
         Config::set('media-processing.email.admin_email', 'admin@example.com');
         Mail::fake();
 
@@ -2684,7 +2328,6 @@ class DetectServiceStructureTest extends TestCase
     #[Test]
     public function a_reconcile_refusal_leaves_the_completed_run_and_its_sections_alone(): void
     {
-        Config::set('media-processing.service_structure.mode', 'primary');
         Mail::fake();
 
         $log = MediaProcessingLog::factory()->livestream()->completed()->create();
@@ -2716,7 +2359,6 @@ class DetectServiceStructureTest extends TestCase
     #[Test]
     public function detection_over_a_repaired_transcript_rechecks_the_holds_its_checks_can_retest(): void
     {
-        Config::set('media-processing.service_structure.mode', 'primary');
         Mail::fake();
 
         $log = MediaProcessingLog::factory()->livestream()->completed()->create();
@@ -2808,8 +2450,6 @@ class DetectServiceStructureTest extends TestCase
     #[Test]
     public function detection_refuses_a_run_with_no_audio_timeline_before_calling_the_detector(): void
     {
-        Config::set('media-processing.service_structure.mode', 'primary');
-
         $detector = $this->detectorCapturingItems();
         $log = MediaProcessingLog::factory()->livestream()->pending()->create();
         $this->storeTranscript($log);
@@ -2834,8 +2474,6 @@ class DetectServiceStructureTest extends TestCase
     #[Test]
     public function detection_refuses_an_unreadable_audio_timeline(): void
     {
-        Config::set('media-processing.service_structure.mode', 'primary');
-
         $detector = $this->detectorCapturingItems();
         $log = MediaProcessingLog::factory()->livestream()->pending()->create();
         $this->storeTranscript($log);
@@ -2856,8 +2494,6 @@ class DetectServiceStructureTest extends TestCase
     #[Test]
     public function detection_hands_the_detector_the_runs_audio_timeline(): void
     {
-        Config::set('media-processing.service_structure.mode', 'primary');
-
         $detector = new class($this->validStructure()) implements ServiceStructureInterface
         {
             public ?AudioTimeline $timelineSeen = null;
@@ -2892,7 +2528,6 @@ class DetectServiceStructureTest extends TestCase
     #[Test]
     public function input_changed_during_the_four_draws_cannot_sync_stale_sections(): void
     {
-        Config::set('media-processing.service_structure.mode', 'primary');
         $churchService = ChurchService::factory()->create();
         $log = MediaProcessingLog::factory()->livestream()->pending()->create([
             'church_service_id' => $churchService->id,
@@ -2943,7 +2578,6 @@ class DetectServiceStructureTest extends TestCase
     #[Test]
     public function an_operator_section_edit_during_the_draws_is_not_overwritten(): void
     {
-        Config::set('media-processing.service_structure.mode', 'primary');
         $log = MediaProcessingLog::factory()->livestream()->pending()->create();
         $this->storeTranscript($log);
         $this->coveringSegments($log);
@@ -2968,7 +2602,6 @@ class DetectServiceStructureTest extends TestCase
     #[Test]
     public function cancelling_the_run_during_the_draws_prevents_sync(): void
     {
-        Config::set('media-processing.service_structure.mode', 'primary');
         $log = MediaProcessingLog::factory()->livestream()->pending()->create();
         $this->storeTranscript($log);
         $this->coveringSegments($log);

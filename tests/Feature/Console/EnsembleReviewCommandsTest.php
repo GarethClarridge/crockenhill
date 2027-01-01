@@ -65,7 +65,6 @@ class EnsembleReviewCommandsTest extends TestCase
         Process::fake();
         Config::set('media-processing.storage.temp_disk', 'local');
         Config::set('media-processing.service_structure.detector', 'mock');
-        Config::set('media-processing.service_structure.mode', 'primary');
         $this->out = storage_path('framework/testing/ensemble-review-'.getmypid());
         File::deleteDirectory($this->out);
     }

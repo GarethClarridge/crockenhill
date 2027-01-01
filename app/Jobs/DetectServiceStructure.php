@@ -10,11 +10,9 @@ use App\Data\ServiceStructure;
 use App\Enums\ChurchServiceItemSource;
 use App\Enums\ProcessingStep;
 use App\Enums\ServiceSectionType;
-use App\Enums\ServiceStructureMode;
 use App\Exceptions\UnplacedContentHoldException;
 use App\Mail\ManualReviewRequired;
 use App\Models\ChurchService;
-use App\Models\ChurchServiceItem;
 use App\Models\MediaProcessingLog;
 use App\Models\ServiceSection;
 use App\Services\ChurchService\ChurchServiceReviewSynchronizer;
@@ -31,12 +29,9 @@ use App\Services\ChurchService\Structure\ServiceStructureValidator;
 use App\Services\ChurchService\Structure\SilenceSnapService;
 use App\Services\ChurchService\Structure\SoundStage;
 use App\Services\ChurchService\Structure\SplitSermonParts;
-use App\Services\ChurchService\Structure\TranscriptCueBoundaries;
-use App\Services\ChurchService\Structure\ValidationContext;
 use App\Services\ChurchService\Structure\ValidationResult;
 use App\Services\HistoricMedia\HistoricProcessingThroughput;
 use App\Services\HistoricMedia\HistoricStagingContextRegistry;
-use App\Services\Media\Audio\AudioTimeline;
 use App\Services\Media\Audio\TranscriptRepetitionRepair;
 use App\Services\Media\Audio\UntranscribedSpeechRecovery;
 use App\Services\Processing\MediaProcessingIdentityResolver;
@@ -44,7 +39,6 @@ use App\Services\Processing\ProcessingNotificationRouter;
 use App\Services\Sermon\SermonCandidateConfidenceService;
 use App\Support\ChurchServiceProcessingTimeline;
 use App\Support\SermonAutoExtractionPolicy;
-use App\Support\ServiceArtifactDisk;
 use App\Support\ServiceSectionConfidence;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
@@ -55,17 +49,11 @@ use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
-use Illuminate\Support\Facades\Storage;
 
 /**
- * Primary mode collects four independent detector readings of one banked
- * snapshot, then composes typed, timed sections deterministically. Shadow mode
- * retains its single non-authoritative reading.
- *
- * In shadow mode the heuristic sections stay authoritative: the proposal is
- * written to run metadata with a structured diff, and no failure here ever
- * fails the run. In primary mode a hard validation failure routes the run to
- * the existing manual segment-confirmation flow.
+ * Collects four independent detector readings of one banked snapshot, then
+ * composes typed, timed sections deterministically. A hard validation failure
+ * routes the run to the existing manual segment-confirmation flow.
  *
  * A reconcile re-run (dispatched by ReconcileServiceSections when OoS items
  * arrive after the run completed) re-detects against the stored transcript
@@ -135,8 +123,6 @@ class DetectServiceStructure extends ProcessingJob implements ShouldQueue
         ServiceSectionSyncService $syncService,
         SermonCandidateConfidenceService $sermonConfidenceService,
     ): void {
-        $mode = ServiceStructureMode::fromConfig();
-
         if ($this->refreshAndCheckCancellation($this->processingLog, $this->job ?? null, $this->attempts())) {
             return;
         }
@@ -168,13 +154,7 @@ class DetectServiceStructure extends ProcessingJob implements ShouldQueue
             $this->processingLog->refresh();
         }
 
-        if ($mode === ServiceStructureMode::Shadow) {
-            $this->runShadow($detector, $snapService, $validator);
-
-            return;
-        }
-
-        $this->runPrimary($detector, $snapService, $validator, $syncService, $sermonConfidenceService);
+        $this->detectAndSync($detector, $snapService, $validator, $syncService, $sermonConfidenceService);
         $this->withdrawRecomposeRequest();
     }
 
@@ -190,75 +170,9 @@ class DetectServiceStructure extends ProcessingJob implements ShouldQueue
     }
 
     /**
-     * Shadow: detect, gate, record — never touch service_sections, never fail the run.
+     * The gate decides — sync on pass, manual review on hard failure.
      */
-    private function runShadow(
-        ServiceStructureInterface $detector,
-        SilenceSnapService $snapService,
-        ServiceStructureValidator $validator,
-    ): void {
-        try {
-            $hasAuthoritativeSections = ServiceSection::query()
-                ->where('media_processing_log_id', $this->processingLog->id)
-                ->exists();
-
-            [$result, $transcript, $boundStructure] = $this->detectShadowCandidate(
-                $detector,
-                $snapService,
-                $validator,
-                requireBoundBaseline: ! $hasAuthoritativeSections,
-            );
-
-            $classified = $result->structure->toClassifiedSections(
-                $this->processingLog,
-                $transcript,
-                allowSegmentSynthesis: false,
-            );
-
-            $diff = $this->diffAgainstAuthoritativeSections($result->structure);
-
-            if (! $hasAuthoritativeSections && $boundStructure instanceof ServiceStructure) {
-                $diff = $this->diffAgainstBoundStructure($result->structure, $boundStructure);
-            }
-
-            $this->putStructureMetadata(
-                'service_structure_shadow',
-                $this->proposalPayload($result, $classified) + ['diff' => $diff]
-            );
-
-            Log::info('Service structure shadow diff', [
-                'processing_id' => $this->processingLog->processing_id,
-                'passed_validation' => $result->passed(),
-                'hard_failure_codes' => $result->failureCodes(),
-                ...$diff,
-            ]);
-
-            $this->logStepComplete(
-                ChurchServiceProcessingTimeline::DETECT_SERVICE_STRUCTURE,
-                sprintf('Shadow proposal recorded (%d section(s), validation %s)', count($classified), $result->passed() ? 'passed' : 'failed')
-            );
-        } catch (\Throwable $throwable) {
-            Log::warning('Service structure shadow run failed; heuristic pipeline unaffected', [
-                'processing_id' => $this->processingLog->processing_id,
-                'error' => $throwable->getMessage(),
-            ]);
-
-            $this->putStructureMetadata('service_structure_shadow', [
-                'generated_at' => now()->toIso8601String(),
-                'error' => $throwable->getMessage(),
-            ]);
-
-            $this->logStepSkipped(
-                ChurchServiceProcessingTimeline::DETECT_SERVICE_STRUCTURE,
-                'Shadow structure detection failed: '.$throwable->getMessage()
-            );
-        }
-    }
-
-    /**
-     * Primary: the gate decides — sync on pass, manual review on hard failure.
-     */
-    private function runPrimary(
+    private function detectAndSync(
         ServiceStructureInterface $detector,
         SilenceSnapService $snapService,
         ServiceStructureValidator $validator,
@@ -789,99 +703,6 @@ class DetectServiceStructure extends ProcessingJob implements ShouldQueue
         }
     }
 
-    /**
-     * @param  list<string>  $feedback
-     * @return array{0: ValidationResult, 1: ChurchServiceTranscript}
-     */
-    private function detectAndValidate(
-        ServiceStructureInterface $detector,
-        SilenceSnapService $snapService,
-        ServiceStructureValidator $validator,
-        array $feedback = [],
-    ): array {
-        $transcript = $this->loadTranscript();
-        $audioTimeline = $this->loadAudioTimeline();
-        $oosItems = $this->loadOosItems();
-
-        $structure = $detector->detect(
-            $transcript,
-            $this->oosItemPayloads($oosItems),
-            $this->processingLog->processing_id,
-            $feedback,
-            $audioTimeline,
-        );
-
-        $structure = $this->snapToSilences($structure, $snapService, $transcript, $audioTimeline);
-
-        $result = $validator->validate($structure, ValidationContext::for(
-            $transcript,
-            $oosItems,
-            ValidationContext::recordingOmitsSongs($this->processingLog->processing_metadata),
-        ));
-
-        return [$result, $transcript];
-    }
-
-    private function loadTranscript(): ChurchServiceTranscript
-    {
-        $transcriptPath = $this->processingLog->serviceTranscriptPath();
-
-        if ($transcriptPath === null) {
-            throw new \RuntimeException('No full-service transcript recorded for this run; TranscribeFullService must run first.');
-        }
-
-        $artifactDisk = ServiceArtifactDisk::for($transcriptPath);
-
-        if (! Storage::disk($artifactDisk)->exists($transcriptPath)) {
-            throw new \RuntimeException("Full-service transcript artifact missing: {$transcriptPath}");
-        }
-
-        // A loop the repair could not decode again is read as speech without words (§14.5c L2).
-        $transcript = ChurchServiceTranscript::fromArray(
-            json_decode((string) Storage::disk($artifactDisk)->get($transcriptPath), true)
-        )->withSuspectBlocksUnobservable($this->processingLog->recordedTranscriptSuspectBlocks() ?? []);
-
-        if ($transcript->isEmpty()) {
-            throw new \RuntimeException('Stored full-service transcript contains no cues.');
-        }
-
-        return $transcript;
-    }
-
-    /**
-     * The run's music/speech timeline, which every run that reaches detection has
-     * ({@see ClassifyServiceAudio}). Refused before the detector is paid for: without it, sung
-     * audio Whisper cannot hear is an empty gap the detector guesses at.
-     */
-    private function loadAudioTimeline(): AudioTimeline
-    {
-        $path = $this->processingLog->audio_timeline_path;
-
-        if (! is_string($path) || $path === '') {
-            throw new \RuntimeException('No audio timeline recorded for this run; ClassifyServiceAudio must run first.');
-        }
-
-        $artifactDisk = ServiceArtifactDisk::for($path);
-
-        if (! Storage::disk($artifactDisk)->exists($path)) {
-            throw new \RuntimeException("Audio timeline artifact missing: {$path}");
-        }
-
-        try {
-            return AudioTimeline::fromJson((string) Storage::disk($artifactDisk)->get($path));
-        } catch (\UnexpectedValueException $exception) {
-            throw new \RuntimeException("Audio timeline artifact is unreadable ({$path}): ".$exception->getMessage(), previous: $exception);
-        }
-    }
-
-    /**
-     * @return list<ChurchServiceItem>
-     */
-    private function loadOosItems(): array
-    {
-        return app(ServiceStructureEnsembleInput::class)->oosItems($this->resolveChurchService());
-    }
-
     private function resolveChurchService(): ?ChurchService
     {
         if ($this->processingLog->church_service_id !== null) {
@@ -908,256 +729,6 @@ class DetectServiceStructure extends ProcessingJob implements ShouldQueue
         ])->saveQuietly();
 
         return $churchService;
-    }
-
-    /**
-     * @param  list<ChurchServiceItem>  $items
-     * @return list<array{id: int, position: int, type: string, title: ?string, song_id: ?int}>
-     */
-    private function oosItemPayloads(array $items): array
-    {
-        return app(ServiceStructureEnsembleInput::class)->oosItemPayloads($items);
-    }
-
-    private function snapToSilences(
-        ServiceStructure $structure,
-        SilenceSnapService $snapService,
-        ChurchServiceTranscript $transcript,
-        AudioTimeline $audioTimeline,
-    ): ServiceStructure {
-        $structure = app(TranscriptCueBoundaries::class)->apply($structure, $transcript);
-
-        $rmsLogPath = $this->processingLog->rms_log_path;
-
-        if (! is_string($rmsLogPath) || $rmsLogPath === '') {
-            return app(TranscriptCueBoundaries::class)->finish($structure, $transcript)['structure'];
-        }
-
-        $artifactDisk = ServiceArtifactDisk::for($rmsLogPath);
-
-        if (! Storage::disk($artifactDisk)->exists($rmsLogPath)) {
-            return app(TranscriptCueBoundaries::class)->finish($structure, $transcript)['structure'];
-        }
-
-        $rmsLogContent = (string) Storage::disk($artifactDisk)->get($rmsLogPath);
-
-        $structure = app(SoundStage::class)->apply(
-            $snapService->snap($structure, $rmsLogContent, $transcript, $audioTimeline),
-            $rmsLogContent,
-            $transcript,
-            ValidationContext::recordingOmitsSongs($this->processingLog->processing_metadata),
-            $audioTimeline,
-        );
-
-        return app(TranscriptCueBoundaries::class)->finish($structure, $transcript)['structure'];
-    }
-
-    /**
-     * Structured comparison of the shadow proposal against the authoritative
-     * service_sections — the shadow-mode evidence stream.
-     *
-     * The baseline is whatever wrote those sections: the heuristic cluster
-     * today, the bound model's primary output after the flip. The diff records
-     * that provenance so reports can tell the two apart; the comparison logic
-     * itself is baseline-agnostic and survives the cluster's retirement.
-     *
-     * @return array<string, mixed>
-     */
-    private function diffAgainstAuthoritativeSections(ServiceStructure $structure): array
-    {
-        $authoritativeSections = ServiceSection::query()
-            ->where('media_processing_log_id', $this->processingLog->id)
-            ->orderBy('section_order')
-            ->orderBy('id')
-            ->get();
-
-        $baselineSections = array_values($authoritativeSections
-            ->map(fn (ServiceSection $section): array => [
-                'type' => $section->section_type,
-                'start_time' => (float) $section->start_time,
-                'end_time' => (float) $section->end_time,
-                'oos_item_id' => $section->church_service_item_id,
-            ])
-            ->all());
-
-        return $this->diffAgainstBaselineSections($structure, $baselineSections, [
-            'classification_modes' => array_values($authoritativeSections
-                ->map(fn (ServiceSection $section): ?string => $section->metadata?->classificationMode)
-                ->filter()
-                ->unique()
-                ->values()
-                ->all()),
-            'models' => array_values($authoritativeSections
-                ->map(function (ServiceSection $section): ?string {
-                    $model = $section->metadata?->raw['model'] ?? null;
-
-                    return is_string($model) ? $model : null;
-                })
-                ->filter()
-                ->unique()
-                ->values()
-                ->all()),
-        ]);
-    }
-
-    /**
-     * @return array<string, mixed>
-     */
-    private function diffAgainstBoundStructure(ServiceStructure $candidate, ServiceStructure $bound): array
-    {
-        $baselineSections = array_map(
-            static fn ($section): array => [
-                'type' => $section->type,
-                'start_time' => $section->startTime,
-                'end_time' => $section->endTime,
-                'oos_item_id' => $section->oosItemId,
-            ],
-            $bound->sections,
-        );
-
-        return $this->diffAgainstBaselineSections($candidate, $baselineSections, [
-            'classification_modes' => ['llm_structure'],
-            'models' => is_string($bound->model) && $bound->model !== '' ? [$bound->model] : [],
-        ]);
-    }
-
-    /**
-     * @param  list<array{type: ServiceSectionType, start_time: float, end_time: float, oos_item_id: int|null}>  $baselineSections
-     * @param  array{classification_modes: list<string>, models: list<string>}  $provenance
-     * @return array<string, mixed>
-     */
-    private function diffAgainstBaselineSections(
-        ServiceStructure $structure,
-        array $baselineSections,
-        array $provenance,
-    ): array {
-        $baselineTypes = array_map(static fn (array $section): string => $section['type']->value, $baselineSections);
-        $llmTypes = array_map(static fn ($section) => $section->type->value, $structure->sections);
-
-        $diff = [
-            'baseline' => $provenance,
-            'heuristic_section_count' => count($baselineTypes),
-            'llm_section_count' => count($llmTypes),
-            'heuristic_types' => $baselineTypes,
-            'llm_types' => $llmTypes,
-            'type_sequence_match' => $baselineTypes === $llmTypes,
-            'sermon' => null,
-            'boundary_deltas' => null,
-            'oos_anchoring' => null,
-        ];
-
-        $baselineSermon = null;
-
-        foreach ($baselineSections as $baselineSection) {
-            if ($baselineSection['type'] === ServiceSectionType::Sermon) {
-                $baselineSermon = $baselineSection;
-
-                break;
-            }
-        }
-
-        $llmSermons = $structure->sectionsOfType(ServiceSectionType::Sermon);
-
-        if (is_array($baselineSermon) && $llmSermons !== []) {
-            $diff['sermon'] = [
-                'heuristic_start' => $baselineSermon['start_time'],
-                'heuristic_end' => $baselineSermon['end_time'],
-                'llm_start' => $llmSermons[0]->startTime,
-                'llm_end' => $llmSermons[0]->endTime,
-                'start_delta' => round($llmSermons[0]->startTime - $baselineSermon['start_time'], 2),
-                'end_delta' => round($llmSermons[0]->endTime - $baselineSermon['end_time'], 2),
-            ];
-        }
-
-        if ($diff['type_sequence_match']) {
-            $boundaryDeltas = [];
-            $oosMatches = 0;
-            $oosConflicts = 0;
-
-            foreach ($structure->sections as $index => $section) {
-                $baseline = $baselineSections[$index] ?? null;
-
-                if (! is_array($baseline)) {
-                    continue;
-                }
-
-                $boundaryDeltas[] = [
-                    'type' => $section->type->value,
-                    'start_delta' => round($section->startTime - $baseline['start_time'], 2),
-                    'end_delta' => round($section->endTime - $baseline['end_time'], 2),
-                ];
-
-                if ($section->oosItemId === $baseline['oos_item_id']) {
-                    $oosMatches++;
-                } else {
-                    $oosConflicts++;
-                }
-            }
-
-            $diff['boundary_deltas'] = $boundaryDeltas;
-            $diff['oos_anchoring'] = ['agreements' => $oosMatches, 'disagreements' => $oosConflicts];
-        }
-
-        return $diff;
-    }
-
-    /**
-     * Shadow detection with the configured candidate model, when one is set.
-     *
-     * The bound `model` stays authoritative; `shadow_model` lets a candidate
-     * (a prompt/model upgrade) run against the same transcript so the diff
-     * scores it against the authoritative sections. The override is restored
-     * even when detection throws — queue workers reuse the config repository
-     * across jobs.
-     *
-     * @return array{0: ValidationResult, 1: ChurchServiceTranscript, 2: ServiceStructure|null}
-     */
-    private function detectShadowCandidate(
-        ServiceStructureInterface $detector,
-        SilenceSnapService $snapService,
-        ServiceStructureValidator $validator,
-        bool $requireBoundBaseline,
-    ): array {
-        $boundModel = (string) config('media-processing.service_structure.model', 'gpt-5.6-sol');
-        $shadowModel = config('media-processing.service_structure.shadow_model');
-
-        if (! is_string($shadowModel) || trim($shadowModel) === '' || $shadowModel === $boundModel) {
-            [$result, $transcript] = $this->detectAndValidate($detector, $snapService, $validator);
-
-            return [$result, $transcript, null];
-        }
-
-        $boundStructure = null;
-
-        if ($requireBoundBaseline) {
-            [$boundResult] = $this->detectAndValidate($detector, $snapService, $validator);
-
-            if (! $boundResult->passed()) {
-                throw new \UnexpectedValueException(
-                    'Bound service structure model did not produce a valid shadow baseline: '.$boundResult->failureSummary()
-                );
-            }
-
-            $boundStructure = ServiceStructure::fromSections(
-                $boundResult->structure->sections,
-                $boundResult->structure->notes,
-                $boundModel,
-                $boundResult->structure->summary,
-                $boundResult->structure->notices,
-                $boundResult->structure->chapterMarkers,
-                $boundResult->structure->sermonAbsence,
-            );
-        }
-
-        config(['media-processing.service_structure.model' => $shadowModel]);
-
-        try {
-            [$result, $transcript] = $this->detectAndValidate($detector, $snapService, $validator);
-
-            return [$result, $transcript, $boundStructure];
-        } finally {
-            config(['media-processing.service_structure.model' => $boundModel]);
-        }
     }
 
     /**

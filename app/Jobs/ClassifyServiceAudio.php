@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Jobs;
 
 use App\Enums\ProcessingStep;
-use App\Enums\ServiceStructureMode;
 use App\Models\MediaProcessingLog;
 use App\Services\Media\Audio\AudioClassifier;
 use App\Services\Media\Audio\AudioTimeline;
@@ -113,16 +112,6 @@ class ClassifyServiceAudio extends ProcessingJob implements ShouldQueue
                 'processing_id' => $this->processingLog->processing_id,
                 'error' => $throwable->getMessage(),
             ]);
-
-            // Shadow runs are evaluation-only, as for full-service transcription.
-            if (ServiceStructureMode::fromConfig() === ServiceStructureMode::Shadow) {
-                $this->logStepSkipped(
-                    ChurchServiceProcessingTimeline::CLASSIFY_SERVICE_AUDIO,
-                    'Shadow audio classification failed: '.$throwable->getMessage()
-                );
-
-                return;
-            }
 
             throw $throwable;
         }

@@ -2097,18 +2097,6 @@ class MediaProcessingLog extends Model
     }
 
     /**
-     * Record that this run was excluded because its source audio is
-     * digitally silent, carrying the evidence for the operator to read back
-     * without hand-diagnosing the run.
-     *
-     * @param  array<string, mixed>  $evidence
-     */
-    public function putSilentAudioExclusion(array $evidence): void
-    {
-        $this->putExclusion(self::EXCLUSION_REASON_SOURCE_AUDIO_SILENT, $evidence);
-    }
-
-    /**
      * Record that this run was excluded, carrying the evidence for the operator
      * to read back without hand-diagnosing the run.
      *

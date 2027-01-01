@@ -69,7 +69,7 @@ class ExcludeHistoricRunCommand extends Command
             }
 
             $this->line('Note:   '.($note === '' ? '(none given)' : $note));
-            $this->line('An exclusion is terminal and is not revisited. The run keeps its own status; only the disposition changes.');
+            $this->line('An exclusion is terminal and is not revisited. The run keeps its own status, unless it was held as a silent recording: that closes it.');
 
             if (! $apply) {
                 $this->warn('DRY RUN: no exclusion was written. Re-run with --apply --yes for this exact selection.');

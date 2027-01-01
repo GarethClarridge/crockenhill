@@ -9,6 +9,7 @@ use App\Contracts\ProvidesSafeMessage;
 use App\Enums\ProcessingStatus;
 use App\Mail\LivestreamProcessingFailed;
 use App\Models\MediaProcessingLog;
+use App\Models\ServiceSection;
 use App\Services\Sermon\PublicSermonProtection;
 use App\Traits\SanitizesLogData;
 use Illuminate\Support\Facades\Log;
@@ -124,8 +125,48 @@ class ProcessingRunFailureHandler
     private function markLivestreamFailure(MediaProcessingLog $processingLog, \Throwable $exception, string $message): void
     {
         $this->processingRunTransitions->markAsFailed($processingLog, $message);
+        $this->notify(
+            $processingLog,
+            $exception,
+            'failure',
+            ['stage' => $processingLog->current_step, 'message' => $message],
+            new LivestreamProcessingFailed($processingLog->processing_id, $exception),
+        );
+    }
 
-        if ($this->suppressHistoricFailureNotification($processingLog, $exception, $message)) {
+    /**
+     * Tell the operator that a run's song or talk could not be published. The run itself goes on.
+     */
+    public function reportUnpublishedSection(ServiceSection $section, \Throwable $exception): void
+    {
+        if ($section->processingLog->isCancelled()) {
+            return;
+        }
+
+        $this->notify(
+            $section->processingLog,
+            $exception,
+            'section_publication_failure',
+            ['service_section_id' => $section->id, 'message' => 'A song or talk could not be published.'],
+            new LivestreamProcessingFailed($section->processingLog->processing_id, $exception, unpublishedSectionId: $section->id),
+        );
+    }
+
+    /**
+     * An import run records a private alert instead of an email. That record may carry the real
+     * exception message, where `message` is the text that is safe to send outside. The fingerprint
+     * tells two alerts apart, so it stays as it is.
+     *
+     * @param  array<string, mixed>  $facts
+     */
+    private function notify(MediaProcessingLog $processingLog, \Throwable $exception, string $kind, array $facts, LivestreamProcessingFailed $email): void
+    {
+        if (app(ProcessingNotificationRouter::class)->suppressIfHistoric($processingLog, $kind, 'error', [
+            ...$facts,
+            'internal_message' => $exception->getMessage(),
+            'exception_class' => $exception::class,
+            'exception_fingerprint' => hash('sha256', $exception->getMessage()),
+        ])) {
             return;
         }
 
@@ -134,42 +175,14 @@ class ProcessingRunFailureHandler
         }
 
         try {
-            Mail::to(config('media-processing.email.admin_email'))
-                ->queue(new LivestreamProcessingFailed($processingLog->processing_id, $exception));
+            Mail::to(config('media-processing.email.admin_email'))->queue($email);
         } catch (\Throwable $mailException) {
-            Log::warning('Failed to queue livestream processing failure email, continuing', $this->sanitizeArrayForLog([
+            Log::warning('Failed to queue processing failure email, continuing', $this->sanitizeArrayForLog([
                 'processing_id' => $processingLog->processing_id,
                 'original_error' => $exception->getMessage(),
                 'email_error' => $mailException->getMessage(),
             ]));
         }
-    }
-
-    private function suppressHistoricFailureNotification(
-        MediaProcessingLog $processingLog,
-        \Throwable $exception,
-        string $message,
-    ): bool {
-        // `message` is the sanitised, public-safe text (safeMessage()) — it
-        // exists to keep internal detail out of *external* notifications. A
-        // HistoricImportAlert is not external: it is a private operator
-        // record in a lane whose external notifications are disabled by
-        // construction, so it also carries the real exception message.
-        // `message`, `exception_class` and `exception_fingerprint` are left
-        // untouched — the fingerprint is used for deduplication and existing
-        // rows must stay comparable.
-        return app(ProcessingNotificationRouter::class)->suppressIfHistoric(
-            $processingLog,
-            'failure',
-            'error',
-            [
-                'stage' => $processingLog->current_step,
-                'message' => $message,
-                'internal_message' => $exception->getMessage(),
-                'exception_class' => $exception::class,
-                'exception_fingerprint' => hash('sha256', $exception->getMessage()),
-            ],
-        );
     }
 
     private function safeMessage(\Throwable $exception, string $profile): string
