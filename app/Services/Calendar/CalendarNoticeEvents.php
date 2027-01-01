@@ -128,7 +128,7 @@ class CalendarNoticeEvents
      */
     private function castsDoubtOn(CalendarEvent $event, CalendarEvent $other, NoticeEventState $otherState): bool
     {
-        if ($other->id === $event->id || $other->seriesId() !== null || $other->status !== CalendarEventStatus::Confirmed
+        if ($other->id === $event->id || $other->seriesId() !== null || $other->status === CalendarEventStatus::Cancelled
             || ! in_array($otherState, [NoticeEventState::Off, NoticeEventState::Unclear], true)) {
             return false;
         }
