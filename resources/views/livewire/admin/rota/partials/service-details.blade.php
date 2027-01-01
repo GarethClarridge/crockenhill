@@ -8,7 +8,7 @@
     @if($plan->omits($role) && ($showOmitted ?? false))
         @include('livewire.admin.rota.partials.detail', ['label' => $role->label(), 'value' => 'None this morning'])
     @endif
-    @if(! in_array($role, $without, true) && ($plan->planned($role) || $plan->needsCover($role) || in_array($role, RotaRole::required(), true)))
+    @if(! in_array($role, $without, true) && ($plan->planned($role) || $plan->needsCover($role) || in_array($role, RotaRole::required(), true) || (($showUsual ?? false) && $plan->duty($role)->isInherited())))
         <div>
             <dt class="inline text-gray-600">{{ $role->label() }}</dt>
             <dd class="inline">@include('livewire.admin.rota.partials.role')</dd>
