@@ -48,6 +48,7 @@ class PublicSermonProtection
         private readonly SermonCreationService $sermons,
         private readonly MediaProcessingRunTransitionService $transitions,
         private readonly TranscriptStorageService $transcripts,
+        private readonly SermonFilenameParser $filenames,
     ) {}
 
     /**
@@ -456,6 +457,8 @@ class PublicSermonProtection
             return new Collection;
         }
 
+        $givenToAnother = $this->anotherRunWasChosenSince($run);
+
         return Sermon::query()
             ->where('date', $this->sermons->extractDate($run, $run->original_filename))
             ->where('service', $this->sermons->extractServiceType($run, $run->original_filename))
@@ -463,7 +466,7 @@ class PublicSermonProtection
             ->orderBy('id')
             ->get()
             ->filter(fn (Sermon $sermon): bool => (filled($sermon->audio_file_path) || filled($sermon->video_file_path))
-                && ($sermon->publication_state === SermonPublicationState::Published
+                && ($givenToAnother || $sermon->publication_state === SermonPublicationState::Published
                     || ($sermon->recording_metadata[WeeklyPublicationGate::KEY]['processing_id'] ?? null) !== $run->processing_id))
             ->values();
     }
@@ -480,12 +483,17 @@ class PublicSermonProtection
             return new Collection;
         }
 
+        $date = $this->sermons->extractDate($run, $run->original_filename);
+        $service = $this->sermons->extractServiceType($run, $run->original_filename);
+
+        // A run with no recorded date or service takes them from its filename. One with no date there
+        // either is not counted: nobody knows which service it is.
         return MediaProcessingLog::query()
             ->where('id', '<', $run->id)
             ->whereNull('sermon_id')
             ->whereNull('superseded_at')
-            ->whereDate('extracted_date', $this->sermons->extractDate($run, $run->original_filename))
-            ->where('extracted_service', $this->sermons->extractServiceType($run, $run->original_filename))
+            ->where(fn (Builder $query): Builder => $query->whereDate('extracted_date', $date)->orWhereNull('extracted_date'))
+            ->where(fn (Builder $query): Builder => $query->where('extracted_service', $service)->orWhereNull('extracted_service'))
             ->where(fn (Builder $query): Builder => $query
                 ->whereIn('status', [...self::WORKING, ProcessingStatus::Completed])
                 ->orWhere(fn (Builder $query): Builder => $query
@@ -493,7 +501,9 @@ class PublicSermonProtection
                     ->where('current_step', 'manual_review_required')))
             ->orderByDesc('id')
             ->get()
-            ->reject(fn (MediaProcessingLog $other): bool => $other->isExcluded()
+            ->reject(fn (MediaProcessingLog $other): bool => ($other->extracted_date ?? $this->filenames->tryExtractDateFromFilename($other->original_filename))?->toDateString() !== $date
+                || $this->sermons->extractServiceType($other, $other->original_filename) !== $service
+                || $other->isExcluded()
                 || $other->retirementRecord() !== null
                 || Sermon::query()->where('livestream_processing_id', $other->processing_id)->where('content_type', TalkType::Sermon)->exists())
             ->values();
@@ -511,22 +521,36 @@ class PublicSermonProtection
 
     private function hasItsOwnSermon(MediaProcessingLog $run): bool
     {
-        return Sermon::query()->where('livestream_processing_id', $run->processing_id)->where('content_type', TalkType::Sermon)->exists()
-            || ($run->sermon_id !== null && ! $this->anotherRunWasChosenSince($run));
+        return $this->ownSermonId($run) !== null && ! $this->anotherRunWasChosenSince($run);
     }
 
-    /** Whether a person has chosen another recording for the run's sermon since the run was given it. */
+    private function ownSermonId(MediaProcessingLog $run): ?int
+    {
+        return $run->sermon_id
+            ?? Sermon::query()->where('livestream_processing_id', $run->processing_id)->where('content_type', TalkType::Sermon)->first()?->id;
+    }
+
+    /**
+     * Whether a person has chosen another recording for the run's sermon since the run was given it. The choice
+     * counts before the other recording has reached the sermon, unless that run was cancelled first.
+     */
     private function anotherRunWasChosenSince(MediaProcessingLog $run): bool
     {
-        if ($run->sermon_id === null) {
+        $sermonId = $this->ownSermonId($run);
+
+        if ($sermonId === null) {
             return false;
         }
 
         $chosenAt = self::choseToReplace($run) ? self::chosenAt($run) : null;
 
         return MediaProcessingLog::query()
-            ->where('sermon_id', $run->sermon_id)
             ->whereKeyNot($run->getKey())
+            ->where(fn (Builder $query): Builder => $query
+                ->where('sermon_id', $sermonId)
+                ->orWhere(fn (Builder $query): Builder => $query
+                    ->where('processing_metadata->'.self::KEY.'->sermon_id', $sermonId)
+                    ->where('status', '!=', ProcessingStatus::Cancelled)))
             ->get()
             ->contains(fn (MediaProcessingLog $other): bool => self::choseToReplace($other)
                 && ($chosenAt === null || self::chosenAt($other)->isAfter($chosenAt)));

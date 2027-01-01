@@ -687,6 +687,41 @@ class PublicSermonProtectionTest extends TestCase
     }
 
     #[Test]
+    #[TestWith(['audio'])]
+    #[TestWith(['livestream'])]
+    public function a_choice_counts_before_the_chosen_recording_has_reached_the_sermon(string $type): void
+    {
+        $first = $this->newRun($type, ['status' => ProcessingStatus::Failed, 'current_step' => 'transcribing_audio']);
+        $sermon = $this->privateSermon([
+            'livestream_processing_id' => $type === 'livestream' ? $first->processing_id : null,
+            'recording_metadata' => ['publication_gate' => ['state' => 'awaiting', 'processing_id' => $first->processing_id]],
+        ]);
+        $first->update(['sermon_id' => $sermon->id]);
+        $chosen = $this->runOf($this->upload());
+        $this->asAdmin(SermonSegmentReview::class, ['processingLog' => $chosen])->call('replaceSermon', $sermon->id)->assertDispatched('notify', type: 'success');
+
+        $this->assertFalse(app(ProcessingRunOrchestrator::class)->retry($first->refresh())->success);
+        $this->assertHeld($first);
+
+        app(ProcessingRunOrchestrator::class)->cancel($chosen->refresh());
+        $this->assertTrue(app(ProcessingRunOrchestrator::class)->retry($first->refresh())->success);
+    }
+
+    #[Test]
+    public function an_earlier_recording_known_only_by_its_filename_is_asked_about(): void
+    {
+        $unnamed = ['status' => ProcessingStatus::Processing, 'extracted_date' => null, 'extracted_service' => null];
+        $this->newRun('audio', [...$unnamed, 'original_filename' => '2026-12-20 PM.mp3']);
+        $this->newRun('audio', [...$unnamed, 'original_filename' => 'sermon.mp3']);
+        $this->travelTo(self::DATE);
+        $this->assertSame(ProcessingStatus::Pending, $this->runOf($this->upload())->status);
+        MediaProcessingLog::query()->delete();
+
+        $this->newRun('audio', [...$unnamed, 'original_filename' => '2026-12-20 AM.mp3']);
+        $this->assertHeld($this->runOf($this->upload()));
+    }
+
+    #[Test]
     public function a_sermon_held_by_the_archive_import_cannot_be_chosen(): void
     {
         $sermon = $this->privateSermon(['asset_disk' => 'historic_staging']);
