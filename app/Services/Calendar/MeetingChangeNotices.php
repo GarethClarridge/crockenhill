@@ -10,7 +10,6 @@ use App\Data\MeetingWeek;
 use App\Enums\CalendarServiceStatus;
 use App\Enums\SermonService;
 use App\Models\CalendarSync;
-use App\Models\Meeting;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 
@@ -26,9 +25,9 @@ use Carbon\CarbonInterface;
  */
 class MeetingChangeNotices
 {
-    private const string EVENING_SERVICE = 'sunday-evenings';
+    private const string EVENING_SERVICE = NormalMeetingTimes::EVENING_SERVICE;
 
-    private const string MORNING_SERVICE = 'sunday-mornings';
+    private const string MORNING_SERVICE = NormalMeetingTimes::MORNING_SERVICE;
 
     /** The other weekly meetings, as they are named in the middle of a sentence. */
     private const array WEEKLY_MEETINGS = [
@@ -52,6 +51,7 @@ class MeetingChangeNotices
     public function __construct(
         private readonly SundayServiceCalendar $sundayCalendar,
         private readonly WeeklyMeetingCalendar $weeklyCalendar,
+        private readonly NormalMeetingTimes $normalTimes,
     ) {}
 
     public function forMeeting(string $slug): ?MeetingChangeNotice
@@ -86,9 +86,9 @@ class MeetingChangeNotices
     private function eveningService(CarbonImmutable $now, CalendarSync $sync): ?MeetingChangeNotice
     {
         $sunday = $now->isSunday() && $now->hour < self::CHANGEOVER_HOUR ? $now : $now->next(CarbonInterface::SUNDAY);
-        $normalStart = Meeting::query()->where('slug', self::EVENING_SERVICE)->first(['id', 'start_time'])?->start_time;
+        $normalStart = $this->normalTimes->sundayStart(self::EVENING_SERVICE);
 
-        return $normalStart === null ? null : $this->sundayService(SermonService::Evening, $sunday, $now, $normalStart->format('g:ia'), $sync);
+        return $normalStart === '' ? null : $this->sundayService(SermonService::Evening, $sunday, $now, $normalStart, $sync);
     }
 
     /** The morning service's record does not always give a time, so its normal time comes from the calendar. */

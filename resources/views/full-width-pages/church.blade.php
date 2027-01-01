@@ -1,5 +1,11 @@
 @extends('layouts.main')
 
+@inject('normalMeetingTimes', \App\Services\Calendar\NormalMeetingTimes::class)
+@php
+    $morningStart = $normalMeetingTimes->sundayStart('sunday-mornings');
+    $eveningStart = $normalMeetingTimes->sundayStart('sunday-evenings');
+@endphp
+
 @push('title', 'Church')
 
 @section('meta_description', 'Learn about Crockenhill Baptist Church - who we are, when we meet, and what kind of church we are. An independent evangelical Baptist church in Kent.')
@@ -26,7 +32,7 @@
 <x-schema.faq :questions="[
     [
         'question' => 'When do we meet?',
-        'answer' => 'We meet each Sunday morning at 10:30am for worship and Bible teaching, and again at 6:00pm for Bible teaching and prayer. During the week we meet in homes for Bible study.',
+        'answer' => 'We meet each Sunday morning at '.$morningStart.' for worship and Bible teaching, and again at '.$eveningStart.' for Bible teaching and prayer. During the week we meet in homes for Bible study.',
     ],
     [
         'question' => 'Who are we?',
@@ -78,7 +84,7 @@
 
   <x-text>
     <p>
-      We meet together each Sunday morning at 10:30am to worship God,
+      We meet together each Sunday morning at {{ $morningStart }} to worship God,
       learn from the Bible, and enjoy fellowship with one another.
       We meet again on Sunday evenings
       for a service with a focus on prayer.

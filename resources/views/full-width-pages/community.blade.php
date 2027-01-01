@@ -1,5 +1,15 @@
 @extends('layouts.main')
 
+@inject('normalMeetingTimes', \App\Services\Calendar\NormalMeetingTimes::class)
+@php
+    $morningStart = $normalMeetingTimes->sundayStart('sunday-mornings');
+    $when = static function (string $slug) use ($normalMeetingTimes): string {
+        $line = implode('; ', $normalMeetingTimes->forMeeting($slug)->lines());
+
+        return $line === '' ? '' : " ({$line})";
+    };
+@endphp
+
 @push('title', 'Community')
 
 @section('meta_description', 'Join our community activities at Crockenhill Baptist Church. Meet local people, activities for children, and opportunities to learn about Jesus in Kent.')
@@ -25,7 +35,7 @@
 <x-schema.faq :questions="[
     [
         'question' => 'How can I meet local people in Crockenhill?',
-        'answer' => 'We host several regular activities open to everyone in the community, including our weekly Coffee Cup on Thursday mornings, Baby Talk for parents and toddlers on Wednesday mornings, and our Sunday morning services at 10:30am.',
+        'answer' => 'We host several regular activities open to everyone in the community, including our weekly Coffee Cup'.$when('coffee-cup').', Baby Talk for parents and toddlers'.$when('baby-talk').', and our Sunday morning services at '.$morningStart.'.',
     ],
     [
         'question' => 'What activities are available for children?',
@@ -33,7 +43,7 @@
     ],
     [
         'question' => 'How can I find out more about Jesus?',
-        'answer' => 'You are welcome to join us on Sunday mornings at 10:30am, or you might be interested in our Christianity Explored course, which is a relaxed way to find out more about the good news of Jesus Christ.',
+        'answer' => 'You are welcome to join us on Sunday mornings at '.$morningStart.', or you might be interested in our Christianity Explored course, which is a relaxed way to find out more about the good news of Jesus Christ.',
     ],
 ]" />
 @stop

@@ -7,6 +7,7 @@ namespace App\Http\Controllers;
 use App\Models\Meeting;
 use App\Presenters\RelatedPagePresenter;
 use App\Seo\MeetingSeoPresenter;
+use App\Services\Calendar\NormalMeetingTimes;
 use App\Services\Public\PublicMeetingReadModelCache;
 use App\Services\Public\PublicPageVisibilityGuard;
 use Illuminate\Contracts\View\View as ViewContract;
@@ -24,7 +25,7 @@ class MeetingController extends Controller
     /**
      * Display the specified resource.
      */
-    public function show(Meeting $meeting): ViewContract|RedirectResponse
+    public function show(Meeting $meeting, NormalMeetingTimes $normalMeetingTimes): ViewContract|RedirectResponse
     {
         /**
          * Performance Optimization: Limits retrieved columns for the eager-loaded page
@@ -39,6 +40,7 @@ class MeetingController extends Controller
 
         $links = $this->relatedPagePresenter->forVisitors('community', $meeting->slug);
         $readModel = $this->publicMeetingReadModelCache->get($meeting);
+        $times = $normalMeetingTimes->forMeeting($meeting->slug, $meeting);
         $pastEvents = $this->publicMeetingReadModelCache->getPastEventsForMeeting($meeting);
 
         return view('meetings.show', [
@@ -48,6 +50,11 @@ class MeetingController extends Controller
                 pastEvents: $pastEvents,
                 page: $meeting->page,
             ),
+            'times' => $times,
+            // An occasional meeting's typed day is often in its description already.
+            'shareDescription' => $normalMeetingTimes->isWeekly($meeting->slug)
+                ? $times->addedTo($readModel->metaDescription)
+                : $readModel->metaDescription,
             'eventSchema' => $this->meetingSeoPresenter->eventItemList(
                 meeting: $meeting,
                 events: $readModel->upcomingEvents,

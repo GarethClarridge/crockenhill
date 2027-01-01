@@ -1,10 +1,6 @@
 @php
-    $titleParts = array_filter([
-        $heading,
-        $meeting->day,
-        $meeting->start_time?->format('g:ia'),
-    ]);
-    $pageTitle = implode(' | ', $titleParts);
+    $pageTitle = implode(' | ', [$heading, ...$times->titleParts()]);
+    $onlyTime = $times->only();
 @endphp
 
 @extends('layouts.main')
@@ -13,7 +9,7 @@
 <x-page.shell
     :heading="$heading"
     :description="$description ?? $heading"
-    :metaDescription="$metaDescription ?? $description ?? $heading"
+    :metaDescription="$shareDescription"
     :headingpicture="$headingpicture ?? null"
     :headingpicture-mobile="$headingpictureMobile ?? null"
     :headingpicture-tablet="$headingpictureTablet ?? null"
@@ -26,15 +22,15 @@
     @push('meta_tags')
         <x-meta-tags
             :title="$pageTitle"
-            :description="$description ?? $heading"
+            :description="$shareDescription"
             :image="$headingpicture ?? null"
             :image-alt="'Meeting: ' . $heading"
             label1="When"
-            :data1="$meeting->day . ($meeting->start_time ? ' at ' . $meeting->start_time->format('g:ia') : '')"
+            :data1="implode('; ', $times->lines())"
         />
         <x-schema.webpage
             :heading="$heading"
-            :description="$description ?? $heading"
+            :description="$shareDescription"
             :image="$headingpicture"
             :datePublished="$meeting->created_at"
             :dateModified="$meeting->updated_at"
@@ -58,27 +54,34 @@
     {{-- Meeting Details --}}
     <div class="bg-cbc-pattern bg-size-cover my-12 px-6 md:px-16 py-12 text-white text-3xl font-display">
         <dl>
-            @if ($meeting->day != '')
+            @if ($onlyTime !== null && $onlyTime->day !== '')
                 <div class="my-3 flex items-center md:leading-loose">
                     <x-heroicon-s-calendar class="h-10 w-10 mr-2 shrink-0" aria-hidden="true" />
                     <dt class="sr-only">Day</dt>
-                    <dd>{{ $meeting->day }}</dd>
+                    <dd>{{ $onlyTime->day }}</dd>
                 </div>
             @endif
-            @if ($meeting->start_time != '')
+            @if ($onlyTime?->start !== null)
                 <div class="my-3 flex items-center md:leading-loose">
                     <x-heroicon-o-clock class="h-10 w-10 mr-2 shrink-0" aria-hidden="true" />
                     <dt class="sr-only">Time</dt>
                     <dd>
-                        <time datetime="{{ $meeting->start_time->format('H:i') }}">
-                            {{ $meeting->start_time->format('g:ia') }}
-                        </time>
-                        @if ($meeting->end_time)
+                        <time datetime="{{ $onlyTime->start }}">{{ \App\Data\MeetingTime::format($onlyTime->start) }}</time>
+                        @if ($onlyTime->end !== null)
                             &ndash;
-                            <time datetime="{{ $meeting->end_time->format('H:i') }}">
-                                {{ $meeting->end_time->format('g:ia') }}
-                            </time>
+                            <time datetime="{{ $onlyTime->end }}">{{ \App\Data\MeetingTime::format($onlyTime->end) }}</time>
                         @endif
+                    </dd>
+                </div>
+            @endif
+            @if (count($times->times) > 1)
+                <div class="my-3 flex items-start leading-relaxed md:leading-loose">
+                    <x-heroicon-s-calendar class="h-10 w-10 mr-2 mt-1 shrink-0" aria-hidden="true" />
+                    <dt class="sr-only">Days and times</dt>
+                    <dd>
+                        @foreach ($times->lines() as $line)
+                            <span class="block">{{ $line }}</span>
+                        @endforeach
                     </dd>
                 </div>
             @endif

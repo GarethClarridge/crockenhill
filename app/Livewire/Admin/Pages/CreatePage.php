@@ -37,6 +37,11 @@ class CreatePage extends Component
         );
 
         $this->success('Page created', redirectTo: route('admin.pages.index'));
+
+        $reminder = $this->form->typedTimesReminder();
+        if ($reminder !== null) {
+            session()->flash('notification', ['type' => 'warning', 'message' => "Page created. {$reminder}"]);
+        }
     }
 
     public function render(): View

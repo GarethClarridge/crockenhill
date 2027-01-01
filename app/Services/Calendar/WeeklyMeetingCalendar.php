@@ -86,6 +86,26 @@ class WeeklyMeetingCalendar
     }
 
     /**
+     * When the meeting, or each of its groups, normally meets, whether or not anything can be said
+     * about this week.
+     *
+     * @return list<UsualMeetingSlot> Empty when no weekly series is still to come
+     */
+    public function normalSlots(string $slug, CarbonImmutable $now): array
+    {
+        $today = $now->toDateString();
+        $this->load($today);
+
+        $slots = [];
+        foreach ($this->groups($slug) ?: [null] as $group) {
+            [$past, $coming] = $this->dates($slug, $group, $today);
+            $slots[] = $coming->isEmpty() ? null : $this->normal($group, $past, $coming);
+        }
+
+        return array_values(array_filter($slots));
+    }
+
+    /**
      * Whether every group the calendar is set up for, and any others in it, are among these.
      *
      * @param  list<MeetingWeek>  $weeks
@@ -138,28 +158,57 @@ class WeeklyMeetingCalendar
             ->all());
     }
 
-    private function usual(string $slug, ?string $group, string $today): ?UsualMeetingSlot
+    /**
+     * @param  string|null  $group  Null for any group
+     * @return array{Collection<int, CalendarEvent>, Collection<int, CalendarEvent>} The dates before today, and the rest
+     */
+    private function dates(string $slug, ?string $group, string $today): array
     {
         [$past, $coming] = $this->events
             ->filter(fn (CalendarEvent $event): bool => $this->isInSeriesOf($event, $slug, $group) && $this->isRunning($event))
             ->partition(fn (CalendarEvent $event): bool => $event->start_datetime->toDateString() < $today);
-        $sample = $past->slice(-self::PAST_SAMPLE)->concat($coming->take(self::COMING_SAMPLE));
 
-        $slot = $this->mostCommon($sample->map($this->slot(...)));
+        return [$past->slice(-self::PAST_SAMPLE), $coming->take(self::COMING_SAMPLE)];
+    }
+
+    /** What this week's meeting is compared with, or null when there is nothing certain. */
+    private function usual(string $slug, ?string $group, string $today): ?UsualMeetingSlot
+    {
+        [$past, $coming] = $this->dates($slug, $group, $today);
+        $normal = $this->normal($group, $past, $coming);
+        if ($normal === null) {
+            return null;
+        }
+
+        // The series is moving to another day, but not yet: which day this week's meeting is on is not certain.
+        $pastDays = $past->map(fn (CalendarEvent $event): int => $event->start_datetime->isoWeekday())->unique();
+        $firstAtSlot = $past->concat($coming)->first(fn (CalendarEvent $event): bool => $this->slot($event) === $normal->key());
+        if ($pastDays->count() === 1 && $pastDays->first() !== $normal->weekday && $firstAtSlot !== null
+            && $firstAtSlot->start_datetime->toDateString() > CarbonImmutable::parse($today)->endOfWeek(CarbonInterface::SUNDAY)->toDateString()) {
+            return null;
+        }
+
+        return $normal;
+    }
+
+    /**
+     * @param  Collection<int, CalendarEvent>  $past
+     * @param  Collection<int, CalendarEvent>  $coming
+     */
+    private function normal(?string $group, Collection $past, Collection $coming): ?UsualMeetingSlot
+    {
+        $sample = $past->concat($coming);
+
+        // A change from a later date is not normal until the meeting before it is over.
+        $current = $past->concat($coming->take(1))->map($this->slot(...));
+        $isSettled = $past->count() === self::PAST_SAMPLE && $coming->isNotEmpty() && $current->unique()->count() === 1;
+        $slot = $isSettled ? $this->mostCommon($current) : $this->mostCommon($sample->map($this->slot(...)));
         $atSlot = $sample->filter(fn (CalendarEvent $event): bool => $this->slot($event) === $slot);
         if ($atSlot->count() < 2) {
             return null;
         }
 
         [$weekday, $start] = explode(' ', $slot);
-
-        // The series is moving to another day, but not yet: which day this week's meeting is on is not certain.
-        $pastDays = $past->slice(-self::PAST_SAMPLE)->map(fn (CalendarEvent $event): int => $event->start_datetime->isoWeekday())->unique();
-        $firstAtSlot = $atSlot->first();
-        if ($pastDays->count() === 1 && $pastDays->first() !== (int) $weekday && $firstAtSlot !== null
-            && $firstAtSlot->start_datetime->toDateString() > CarbonImmutable::parse($today)->endOfWeek(CarbonInterface::SUNDAY)->toDateString()) {
-            return null;
-        }
 
         return new UsualMeetingSlot(
             $group,

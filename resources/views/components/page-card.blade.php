@@ -27,6 +27,10 @@
     $changeNotice = $pageArea === 'community' && is_string($pageSlug)
         ? app(\App\Services\Calendar\MeetingChangeNotices::class)->forMeeting($pageSlug)
         : null;
+    $normalTimes = app(\App\Services\Calendar\NormalMeetingTimes::class);
+    $timeLines = $pageArea === 'community' && is_string($pageSlug) && $normalTimes->isWeekly($pageSlug)
+        ? $normalTimes->forMeeting($pageSlug)->lines()
+        : [];
 @endphp
 <div class="group relative mb-4 flex h-full flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm transition-all duration-300 hover:-translate-y-1 hover:shadow-lg">
     <a class="relative z-10 block aspect-video overflow-hidden bg-slate-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-cbc-teal focus-visible:ring-offset-2 after:absolute after:inset-0" href="{{ $pageUrl }}" wire:navigate>
@@ -43,11 +47,20 @@
         </p>
     @endif
 
-    @if (filled($pageDescription))
-        <div class="flex flex-1 items-center justify-center px-6 py-5">
-            <p class="mx-auto max-w-[30ch] text-center text-slate-700">
-                {{ $pageDescription }}
-            </p>
+    @if (filled($pageDescription) || $timeLines !== [])
+        <div class="flex flex-1 flex-col items-center justify-center gap-2 px-6 py-5 text-center text-slate-700">
+            @if (filled($pageDescription))
+                <p class="mx-auto max-w-[30ch]">
+                    {{ $pageDescription }}
+                </p>
+            @endif
+            @if ($timeLines !== [])
+                <p data-meeting-times="{{ $pageSlug }}" class="font-semibold">
+                    @foreach ($timeLines as $line)
+                        <span class="block">{{ $line }}</span>
+                    @endforeach
+                </p>
+            @endif
         </div>
     @endif
 

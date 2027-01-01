@@ -7,6 +7,7 @@ namespace App\Livewire\Forms;
 use App\Enums\PageArea;
 use App\Models\Page;
 use App\Services\SafeMarkdownRenderer;
+use App\Support\TypedDaysAndTimes;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Str;
 use Livewire\Form;
@@ -108,6 +109,12 @@ class PageFormData extends Form
         $this->normalizeForSave();
 
         $this->page?->update($this->pagePayload($this->validate()));
+    }
+
+    /** A reminder about any day or time in the text, which does not stop it being saved. */
+    public function typedTimesReminder(): ?string
+    {
+        return TypedDaysAndTimes::reminder($this->description, $this->markdown);
     }
 
     /**

@@ -239,6 +239,7 @@ class MeetingChangeNoticeTest extends TestCase
     {
         $this->weeks(['2027-01-03', '2027-01-10'], ['2027-01-03' => ['start_datetime' => '2027-01-03 17:00:00']]);
         Meeting::query()->where('slug', 'sunday-evenings')->update(['start_time' => null]);
+        config(['church.opening_hours.sunday' => []]);
 
         $this->assertNull($this->message());
     }
