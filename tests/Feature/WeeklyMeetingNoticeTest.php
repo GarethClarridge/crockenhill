@@ -334,6 +334,33 @@ class WeeklyMeetingNoticeTest extends TestCase
     }
 
     #[Test]
+    public function a_meeting_moving_to_another_day_soon_is_not_called_off_on_the_new_day(): void
+    {
+        $this->series('baby-talk', 'Baby Talk', ['2026-12-30', '2027-01-06'], '09:30', '11:30', id: 'old');
+        $this->series('baby-talk', 'Baby Talk', array_map(fn (int $week): string => CarbonImmutable::parse('2027-01-21')->addWeeks($week)->toDateString(), range(0, 7)), '09:30', '11:30', id: 'new');
+
+        $this->assertStringNotContainsString('Thursday 14 January', (string) $this->message('baby-talk', '2027-01-11 12:00'));
+    }
+
+    #[Test]
+    public function a_return_on_a_later_day_of_its_week_is_still_given(): void
+    {
+        $this->everyMeeting(['baby-talk' => null]);
+        CalendarEvent::query()->where('title', 'Baby Talk')->whereDate('start_datetime', '2027-01-20')->update(['start_datetime' => '2027-01-21 09:30:00', 'end_datetime' => '2027-01-21 11:30:00']);
+
+        $this->assertSame('There is no Baby Talk this Wednesday, 13 January. Back on Thursday 21 January.', $this->message('baby-talk'));
+    }
+
+    #[Test]
+    public function a_return_date_that_another_event_calls_off_is_not_given(): void
+    {
+        $this->everyMeeting(['baby-talk' => null]);
+        $this->event('2027-01-20 09:30', '11:30', ['title' => 'No Baby Talk', 'meeting_slug' => 'baby-talk', 'google_event_id' => 'separate']);
+
+        $this->assertSame('There is no Baby Talk this Wednesday, 13 January.', $this->message('baby-talk'));
+    }
+
+    #[Test]
     #[DataProvider('sharedGroupWeeks')]
     public function a_group_that_may_be_meeting_with_another_is_not_called_off(string $title): void
     {
