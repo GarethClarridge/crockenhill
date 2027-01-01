@@ -34,6 +34,7 @@ use App\Services\Processing\MediaValidationService;
 use App\Services\Processing\ProcessingRunFailureHandler;
 use App\Services\Processing\ProcessingRunOrchestrator;
 use App\Services\Processing\UnifiedMediaProcessor;
+use App\Services\Sermon\BetterSermonRecording;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Arr;
@@ -81,7 +82,7 @@ class PublicSermonProtectionTest extends TestCase
         $this->assertEquals($sermon->getAttributes(), $sermon->fresh()?->getAttributes());
         Mail::assertQueued(ManualReviewRequired::class, 1);
         $this->asAdmin(ListHeldSermonRuns::class)
-            ->assertSee('Service already has a sermon')
+            ->assertSee('Service already has a recording')
             ->assertSee('Choose which recording to use')
             ->assertSeeHtml(route('admin.recordings.sermon-segment', $run->processing_id));
     }
@@ -100,11 +101,13 @@ class PublicSermonProtectionTest extends TestCase
     }
 
     #[Test]
-    public function an_upload_goes_ahead_when_there_is_no_public_recording_to_replace(): void
+    public function an_upload_goes_ahead_when_there_is_no_recording_to_replace(): void
     {
         $this->publicSermon(['audio_file_path' => null]);
-        $this->publicSermon(['publication_state' => SermonPublicationState::Quarantined]);
         $this->publicSermon(['service' => SermonService::Evening]);
+        $this->newRun('audio', ['status' => ProcessingStatus::Failed]);
+        $this->newRun('audio', ['status' => ProcessingStatus::Cancelled]);
+        $this->newRun('audio', ['extracted_service' => SermonService::Evening]);
 
         $this->assertSame(ProcessingStatus::Pending, $this->runOf($this->upload())->status);
         Bus::assertDispatched(ValidateAudioFile::class);
@@ -240,14 +243,14 @@ class PublicSermonProtectionTest extends TestCase
     #[Test]
     #[TestWith([false])]
     #[TestWith([true])]
-    public function a_retry_goes_ahead_once_the_sermon_is_no_longer_public(bool $kept): void
+    public function a_retry_goes_ahead_once_the_sermon_is_gone(bool $kept): void
     {
         $sermon = $this->publicSermon();
         $run = $this->runOf($this->upload());
         if ($kept) {
             $this->asAdmin(SermonSegmentReview::class, ['processingLog' => $run])->call('keepSermon');
         }
-        $sermon->forceFill(['publication_state' => SermonPublicationState::Quarantined])->save();
+        $sermon->delete();
 
         $this->assertTrue(app(ProcessingRunOrchestrator::class)->retry($run->refresh())->success);
 
@@ -533,6 +536,199 @@ class PublicSermonProtectionTest extends TestCase
         $this->assertNotNull($second->refresh()->superseded_at);
         $this->assertSame([$second->id], MediaProcessingLog::query()->awaitingManualSermonReview()->pluck('id')->all());
         $this->assertSame([$second->id], MediaProcessingLog::query()->withUnresolvedReviewObligation()->whereKey($second->id)->pluck('id')->all());
+    }
+
+    #[Test]
+    #[TestWith(['audio'])]
+    #[TestWith(['livestream'])]
+    public function a_sermon_that_is_not_public_is_asked_about_before_any_work_too(string $type): void
+    {
+        $sermon = $this->privateSermon();
+        $run = $this->newRun($type);
+
+        app(ProcessingRunOrchestrator::class)->start($run);
+
+        $this->assertHeld($run);
+        Bus::assertNothingDispatched();
+        Bus::assertNothingBatched();
+        Mail::assertQueued(ManualReviewRequired::class, 1);
+        $this->assertEquals($sermon->getAttributes(), $sermon->fresh()?->getAttributes());
+        $this->asAdmin(SermonSegmentReview::class, ['processingLog' => $run])
+            ->assertSee('Not on the website')
+            ->assertSee('Replace this sermon')
+            ->assertSee('Keep the current sermon');
+    }
+
+    #[Test]
+    public function a_person_says_which_of_two_sermons_that_are_not_public_is_meant(): void
+    {
+        $first = $this->privateSermon(['title' => 'The First Sermon']);
+        $second = $this->privateSermon(['title' => 'The Second Sermon']);
+        $run = $this->runOf($this->upload());
+
+        $this->assertHeld($run);
+        $this->asAdmin(SermonSegmentReview::class, ['processingLog' => $run])
+            ->assertSee('The First Sermon')
+            ->call('replaceSermon')
+            ->assertDispatched('notify', type: 'error')
+            ->call('replaceSermon', $second->id)
+            ->assertDispatched('notify', type: 'success');
+        $this->job(new CreateSermonRecord($run->refresh()));
+
+        $this->assertSame($run->source_file_path, $second->fresh()?->audio_file_path);
+        $this->assertSame('sermons/public.mp3', $first->fresh()?->audio_file_path);
+    }
+
+    /** With no sermon yet, the question is about the recording itself. */
+    #[Test]
+    #[TestWith([ProcessingStatus::Completed, 'completed'])]
+    #[TestWith([ProcessingStatus::Failed, 'manual_review_required'])]
+    public function a_recording_with_no_sermon_is_asked_about_before_any_work(ProcessingStatus $status, string $step): void
+    {
+        $this->newRun('livestream', ['status' => $status, 'current_step' => $step, 'original_filename' => 'first.mp4']);
+        $run = $this->runOf($this->upload());
+
+        $this->assertHeld($run);
+        Bus::assertNothingDispatched();
+        $this->asAdmin(SermonSegmentReview::class, ['processingLog' => $run])
+            ->assertSee('first.mp4')
+            ->assertSee('Keep the other recording')
+            ->call('replaceSermon')
+            ->assertDispatched('notify', type: 'success');
+
+        $this->assertSame(ProcessingStatus::Pending, $run->refresh()->status);
+        Bus::assertDispatched(ValidateAudioFile::class);
+    }
+
+    #[Test]
+    public function a_person_can_keep_the_other_recording(): void
+    {
+        $other = $this->newRun('livestream', ['status' => ProcessingStatus::Completed]);
+        $run = $this->runOf($this->upload());
+
+        $this->asAdmin(SermonSegmentReview::class, ['processingLog' => $run])->call('keepSermon')->assertDispatched('notify', type: 'success');
+
+        $this->assertSame(ProcessingStatus::Cancelled, $run->refresh()->status);
+        $this->assertSame($other->id, $run->superseded_by_processing_log_id);
+    }
+
+    /** The first upload goes on, and could write to the sermon after the one chosen over it. */
+    #[Test]
+    #[TestWith([false])]
+    #[TestWith([true])]
+    public function a_recording_still_being_processed_is_finished_or_cancelled_before_another_is_chosen(bool $hasSermon): void
+    {
+        $sermon = $hasSermon ? $this->privateSermon() : null;
+        $first = $this->newRun('audio', ['status' => ProcessingStatus::Processing, 'sermon_id' => $sermon?->id]);
+        $run = $this->runOf($this->upload());
+
+        $this->assertHeld($run);
+        $page = $this->asAdmin(SermonSegmentReview::class, ['processingLog' => $run])
+            ->assertSee('still being processed')
+            ->call('replaceSermon', $sermon?->id)
+            ->assertDispatched('notify', type: 'error');
+        $this->assertHeld($run);
+
+        $first->update(['status' => ProcessingStatus::Cancelled]);
+        $page->call('replaceSermon', $sermon?->id)->assertDispatched('notify', type: 'success');
+    }
+
+    /** A kind of recording no longer decides: the trimmed video a person chose replaces a livestream's sermon whole. */
+    #[Test]
+    public function a_chosen_video_replaces_a_sermon_cut_from_a_livestream(): void
+    {
+        $first = $this->newRun('livestream', ['status' => ProcessingStatus::Completed]);
+        $sermon = $this->privateSermon([
+            'video_file_path' => 'sermons/old.mp4',
+            'livestream_processing_id' => $first->processing_id,
+            'source_type' => SermonSourceType::Livestream,
+            'segment_start_time' => 100,
+            'segment_end_time' => 1900,
+            'recording_metadata' => ['publication_gate' => ['state' => 'awaiting', 'processing_id' => $first->processing_id]],
+        ]);
+        Storage::disk('local')->put('temp/new.mp4', 'new video');
+        $run = $this->newRun('video', [
+            'audio_file_path' => 'sermons/new.mp3',
+            'video_file_path' => 'temp/new.mp4',
+            'processing_metadata' => ['sermon_replacement' => ['replace' => true, 'sermon_id' => $sermon->id]],
+        ]);
+
+        $this->job(new CreateSermonRecord($run));
+
+        $now = $sermon->fresh();
+        $this->assertSame('sermons/new.mp3', $now?->audio_file_path);
+        $this->assertStringContainsString($run->processing_id, (string) $now->video_file_path);
+        $this->assertSame(SermonSourceType::VideoUpload, $now->source_type);
+        $this->assertNull($now->livestream_processing_id);
+        $this->assertNull($now->segment_start_time);
+        $this->assertSame($run->processing_id, $now->recording_metadata['publication_gate']['processing_id'] ?? null);
+
+        $this->job(new PublishWeeklySermon($run->refresh()));
+        $this->assertSame(SermonPublicationState::Published, $sermon->fresh()?->publication_state);
+    }
+
+    #[Test]
+    public function a_retry_of_the_first_recording_cannot_take_back_a_sermon_given_to_another(): void
+    {
+        $sermon = $this->privateSermon();
+        $first = $this->newRun('audio', ['status' => ProcessingStatus::Failed, 'current_step' => 'creating_sermon_record', 'sermon_id' => $sermon->id]);
+        $this->runOf($this->upload());
+        $chosen = MediaProcessingLog::query()->latest('id')->firstOrFail();
+        $this->asAdmin(SermonSegmentReview::class, ['processingLog' => $chosen])->call('replaceSermon', $sermon->id);
+        $this->job(new CreateSermonRecord($chosen->refresh()));
+        $chosen->update(['status' => ProcessingStatus::Completed]);
+        $sermon->refresh()->forceFill(['publication_state' => SermonPublicationState::Published])->save();
+        $before = $sermon->fresh()?->getAttributes();
+
+        $this->assertFalse(app(ProcessingRunOrchestrator::class)->retry($first)->success);
+
+        $this->assertHeld($first);
+        $this->assertEquals($before, $sermon->fresh()?->getAttributes());
+    }
+
+    #[Test]
+    public function a_sermon_held_by_the_archive_import_cannot_be_chosen(): void
+    {
+        $sermon = $this->privateSermon(['asset_disk' => 'historic_staging']);
+        $run = $this->runOf($this->upload());
+
+        $this->assertHeld($run);
+        $this->asAdmin(SermonSegmentReview::class, ['processingLog' => $run])
+            ->assertSee('part of the archive import')
+            ->call('replaceSermon', $sermon->id)
+            ->assertDispatched('notify', type: 'error');
+        $this->assertHeld($run);
+    }
+
+    /** Sending the same file again on purpose is a choice, but only of what can be done. */
+    #[Test]
+    public function a_file_processed_again_that_cannot_replace_the_sermon_is_held_before_any_work(): void
+    {
+        $this->privateSermon(['video_file_path' => 'sermons/old.mp4']);
+
+        $this->assertHeld($this->runOf($this->upload(options: ['process_again' => true, 'replace_sermon' => true])));
+        Bus::assertNothingDispatched();
+    }
+
+    /** The picture decides only for a run that nobody can be asked about. */
+    #[Test]
+    public function a_better_picture_decides_nothing_for_a_run_that_asks_a_person(): void
+    {
+        $service = ChurchService::factory()->create(['date' => self::DATE, 'service' => SermonService::Morning]);
+        $picture = static fn (int $height): array => ['format_details' => ['height' => $height, 'bit_rate' => 1000]];
+        $better = $this->newRun('livestream', [...$this->identity($service), 'status' => ProcessingStatus::Completed, 'processing_metadata' => $picture(1080)]);
+        $this->privateSermon(['livestream_processing_id' => $better->processing_id, 'duration' => 1800]);
+        $asks = $this->newRun('livestream', [...$this->identity($service), 'processing_metadata' => [...$picture(720), 'sermon_replacement' => ['replace' => null]]]);
+        $imported = $this->newRun('livestream', [...$this->identity($service), 'processing_metadata' => $picture(720)]);
+
+        $this->assertNull(app(BetterSermonRecording::class)->holderFor($asks, 1800));
+        $this->assertNotNull(app(BetterSermonRecording::class)->holderFor($imported, 1800));
+    }
+
+    /** @param array<string, mixed> $attributes */
+    private function privateSermon(array $attributes = []): Sermon
+    {
+        return $this->publicSermon(['publication_state' => SermonPublicationState::Quarantined, ...$attributes]);
     }
 
     /** @param array<string, mixed> $options */

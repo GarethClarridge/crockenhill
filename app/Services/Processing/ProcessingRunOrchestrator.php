@@ -89,7 +89,7 @@ class ProcessingRunOrchestrator
      */
     public function start(MediaProcessingLog $processingLog, bool $resuming = false): bool
     {
-        if (app(PublicSermonProtection::class)->hold($processingLog)) {
+        if (app(PublicSermonProtection::class)->hold($processingLog, beforeWork: true)) {
             return false;
         }
 
@@ -776,15 +776,15 @@ class ProcessingRunOrchestrator
             );
         }
 
-        // A retry never answers whether a public sermon is replaced: a script can ask for one.
+        // A retry never answers whether a sermon is replaced: a script can ask for one.
         $protection = app(PublicSermonProtection::class);
         $held = PublicSermonProtection::isHeldForChoice($processingLog);
         $restart = $held || $protection->reopen($processingLog);
 
-        if ($protection->awaitingChoice($processingLog)->isNotEmpty()) {
+        if ($protection->mustAskBeforeWork($processingLog)) {
             if (! $held) {
                 $this->processingRunTransitions->resetForRetry($processingLog);
-                $protection->hold($processingLog);
+                $protection->hold($processingLog, beforeWork: true);
             }
 
             return $this->sermonChoiceRequired($processingLog);
@@ -812,7 +812,7 @@ class ProcessingRunOrchestrator
     {
         return ProcessingResult::failure(
             processingId: $processingLog->processing_id,
-            message: 'Nothing has been processed. This service already has a sermon from another recording. Choose which recording to use: '
+            message: 'Nothing has been processed. This service already has another recording. Choose which recording to use: '
                 .route('admin.recordings.sermon-segment', $processingLog->processing_id),
             errorCode: 'SERMON_CHOICE_REQUIRED'
         );
