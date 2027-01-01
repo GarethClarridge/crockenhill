@@ -19,6 +19,7 @@ use App\Jobs\ExtractSermon;
 use App\Jobs\GenerateRmsLog;
 use App\Jobs\GenerateThumbnail;
 use App\Jobs\IdentifySpeaker;
+use App\Jobs\JoinRecordedParts;
 use App\Jobs\MatchSongsFromTranscript;
 use App\Jobs\PrepareSectionPublicationCandidates;
 use App\Jobs\ProcessTranscriptWithAI;
@@ -505,6 +506,8 @@ class ProcessingPhaseRegistry
     private function livestreamPhases(): array
     {
         return [
+            // Before the chain, so it anchors to no job in it: a retry starts the run again, which joins first.
+            $this->phase('join_recorded_parts', JoinRecordedParts::class, 'joining_recorded_parts', progress: 8, retryAction: 'restart_livestream', rerunStrategy: 'full_restart'),
             $this->phase('parallel_start', GenerateRmsLog::class, 'livestream_processing_initiated', progress: 10, retryAction: 'restart_livestream', rerunStrategy: 'full_restart'),
             $this->phase('rms_generation', GenerateRmsLog::class, 'rms_generation', progress: 20, retryAction: 'restart_livestream', rerunStrategy: 'full_restart'),
             $this->phase('analyze_segments', AnalyzeSegments::class, 'segmentation', progress: 30, retryAction: 'dispatch_livestream_chain', resetScope: 'analyze_segments', rerunStrategy: 'targeted_reset'),

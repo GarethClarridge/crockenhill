@@ -26,7 +26,7 @@ class ProcessingMetadataWritersTest extends TestCase
         'Services/Processing/ProcessingInitiator.php' => 1,
         'Services/Processing/UnifiedMediaProcessor.php' => 2,
         'Services/Sermon/LegacySermonImporter.php' => 1,
-        'Services/Sermon/LivestreamSegmentationService.php' => 1,
+        'Services/Sermon/LivestreamSegmentationService.php' => 2,
         // A list of columns and a status report, not writes.
         'Actions/GetMediaProcessingStatus.php' => 1,
         'Services/HistoricMedia/HistoricNormalOutputContract.php' => 1,
