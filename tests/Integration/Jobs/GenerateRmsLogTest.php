@@ -52,7 +52,7 @@ class GenerateRmsLogTest extends TestCase
         $this->expectException(\Exception::class);
         $this->expectExceptionMessageMatches('/Video file not found after waiting/');
 
-        $job->handle($mockService);
+        $this->handleJob($job, $mockService);
     }
 
     /**
@@ -82,7 +82,7 @@ class GenerateRmsLogTest extends TestCase
         $mockService = $this->createMock(VideoSegmentationService::class);
         $mockService->expects($this->never())->method('generateRmsLog');
 
-        (new GenerateRmsLog($log, mayReuseRecordedRmsLog: true))->handle($mockService);
+        $this->handleJob(new GenerateRmsLog($log, mayReuseRecordedRmsLog: true), $mockService);
 
         $log->refresh();
         $this->assertSame($rmsPath, $log->rms_log_path, 'Reuse must not disturb the recorded path.');
@@ -130,7 +130,7 @@ class GenerateRmsLogTest extends TestCase
                 return $path;
             });
 
-        (new GenerateRmsLog($log, mayReuseRecordedRmsLog: true))->handle($mockService);
+        $this->handleJob(new GenerateRmsLog($log, mayReuseRecordedRmsLog: true), $mockService);
 
         @unlink($absolutePath);
     }
@@ -174,7 +174,7 @@ class GenerateRmsLogTest extends TestCase
                 return $path;
             });
 
-        (new GenerateRmsLog($log))->handle($mockService);
+        $this->handleJob(new GenerateRmsLog($log), $mockService);
 
         @unlink($absolutePath);
     }
@@ -209,7 +209,7 @@ class GenerateRmsLogTest extends TestCase
         Log::shouldReceive('info')->atLeast()->once();
 
         $job = new GenerateRmsLog($log);
-        $job->handle($mockService);
+        $this->handleJob($job, $mockService);
 
         $log->refresh();
         $this->assertEquals(
@@ -264,7 +264,7 @@ class GenerateRmsLogTest extends TestCase
         $job = new GenerateRmsLog($log);
 
         try {
-            $job->handle($mockService);
+            $this->handleJob($job, $mockService);
             $this->fail('Expected exception was not thrown');
         } catch (\Exception $e) {
             $this->assertStringContainsString('File size exceeds maximum', $e->getMessage());
@@ -300,7 +300,7 @@ class GenerateRmsLogTest extends TestCase
         $job = new GenerateRmsLog($log);
 
         try {
-            $job->handle($mockService);
+            $this->handleJob($job, $mockService);
             $this->fail('Expected exception not thrown');
         } catch (\Exception $e) {
             $this->assertEquals('FFmpeg process failed', $e->getMessage());
@@ -344,7 +344,7 @@ class GenerateRmsLogTest extends TestCase
         Log::shouldReceive('info')->once()->withArgs(fn ($msg) => str_contains($msg, 'job skipped: processing cancelled'));
 
         $job = new GenerateRmsLog($log);
-        $job->handle($mockService);
+        $this->handleJob($job, $mockService);
 
         $this->assertSame(
             ProcessingStatus::Skipped,
@@ -384,7 +384,7 @@ class GenerateRmsLogTest extends TestCase
         Log::shouldReceive('info')->atLeast()->once();
 
         $job = new GenerateRmsLog($log);
-        $job->handle($mockService);
+        $this->handleJob($job, $mockService);
 
         $log->refresh();
         $this->assertEquals(

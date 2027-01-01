@@ -306,7 +306,7 @@ class JoinRecordedPartsTest extends TestCase
         $this->join($run);
         $run->refresh()->update(['status' => ProcessingStatus::Failed, 'current_step' => 'manual_review_required']);
         $kept = [(string) $run->source_file_path, ...($run->recordedParts()?->paths() ?? [])];
-        (new CleanupTemporaryFiles($run))->handle(app(VideoStorageService::class));
+        $this->handleJob(new CleanupTemporaryFiles($run), app(VideoStorageService::class));
         Storage::disk('local')->assertExists($kept);
 
         foreach ($kept as $path) {
@@ -318,7 +318,7 @@ class JoinRecordedPartsTest extends TestCase
         Storage::disk('local')->assertExists($kept);
 
         $run->fresh()->update(['status' => ProcessingStatus::Completed, 'current_step' => 'completed']);
-        (new CleanupTemporaryFiles($run->fresh()))->handle(app(VideoStorageService::class));
+        $this->handleJob(new CleanupTemporaryFiles($run->fresh()), app(VideoStorageService::class));
         Storage::disk('local')->assertMissing($kept);
     }
 

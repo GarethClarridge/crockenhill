@@ -39,7 +39,7 @@ class SendCompletionNotificationTest extends TestCase
         Log::shouldReceive('info')->atLeast()->once();
 
         $job = new SendCompletionNotification($log);
-        $job->handle();
+        $this->handleJob($job);
 
         $log->refresh();
         $this->assertEquals('notification_sent', $log->current_step);
@@ -67,7 +67,7 @@ class SendCompletionNotificationTest extends TestCase
             return true;
         });
 
-        (new SendCompletionNotification($log))->handle();
+        $this->handleJob(new SendCompletionNotification($log));
         $this->assertSame('notification_sent', $log->fresh()->current_step);
     }
 
@@ -83,7 +83,7 @@ class SendCompletionNotificationTest extends TestCase
         Log::shouldReceive('info')->atLeast()->once();
 
         $job = new SendCompletionNotification($log);
-        $job->handle();
+        $this->handleJob($job);
 
         $log->refresh();
         $this->assertEquals('notification_skipped', $log->current_step);
@@ -106,7 +106,7 @@ class SendCompletionNotificationTest extends TestCase
         Log::shouldReceive('warning')->once();
 
         $job = new SendCompletionNotification($log);
-        $job->handle();
+        $this->handleJob($job);
 
         $log->refresh();
         $this->assertEquals('notification_failed', $log->current_step);
@@ -132,7 +132,7 @@ class SendCompletionNotificationTest extends TestCase
             'processing_metadata' => ['sermon_adopted' => ['sermon_id' => $sermon->id, 'holder_processing_id' => 'holder']],
         ]);
 
-        (new SendCompletionNotification($log))->handle();
+        $this->handleJob(new SendCompletionNotification($log));
 
         $log->refresh();
         $this->assertSame('notification_skipped', $log->current_step);
@@ -157,7 +157,7 @@ class SendCompletionNotificationTest extends TestCase
         Log::shouldReceive('warning')->once();
 
         $job = new SendCompletionNotification($log);
-        $job->handle();
+        $this->handleJob($job);
 
         $log->refresh();
         $this->assertEquals('notification_skipped', $log->current_step);
@@ -186,7 +186,7 @@ class SendCompletionNotificationTest extends TestCase
 
         // Should NOT throw - the inner try/catch absorbs the mail error
         $job = new SendCompletionNotification($log);
-        $job->handle();
+        $this->handleJob($job);
 
         $log->refresh();
         $this->assertEquals('notification_failed', $log->current_step);
@@ -227,7 +227,7 @@ class SendCompletionNotificationTest extends TestCase
         Log::shouldReceive('info')->once()->withArgs(fn ($msg) => str_contains($msg, 'job skipped: processing cancelled'));
 
         $job = new SendCompletionNotification($log);
-        $job->handle();
+        $this->handleJob($job);
 
         Mail::assertNothingSent();
     }

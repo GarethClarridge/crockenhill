@@ -38,7 +38,7 @@ class ExtractAudioFromVideoTest extends TestCase
         $this->expectException(\Exception::class);
         $this->expectExceptionMessage('No stored file path found in processing log');
 
-        $job->handle($mockExtractor);
+        $this->handleJob($job, $mockExtractor);
     }
 
     #[Test]
@@ -62,7 +62,7 @@ class ExtractAudioFromVideoTest extends TestCase
         $this->expectException(\Exception::class);
         $this->expectExceptionMessageMatches('/Video file not found at path/');
 
-        $job->handle($mockExtractor);
+        $this->handleJob($job, $mockExtractor);
     }
 
     #[Test]
@@ -98,7 +98,7 @@ class ExtractAudioFromVideoTest extends TestCase
         $this->measuresVideosAs(1800.0);
 
         $job = new ExtractAudioFromVideo($log);
-        $job->handle($mockExtractor);
+        $this->handleJob($job, $mockExtractor);
 
         $log->refresh();
         $this->assertEquals('sermons/audio/extracted.mp3', $log->audio_file_path);
@@ -147,7 +147,7 @@ class ExtractAudioFromVideoTest extends TestCase
         $this->measuresVideosAs(1800.0);
 
         $job = new ExtractAudioFromVideo($log);
-        $job->handle($mockExtractor);
+        $this->handleJob($job, $mockExtractor);
 
         $log->refresh();
         $this->assertArrayHasKey('audio_compression', $log->processing_metadata);
@@ -186,7 +186,7 @@ class ExtractAudioFromVideoTest extends TestCase
         $job = new ExtractAudioFromVideo($log);
 
         try {
-            $job->handle($mockExtractor);
+            $this->handleJob($job, $mockExtractor);
             $this->fail('Expected exception not thrown');
         } catch (\Exception $e) {
             $this->assertEquals('FFmpeg extraction failed', $e->getMessage());
@@ -230,7 +230,7 @@ class ExtractAudioFromVideoTest extends TestCase
         Log::shouldReceive('info')->once()->withArgs(fn ($msg) => str_contains($msg, 'job skipped: processing cancelled'));
 
         $job = new ExtractAudioFromVideo($log);
-        $job->handle($mockExtractor);
+        $this->handleJob($job, $mockExtractor);
 
         $this->assertSame(
             ProcessingStatus::Skipped,
@@ -280,7 +280,7 @@ class ExtractAudioFromVideoTest extends TestCase
         $this->measuresVideosAs(null);
 
         try {
-            (new ExtractAudioFromVideo($log))->handle($mockExtractor);
+            $this->handleJob(new ExtractAudioFromVideo($log), $mockExtractor);
             $this->fail('Expected exception not thrown');
         } catch (\RuntimeException $e) {
             $this->assertStringContainsString("Could not measure the video's duration", $e->getMessage());

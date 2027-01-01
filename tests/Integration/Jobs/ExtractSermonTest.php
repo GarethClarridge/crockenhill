@@ -159,7 +159,8 @@ class ExtractSermonTest extends TestCase
         Log::shouldReceive('info')->zeroOrMoreTimes();
         Log::shouldReceive('warning')->zeroOrMoreTimes();
 
-        (new ExtractSermon($log))->handle(
+        $this->handleJob(
+            new ExtractSermon($log),
             $extractor,
             $this->createStub(VideoStorageService::class),
             app(StorageAdapterHelper::class),
@@ -242,7 +243,8 @@ class ExtractSermonTest extends TestCase
         Log::shouldReceive('info')->zeroOrMoreTimes();
         Log::shouldReceive('warning')->zeroOrMoreTimes();
 
-        (new ExtractSermon($log))->handle(
+        $this->handleJob(
+            new ExtractSermon($log),
             $extractor,
             $this->createStub(VideoStorageService::class),
             app(StorageAdapterHelper::class),
@@ -319,7 +321,8 @@ class ExtractSermonTest extends TestCase
         Log::shouldReceive('info')->zeroOrMoreTimes();
         Log::shouldReceive('warning')->zeroOrMoreTimes();
 
-        (new ExtractSermon($log))->handle(
+        $this->handleJob(
+            new ExtractSermon($log),
             $extractor,
             $this->createStub(VideoStorageService::class),
             app(StorageAdapterHelper::class),
@@ -384,7 +387,8 @@ class ExtractSermonTest extends TestCase
         Log::shouldReceive('info')->zeroOrMoreTimes();
         Log::shouldReceive('warning')->zeroOrMoreTimes();
 
-        (new ExtractSermon($log))->handle(
+        $this->handleJob(
+            new ExtractSermon($log),
             $extractor,
             $this->createStub(VideoStorageService::class),
             app(StorageAdapterHelper::class),
@@ -422,7 +426,8 @@ class ExtractSermonTest extends TestCase
         Log::shouldReceive('error')->zeroOrMoreTimes();
 
         try {
-            (new ExtractSermon($log))->handle(
+            $this->handleJob(
+                new ExtractSermon($log),
                 $extractor,
                 $this->createStub(VideoStorageService::class),
                 app(StorageAdapterHelper::class),
@@ -2642,7 +2647,8 @@ class ExtractSermonTest extends TestCase
         VideoStorageService $mockStorage,
         ?FFProbe $ffprobe = null,
     ): void {
-        $job->handle(
+        $this->handleJob(
+            $job,
             $mockExtractor,
             $mockStorage,
             app(StorageAdapterHelper::class),

@@ -19,7 +19,7 @@ use Illuminate\Support\Facades\Log;
  * which song each section holds, and before any clip is cut; then {@see SongMusicalIntroduction},
  * so a start the lyrics moved is walked back over the music that introduces it.
  */
-class ExtendSongsOverOwnLyrics implements ShouldQueue
+class ExtendSongsOverOwnLyrics extends ProcessingJob implements ShouldQueue
 {
     use InteractsWithQueue;
     use Queueable;
@@ -53,11 +53,11 @@ class ExtendSongsOverOwnLyrics implements ShouldQueue
         $introduction->extend($this->processingLog->fresh() ?? $this->processingLog);
     }
 
-    public function failed(?\Throwable $exception): void
+    protected function logJobFailure(\Throwable $exception): void
     {
         Log::error('Song lyric edge extension failed', [
             'processing_log_id' => $this->processingLog->id,
-            'error' => $exception?->getMessage(),
+            'error' => $exception->getMessage(),
         ]);
     }
 }

@@ -17,7 +17,6 @@ use App\Services\Media\Video\VideoSegmentationService;
 use App\Services\Processing\MediaProcessingRunTransitionService;
 use App\Services\Processing\ProcessingNotificationRouter;
 use App\Services\Processing\SermonProcessingStepTransitions;
-use App\Traits\ChecksCancellation;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Queue\Attributes\FailOnTimeout;
@@ -27,9 +26,9 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 
 #[FailOnTimeout]
-class AnalyzeSegments implements ShouldQueue
+class AnalyzeSegments extends ProcessingJob implements ShouldQueue
 {
-    use ChecksCancellation, InteractsWithQueue, Queueable, SerializesModels;
+    use InteractsWithQueue, Queueable, SerializesModels;
 
     public int $tries = 3;
 
@@ -41,13 +40,17 @@ class AnalyzeSegments implements ShouldQueue
 
     public function handle(
         VideoSegmentationService $segmentationService,
-        ?MediaProcessingRunTransitionService $processingRunTransitions = null,
-        ?SermonProcessingStepTransitions $processingStepTransitions = null,
+        MediaProcessingRunTransitionService $processingRunTransitions,
+        SermonProcessingStepTransitions $processingStepTransitions,
+        ProcessingNotificationRouter $processingNotificationRouter,
+        RecordSermonWithoutRecording $recordSermonWithoutRecording,
     ): void {
-        $processingRunTransitions ??= app(MediaProcessingRunTransitionService::class);
-        $processingStepTransitions ??= app(SermonProcessingStepTransitions::class);
 
-        if ($this->abortIfCancelled('AnalyzeSegments')) {
+        if ($this->refreshAndCheckCancellation($this->processingLog)) {
+            Log::info('AnalyzeSegments job skipped: processing cancelled', [
+                'processing_id' => $this->processingLog->processing_id,
+            ]);
+
             if ($this->processingLog->isCancelled()) {
                 $processingStepTransitions->markAsSkipped(
                     $this->processingLog->processing_id,
@@ -87,7 +90,13 @@ class AnalyzeSegments implements ShouldQueue
             $silenceEvidence = $analysisResult['silence_evidence'] ?? null;
 
             if ($silenceEvidence !== null) {
-                $this->stopForSilentAudio($silenceEvidence, $processingRunTransitions, $processingStepTransitions);
+                $this->stopForSilentAudio(
+                    $silenceEvidence,
+                    $processingRunTransitions,
+                    $processingStepTransitions,
+                    $processingNotificationRouter,
+                    $recordSermonWithoutRecording,
+                );
 
                 return;
             }
@@ -169,7 +178,7 @@ class AnalyzeSegments implements ShouldQueue
      * for the date and service; with neither, a silent capture may be no sermon at all, so nothing
      * is made. A sermon with playable media elsewhere keeps it.
      */
-    private function keepConfirmedSermonRecord(): void
+    private function keepConfirmedSermonRecord(RecordSermonWithoutRecording $recordSermonWithoutRecording): void
     {
         $date = $this->processingLog->extracted_date;
         $service = $this->processingLog->extracted_service;
@@ -203,7 +212,7 @@ class AnalyzeSegments implements ShouldQueue
         $bound = data_get($this->processingLog->processing_metadata?->toArray(), 'sermon_binding.main_sermon_id');
 
         try {
-            $sermon = app(RecordSermonWithoutRecording::class)(
+            $sermon = $recordSermonWithoutRecording(
                 $date,
                 $service,
                 NoRecordingReason::ExactSilence,
@@ -238,6 +247,8 @@ class AnalyzeSegments implements ShouldQueue
         array $silenceEvidence,
         MediaProcessingRunTransitionService $processingRunTransitions,
         SermonProcessingStepTransitions $processingStepTransitions,
+        ProcessingNotificationRouter $processingNotificationRouter,
+        RecordSermonWithoutRecording $recordSermonWithoutRecording,
     ): void {
         $sources = data_get($this->processingLog->processing_metadata?->toArray(), 'historic_import.sources');
         $firstSource = is_array($sources) ? ($sources[0] ?? null) : null;
@@ -262,8 +273,8 @@ class AnalyzeSegments implements ShouldQueue
         ]);
 
         $this->processingLog->writeProcessingMetadata(static fn (array $metadata): array => [...$metadata, 'silent_source' => $evidence]);
-        $this->keepConfirmedSermonRecord();
-        $this->holdSilentRecording($evidence, $processingRunTransitions);
+        $this->keepConfirmedSermonRecord($recordSermonWithoutRecording);
+        $this->holdSilentRecording($evidence, $processingRunTransitions, $processingNotificationRouter);
 
         $processingStepTransitions->markAsCompleted(
             $this->processingLog->processing_id,
@@ -275,8 +286,11 @@ class AnalyzeSegments implements ShouldQueue
     }
 
     /** @param  array<string, mixed>  $evidence */
-    private function holdSilentRecording(array $evidence, MediaProcessingRunTransitionService $processingRunTransitions): void
-    {
+    private function holdSilentRecording(
+        array $evidence,
+        MediaProcessingRunTransitionService $processingRunTransitions,
+        ProcessingNotificationRouter $processingNotificationRouter,
+    ): void {
         $reason = sprintf(
             'The recording is silent from start to end, so there is nothing to process. Check the sound feed and upload a copy with sound. This copy is kept for %d days.',
             (int) config('media-processing.processing.failed_recording_retention_days'),
@@ -286,7 +300,7 @@ class AnalyzeSegments implements ShouldQueue
             $this->processingLog,
             MediaProcessingLog::EXCLUSION_REASON_SOURCE_AUDIO_SILENT,
             $reason,
-        ) || app(ProcessingNotificationRouter::class)->suppressIfHistoric($this->processingLog, 'held_source_audio_silent', 'warning', $evidence)) {
+        ) || $processingNotificationRouter->suppressIfHistoric($this->processingLog, 'held_source_audio_silent', 'warning', $evidence)) {
             return;
         }
 
@@ -369,13 +383,9 @@ class AnalyzeSegments implements ShouldQueue
         return $speechSegments[0];
     }
 
-    public function failed(\Throwable $exception): void
+    protected function onJobFailure(\Throwable $exception): void
     {
-        Log::error('AnalyzeSegments job failed permanently', [
-            'processing_id' => $this->processingLog->processing_id,
-            'error' => $exception->getMessage(),
-            'attempts' => $this->attempts(),
-        ]);
+        $this->initializeStepLogging($this->processingLog->processing_id);
 
         $processingLog = $this->processingLog->fresh();
         $processingStepTransitions = app(SermonProcessingStepTransitions::class);

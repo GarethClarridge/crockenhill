@@ -239,12 +239,22 @@ class PrepareSectionPublicationCandidates extends ProcessingJob implements Shoul
         VideoExtractionService $videoExtractor,
         StorageAdapterHelper $storageHelper,
         SectionPublicationHandlerFactory $handlerFactory,
-        ServiceSectionPublicationTransitionService $publicationTransitions
+        ServiceSectionPublicationTransitionService $publicationTransitions,
+        TalkSpeechChange $talkSpeechChange,
+        ServiceTranscriptReader $serviceTranscriptReader,
+        TalkReadingPairing $talkReadingPairing,
+        ReplacePublishedTalk $replacePublishedTalk,
+        HistoricProcessingThroughput $historicProcessingThroughput,
+        CueSafeExtractionPlan $cueSafeExtractionPlan,
+        RecordedVideoOutput $recordedVideoOutput,
+        RequiredMediaOutputs $requiredMediaOutputs,
+        PublicationPlanValidator $publicationPlanValidator,
+        ProcessingRunFailureHandler $processingRunFailureHandler,
     ): void {
         if (! (bool) config('media-processing.section_publishing.enabled', true)) {
             $this->initializeStepLogging($this->processingLog->processing_id);
             $this->logStepSkipped(ChurchServiceProcessingTimeline::PREPARE_SECTION_PUBLICATION_CANDIDATES, 'Section publishing disabled');
-            $this->finishStandalonePreparation();
+            $this->finishStandalonePreparation($historicProcessingThroughput);
 
             return;
         }
@@ -258,7 +268,7 @@ class PrepareSectionPublicationCandidates extends ProcessingJob implements Shoul
 
         if (! $this->processingLog->isWholeServiceRun()) {
             $this->logStepSkipped(ChurchServiceProcessingTimeline::PREPARE_SECTION_PUBLICATION_CANDIDATES, 'Section publication preparation only runs for livestream processing');
-            $this->failStandalonePreparation('Section publication preparation requires a livestream processing run.');
+            $this->failStandalonePreparation('Section publication preparation requires a livestream processing run.', $processingRunFailureHandler);
 
             return;
         }
@@ -280,7 +290,7 @@ class PrepareSectionPublicationCandidates extends ProcessingJob implements Shoul
 
         if ($sections->isEmpty()) {
             $this->logStepSkipped(ChurchServiceProcessingTimeline::PREPARE_SECTION_PUBLICATION_CANDIDATES, 'No classified sections available for publication review');
-            $this->finishStandalonePreparation();
+            $this->finishStandalonePreparation($historicProcessingThroughput);
 
             return;
         }
@@ -316,7 +326,17 @@ class PrepareSectionPublicationCandidates extends ProcessingJob implements Shoul
             // This must happen before status checks because afterExtraction may
             // enrich the section with data needed for approval review.
             try {
-                if (! $this->extractCandidateMediaIfNeeded($section, $handler, $videoExtractor, $storageHelper)) {
+                if (! $this->extractCandidateMediaIfNeeded(
+                    $section,
+                    $handler,
+                    $videoExtractor,
+                    $storageHelper,
+                    $cueSafeExtractionPlan,
+                    $recordedVideoOutput,
+                    $requiredMediaOutputs,
+                    $publicationPlanValidator,
+                    $talkReadingPairing,
+                )) {
                     $section->metadata = ServiceSectionMetadata::fromArray([
                         ...($section->metadata?->toArray() ?? []),
                         'publication_candidate_extraction_blocked' => ['reason' => 'source_missing'],
@@ -371,18 +391,18 @@ class PrepareSectionPublicationCandidates extends ProcessingJob implements Shoul
             if ($this->isMovedPublishedTalk($section)) {
                 $released = $metadata['moved_from']['extraction'] ?? null;
                 $cut = $metadata['publication_candidate_extraction'];
-                $metadata['publication_candidate_extraction']['talk_speech_change'] = app(TalkSpeechChange::class)->assess(
+                $metadata['publication_candidate_extraction']['talk_speech_change'] = $talkSpeechChange->assess(
                     $this->processingLog,
                     is_array($released) ? $released : [],
                     $cut,
-                    app(ServiceTranscriptReader::class)->tryRead($this->processingLog),
+                    $serviceTranscriptReader->tryRead($this->processingLog),
                 );
             }
             $section->metadata = ServiceSectionMetadata::fromArray($metadata);
             $handler->afterExtraction($section);
 
             // A talk's output also carries the reading cut with it, and that reading's hold.
-            if (HoldSectionForContentReview::isHeld($section->metadata->reviewFlags ?? []) || app(TalkReadingPairing::class)->heldReading($section) !== null) {
+            if (HoldSectionForContentReview::isHeld($section->metadata->reviewFlags ?? []) || $talkReadingPairing->heldReading($section) !== null) {
                 $section->needs_manual_review = true;
                 $this->moveToNotApplicable($section, $publicationTransitions);
 
@@ -412,7 +432,7 @@ class PrepareSectionPublicationCandidates extends ProcessingJob implements Shoul
                 $this->saveSectionIfDirty($section);
 
                 if ($this->isMovedPublishedTalk($section) && ($candidateId = PublicationCandidate::id($section)) !== null) {
-                    $reason = app(ReplacePublishedTalk::class)->execute($this->processingLog->id, $section->id, $candidateId);
+                    $reason = $replacePublishedTalk->execute($this->processingLog->id, $section->id, $candidateId);
                     Log::info('Assessed published talk replacement', [
                         'service_section_id' => $section->id,
                         'candidate_id' => $candidateId,
@@ -444,7 +464,7 @@ class PrepareSectionPublicationCandidates extends ProcessingJob implements Shoul
                 }
 
                 $this->chainedPublications[] = (new AutoPublishServiceSection($section->id))
-                    ->onQueue(app(HistoricProcessingThroughput::class)->queueForRun($this->processingLog, AutoPublishServiceSection::class));
+                    ->onQueue($historicProcessingThroughput->queueForRun($this->processingLog, AutoPublishServiceSection::class));
                 $autoPublishCount++;
 
                 continue;
@@ -475,7 +495,7 @@ class PrepareSectionPublicationCandidates extends ProcessingJob implements Shoul
             }
         }
 
-        $this->finishStandalonePreparation();
+        $this->finishStandalonePreparation($historicProcessingThroughput);
     }
 
     /**
@@ -578,9 +598,13 @@ class PrepareSectionPublicationCandidates extends ProcessingJob implements Shoul
         ServiceSection $section,
         SectionPublicationHandler $handler,
         VideoExtractionService $videoExtractor,
-        StorageAdapterHelper $storageHelper
+        StorageAdapterHelper $storageHelper,
+        CueSafeExtractionPlan $cutPlans,
+        RecordedVideoOutput $outputs,
+        RequiredMediaOutputs $requiredMediaOutputs,
+        PublicationPlanValidator $publicationPlanValidator,
+        TalkReadingPairing $talkReadingPairing,
     ): bool {
-        $cutPlans = app(CueSafeExtractionPlan::class);
         if ($this->shouldReuseExtractedMedia($section, $handler)) {
             // Provenance written before cuts were recorded has no segments to judge.
             $candidate = $section->metadata?->raw['publication_candidate_extraction'] ?? [];
@@ -593,7 +617,7 @@ class PrepareSectionPublicationCandidates extends ProcessingJob implements Shoul
             // edge words and cutting rules (I4): media is reused only for the cut it holds.
             $planned = $cutPlans->forSection($section);
             if (PublicationCandidate::sameMediaPlan($candidate, $planned)) {
-                $this->refuseInvalidCut($section, $recorded, $planned['cue_edge_widening'], $planned['unresolved_intervals'] ?? []);
+                $this->refuseInvalidCut($section, $recorded, $planned['cue_edge_widening'], $planned['unresolved_intervals'] ?? [], $publicationPlanValidator, $talkReadingPairing);
 
                 return true;
             }
@@ -639,10 +663,9 @@ class PrepareSectionPublicationCandidates extends ProcessingJob implements Shoul
         }
 
         try {
-            $outputs = app(RecordedVideoOutput::class);
             $provenance = $outputs->provenance($this->processingLog->fresh() ?? $this->processingLog);
             $cutPlan = $cutPlans->forSection($section);
-            $this->refuseInvalidCut($section, $cutPlan['segments'], $cutPlan['cue_edge_widening'], $cutPlan['unresolved_intervals'] ?? []);
+            $this->refuseInvalidCut($section, $cutPlan['segments'], $cutPlan['cue_edge_widening'], $cutPlan['unresolved_intervals'] ?? [], $publicationPlanValidator, $talkReadingPairing);
             $removal = $cutPlan['audio_voice_removal'] ?? null;
             $instrumentsDownloaded = $removal !== null && $storageHelper->isS3CompatibleDisk(Storage::disk($removal['instruments']['disk']));
             $instrumentsPath = $removal === null ? null : ($instrumentsDownloaded
@@ -652,7 +675,7 @@ class PrepareSectionPublicationCandidates extends ProcessingJob implements Shoul
             // Candidates carry the sound that will publish (§6.3): listening hears it, and
             // publication promotes the file without treating it again. A service recorded as
             // sound only is cut as the MP3 alone, songs included, and split at its joins.
-            $withVideo = app(RequiredMediaOutputs::class)->requiresMainVideo($this->processingLog);
+            $withVideo = $requiredMediaOutputs->requiresMainVideo($this->processingLog);
             $media = $videoExtractor->extractMedia(
                 $localSourcePath,
                 array_map(static fn (array $segment): array => ['start_time' => (float) $segment['start_time'], 'end_time' => (float) $segment['end_time']], $cutPlan['segments']),
@@ -767,10 +790,16 @@ class PrepareSectionPublicationCandidates extends ProcessingJob implements Shoul
      * @param  list<array<string, mixed>>  $edges  the planned cut's `cue_edge_widening` audit
      * @param  list<array{interval: array{0: float, 1: float}, section_id: int}>  $unresolved  its `unresolved_intervals`
      */
-    private function refuseInvalidCut(ServiceSection $section, array $segments, array $edges, array $unresolved): void
-    {
+    private function refuseInvalidCut(
+        ServiceSection $section,
+        array $segments,
+        array $edges,
+        array $unresolved,
+        PublicationPlanValidator $publicationPlanValidator,
+        TalkReadingPairing $talkReadingPairing,
+    ): void {
         try {
-            $violations = app(PublicationPlanValidator::class)->validate($this->processingLog, app(TalkReadingPairing::class)->sectionsCut($section), $segments, $edges, $unresolved);
+            $violations = $publicationPlanValidator->validate($this->processingLog, $talkReadingPairing->sectionsCut($section), $segments, $edges, $unresolved);
         } catch (InvalidArgumentException $exception) {
             throw new OutputPlanInvalid([], $exception->getMessage());
         }
@@ -852,10 +881,10 @@ class PrepareSectionPublicationCandidates extends ProcessingJob implements Shoul
 
         $processingLog = $this->processingLog->fresh() ?? $this->processingLog;
         $this->markHistoricNestedJobFailed($exception);
-        $this->failRun($processingLog, $exception);
+        $this->failRun($processingLog, $exception, app(ProcessingRunFailureHandler::class));
     }
 
-    private function finishStandalonePreparation(): void
+    private function finishStandalonePreparation(HistoricProcessingThroughput $historicProcessingThroughput): void
     {
         if (! $this->standalone) {
             return;
@@ -871,7 +900,7 @@ class PrepareSectionPublicationCandidates extends ProcessingJob implements Shoul
 
         $this->markHistoricNestedJobCompleted();
 
-        $this->dispatchTail($processingLog);
+        $this->dispatchTail($processingLog, $historicProcessingThroughput);
     }
 
     /**
@@ -881,9 +910,10 @@ class PrepareSectionPublicationCandidates extends ProcessingJob implements Shoul
      * previous generation. Promotion is idempotent, so a run promoted before its recut only
      * re-verifies, and it does nothing for a run whose files are already on their permanent disk.
      */
-    private function dispatchTail(MediaProcessingLog $processingLog): void
-    {
-        $throughput = app(HistoricProcessingThroughput::class);
+    private function dispatchTail(
+        MediaProcessingLog $processingLog,
+        HistoricProcessingThroughput $throughput,
+    ): void {
         $processingId = $processingLog->processing_id;
 
         Bus::chain([
@@ -916,8 +946,10 @@ class PrepareSectionPublicationCandidates extends ProcessingJob implements Shoul
         }
     }
 
-    private function failStandalonePreparation(string $message): void
-    {
+    private function failStandalonePreparation(
+        string $message,
+        ProcessingRunFailureHandler $processingRunFailureHandler,
+    ): void {
         if (! $this->standalone) {
             return;
         }
@@ -925,13 +957,16 @@ class PrepareSectionPublicationCandidates extends ProcessingJob implements Shoul
         $processingLog = $this->processingLog->fresh() ?? $this->processingLog;
         $exception = new ProcessingException($message);
         $this->markHistoricNestedJobFailed($exception);
-        $this->failRun($processingLog, $exception);
+        $this->failRun($processingLog, $exception, $processingRunFailureHandler);
     }
 
     /** A standalone preparation has no chain to report its failure, so it does so itself. */
-    private function failRun(MediaProcessingLog $processingLog, Throwable $exception): void
-    {
-        app(ProcessingRunFailureHandler::class)->handle(
+    private function failRun(
+        MediaProcessingLog $processingLog,
+        Throwable $exception,
+        ProcessingRunFailureHandler $processingRunFailureHandler,
+    ): void {
+        $processingRunFailureHandler->handle(
             $processingLog->processing_id,
             $exception,
             ProcessingRunFailureHandler::PROFILE_LIVESTREAM,

@@ -15,7 +15,7 @@ use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
 use Illuminate\Support\Facades\Log;
 
-class ReconcileServiceSections implements ShouldBeUnique, ShouldQueue
+class ReconcileServiceSections extends ProcessingJob implements ShouldBeUnique, ShouldQueue
 {
     use InteractsWithQueue, Queueable, SerializesModels;
 
@@ -30,6 +30,7 @@ class ReconcileServiceSections implements ShouldBeUnique, ShouldQueue
 
     public function handle(
         MediaProcessingIdentityResolver $identityResolver,
+        HistoricProcessingThroughput $historicProcessingThroughput,
     ): void {
         $processingLog = $this->processingLog->fresh();
         $churchService = $this->churchService->fresh();
@@ -66,7 +67,7 @@ class ReconcileServiceSections implements ShouldBeUnique, ShouldQueue
         if ($processingLog->hasStoredServiceTranscript()) {
             DetectServiceStructure::dispatch($processingLog, true)
                 ->onQueue(
-                    app(HistoricProcessingThroughput::class)->historicQueueFor(DetectServiceStructure::class)
+                    $historicProcessingThroughput->historicQueueFor(DetectServiceStructure::class)
                         ?? (string) config('media-processing.queues.livestream', 'livestream-processing')
                 );
 

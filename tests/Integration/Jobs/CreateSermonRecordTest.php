@@ -53,7 +53,7 @@ class CreateSermonRecordTest extends TestCase
         Log::shouldReceive('info')->zeroOrMoreTimes();
 
         $job = new CreateSermonRecord($log);
-        $job->handle($mockLogger, $mockCreationService);
+        $this->handleJob($job, $mockLogger, $mockCreationService);
 
         $log->refresh();
         $this->assertEquals($createdSermon->id, $log->sermon_id);
@@ -88,7 +88,7 @@ class CreateSermonRecordTest extends TestCase
         $this->expectException(\Exception::class);
         $this->expectExceptionMessage('Failed to create sermon');
 
-        $job->handle($mockLogger, $mockCreationService);
+        $this->handleJob($job, $mockLogger, $mockCreationService);
     }
 
     #[Test]
@@ -116,7 +116,7 @@ class CreateSermonRecordTest extends TestCase
         $this->expectException(\Exception::class);
         $this->expectExceptionMessage('CreateSermonRecord should not be used for livestream processing');
 
-        $job->handle($mockLogger, $mockCreationService);
+        $this->handleJob($job, $mockLogger, $mockCreationService);
     }
 
     #[Test]
@@ -158,7 +158,7 @@ class CreateSermonRecordTest extends TestCase
         Log::shouldReceive('info')->zeroOrMoreTimes();
 
         $job = new CreateSermonRecord($log);
-        $job->handle($mockLogger, $mockCreationService);
+        $this->handleJob($job, $mockLogger, $mockCreationService);
     }
 
     #[Test]
@@ -196,7 +196,7 @@ class CreateSermonRecordTest extends TestCase
             ->put('temp/video-processing/extracted-sermon.mp4', 'fake video content');
 
         $job = new CreateSermonRecord($log);
-        $job->handle($mockLogger, $mockCreationService);
+        $this->handleJob($job, $mockLogger, $mockCreationService);
 
         $log->refresh();
         // The video_file_path should now point to the permanent sermon location,
@@ -238,7 +238,7 @@ class CreateSermonRecordTest extends TestCase
             ->put('temp/video-processing/original-upload.mp4', 'fake video content');
 
         $job = new CreateSermonRecord($log);
-        $job->handle($mockLogger, $mockCreationService);
+        $this->handleJob($job, $mockLogger, $mockCreationService);
 
         $log->refresh();
         $this->assertNotNull($log->video_file_path);
@@ -281,6 +281,6 @@ class CreateSermonRecordTest extends TestCase
         Log::shouldReceive('info')->atLeast()->once();
 
         $job = new CreateSermonRecord($log);
-        $job->handle($mockLogger, $mockCreationService);
+        $this->handleJob($job, $mockLogger, $mockCreationService);
     }
 }

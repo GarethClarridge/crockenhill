@@ -13,7 +13,7 @@ use Illuminate\Queue\Middleware\WithoutOverlapping;
 use Illuminate\Queue\SerializesModels;
 use Illuminate\Support\Facades\Log;
 
-class MergeSongContinuations implements ShouldQueue
+class MergeSongContinuations extends ProcessingJob implements ShouldQueue
 {
     use InteractsWithQueue;
     use Queueable;
@@ -46,11 +46,11 @@ class MergeSongContinuations implements ShouldQueue
         $merger->merge($this->processingLog, conservative: true);
     }
 
-    public function failed(?\Throwable $exception): void
+    protected function logJobFailure(\Throwable $exception): void
     {
         Log::error('Song continuation merge failed', [
             'processing_log_id' => $this->processingLog->id,
-            'error' => $exception?->getMessage(),
+            'error' => $exception->getMessage(),
         ]);
     }
 }

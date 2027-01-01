@@ -88,7 +88,7 @@ class SermonProcessingJobChainTest extends TestCase
         // Execute the job with dependency injection
         $logger = app(SermonProcessingLogger::class);
         $sermonCreationService = app(SermonCreationService::class);
-        $job->handle($logger, $sermonCreationService);
+        $this->handleJob($job, $logger, $sermonCreationService);
 
         // Assert sermon record was created
         $this->assertDatabaseHas('sermons', [
@@ -145,7 +145,7 @@ class SermonProcessingJobChainTest extends TestCase
 
         $logger = app(SermonProcessingLogger::class);
         $sermonCreationService = app(SermonCreationService::class);
-        $job->handle($logger, $sermonCreationService);
+        $this->handleJob($job, $logger, $sermonCreationService);
     }
 
     #[Test]
@@ -283,7 +283,7 @@ class SermonProcessingJobChainTest extends TestCase
 
         // Create and execute the job
         $job = new ProcessTranscriptWithAI($processingLog);
-        $job->handle($mockAnalysisService, $this->app->make(SermonRepository::class));
+        $this->handleJob($job, $mockAnalysisService, $this->app->make(SermonRepository::class));
 
         // Assert processing log was updated
         $processingLog->refresh();
@@ -324,7 +324,7 @@ class SermonProcessingJobChainTest extends TestCase
 
         // Create and execute the job
         $job = new ProcessTranscriptWithAI($processingLog);
-        $job->handle($mockAnalysisService, $this->app->make(SermonRepository::class));
+        $this->handleJob($job, $mockAnalysisService, $this->app->make(SermonRepository::class));
 
         // Assert processing log shows fallback was used
         $processingLog->refresh();
@@ -361,7 +361,7 @@ class SermonProcessingJobChainTest extends TestCase
 
         // Create and execute the job
         $job = new SendCompletionNotification($processingLog);
-        $job->handle();
+        $this->handleJob($job);
 
         // Assert processing log was updated
         $processingLog->refresh();
@@ -387,7 +387,7 @@ class SermonProcessingJobChainTest extends TestCase
             ->create();
 
         $job = new SendCompletionNotification($processingLog);
-        $job->handle();
+        $this->handleJob($job);
 
         Mail::assertNothingSent();
 
@@ -427,7 +427,7 @@ class SermonProcessingJobChainTest extends TestCase
         ]);
 
         $job = new SendCompletionNotification($processingLog);
-        $job->handle();
+        $this->handleJob($job);
 
         $processingLog->refresh();
         $this->assertEquals('notification_sent', $processingLog->current_step);
@@ -464,7 +464,7 @@ class SermonProcessingJobChainTest extends TestCase
         $job = new SendCompletionNotification($failureProcessingLog);
 
         // Execute the job - should not throw exception but should handle failure gracefully
-        $job->handle();
+        $this->handleJob($job);
 
         // Since we used a non-existent sermon ID, the job should fail gracefully
         // but won't update our processing log. Let's test the behavior differently.
@@ -475,7 +475,7 @@ class SermonProcessingJobChainTest extends TestCase
         $this->expectNotToPerformAssertions();
 
         $job = new SendCompletionNotification($processingLog);
-        $job->handle();
+        $this->handleJob($job);
     }
 
     #[Test]
@@ -515,7 +515,7 @@ class SermonProcessingJobChainTest extends TestCase
         $createJob = new CreateSermonRecord($processingLog);
         $logger = app(SermonProcessingLogger::class);
         $sermonCreationService = app(SermonCreationService::class);
-        $createJob->handle($logger, $sermonCreationService);
+        $this->handleJob($createJob, $logger, $sermonCreationService);
 
         // Verify sermon was created
         $sermon = Sermon::where('audio_file_path', $storedFilePath)->first();
@@ -645,7 +645,7 @@ class SermonProcessingJobChainTest extends TestCase
         $createJob = new CreateSermonRecord($processingLog);
         $logger = app(SermonProcessingLogger::class);
         $sermonCreationService = app(SermonCreationService::class);
-        $createJob->handle($logger, $sermonCreationService);
+        $this->handleJob($createJob, $logger, $sermonCreationService);
 
         // Verify database state
         $this->assertDatabaseHas('sermons', [

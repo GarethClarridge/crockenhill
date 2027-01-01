@@ -81,7 +81,8 @@ class PublishApprovedServiceSectionTest extends TestCase
         $this->instance(SermonCreationService::class, $sermonCreationService);
 
         $job = new PublishApprovedServiceSection($section->id);
-        $job->handle(
+        $this->handleJob(
+            $job,
             app(SectionPublicationHandlerFactory::class),
         );
 
@@ -146,7 +147,7 @@ class PublishApprovedServiceSectionTest extends TestCase
         $sermonCreationService->expects($this->once())->method('createSermon')->willReturn($createdSermon);
         $this->instance(SermonCreationService::class, $sermonCreationService);
 
-        (new PublishApprovedServiceSection($section->id))->handle(app(SectionPublicationHandlerFactory::class));
+        $this->handleJob(new PublishApprovedServiceSection($section->id), app(SectionPublicationHandlerFactory::class));
 
         $section->refresh();
         $this->assertSame(ServiceSectionPublicationStatus::Published, $section->publication_status);
@@ -165,7 +166,7 @@ class PublishApprovedServiceSectionTest extends TestCase
             'metadata' => ['played_recording' => ['partners' => [123]]],
         ]);
 
-        (new PublishApprovedServiceSection($section->id))->handle(app(SectionPublicationHandlerFactory::class));
+        $this->handleJob(new PublishApprovedServiceSection($section->id), app(SectionPublicationHandlerFactory::class));
 
         $this->assertNotSame(ServiceSectionPublicationStatus::Published, $section->fresh()->publication_status);
         $this->assertDatabaseMissing('song_videos', ['service_section_id' => $section->id]);
@@ -201,7 +202,7 @@ class PublishApprovedServiceSectionTest extends TestCase
         ]);
         $section->save();
 
-        (new PublishApprovedServiceSection($section->id))->handle(app(SectionPublicationHandlerFactory::class));
+        $this->handleJob(new PublishApprovedServiceSection($section->id), app(SectionPublicationHandlerFactory::class));
 
         $section->refresh();
         $this->assertSame(ServiceSectionPublicationStatus::PendingApproval, $section->publication_status);
@@ -210,7 +211,7 @@ class PublishApprovedServiceSectionTest extends TestCase
         Storage::disk('public')->assertExists('section-publications/31/video.mp4');
 
         // Replaying the job publishes nothing either: the section is no longer approved.
-        (new PublishApprovedServiceSection($section->id))->handle(app(SectionPublicationHandlerFactory::class));
+        $this->handleJob(new PublishApprovedServiceSection($section->id), app(SectionPublicationHandlerFactory::class));
         $this->assertSame(ServiceSectionPublicationStatus::PendingApproval, $section->refresh()->publication_status);
         $this->assertSame(0, Sermon::query()->count());
     }
@@ -249,7 +250,8 @@ class PublishApprovedServiceSectionTest extends TestCase
         $this->instance(SermonCreationService::class, $sermonCreationService);
 
         $job = new PublishApprovedServiceSection($section->id);
-        $job->handle(
+        $this->handleJob(
+            $job,
             app(SectionPublicationHandlerFactory::class),
         );
 
@@ -300,7 +302,7 @@ class PublishApprovedServiceSectionTest extends TestCase
         $sermonCreationService->expects($this->never())->method('createSermon');
         $this->instance(SermonCreationService::class, $sermonCreationService);
 
-        (new PublishApprovedServiceSection($section->id))->handle(app(SectionPublicationHandlerFactory::class));
+        $this->handleJob(new PublishApprovedServiceSection($section->id), app(SectionPublicationHandlerFactory::class));
 
         // Back to approval rather than a failed job that leaves it approved with nothing to retry it.
         $this->assertSame(ServiceSectionPublicationStatus::PendingApproval, $section->fresh()->publication_status);
@@ -331,7 +333,8 @@ class PublishApprovedServiceSectionTest extends TestCase
         $this->instance(SermonCreationService::class, $sermonCreationService);
 
         $job = new PublishApprovedServiceSection($section->id);
-        $job->handle(
+        $this->handleJob(
+            $job,
             app(SectionPublicationHandlerFactory::class),
         );
 
@@ -395,7 +398,8 @@ class PublishApprovedServiceSectionTest extends TestCase
         Storage::disk('public')->put('sermons/audio/section-13.mp3', 'audio');
 
         $job = new PublishApprovedServiceSection($section->id);
-        $job->handle(
+        $this->handleJob(
+            $job,
             app(SectionPublicationHandlerFactory::class),
         );
 
@@ -456,7 +460,7 @@ class PublishApprovedServiceSectionTest extends TestCase
         Storage::disk('public')->put('sermons/sections/14/video.mp4', 'video');
         Storage::disk('public')->put('sermons/audio/section-14.mp3', 'audio');
 
-        (new PublishApprovedServiceSection($section->id))->handle(app(SectionPublicationHandlerFactory::class));
+        $this->handleJob(new PublishApprovedServiceSection($section->id), app(SectionPublicationHandlerFactory::class));
 
         $this->assertSame(ServiceSectionPublicationStatus::PendingApproval, $section->fresh()->publication_status);
         $this->assertSame(0, Sermon::query()->count());
@@ -476,7 +480,7 @@ class PublishApprovedServiceSectionTest extends TestCase
         $this->approve($talk);
         $reading->update(['metadata' => ['review_flags' => ['content_defect_hold']]]);
 
-        (new PublishApprovedServiceSection($talk->id))->handle(app(SectionPublicationHandlerFactory::class));
+        $this->handleJob(new PublishApprovedServiceSection($talk->id), app(SectionPublicationHandlerFactory::class));
 
         $this->assertSame(ServiceSectionPublicationStatus::PendingApproval, $talk->fresh()->publication_status);
         $this->assertSame(0, Sermon::query()->count());
@@ -491,7 +495,7 @@ class PublishApprovedServiceSectionTest extends TestCase
         $talk->metadata = [...$talk->metadata->toArray(), 'talk_type' => ['reviewed' => ['value' => TalkType::Testimony->value, 'source' => 'manual']]];
         $talk->save();
 
-        (new PublishApprovedServiceSection($talk->id))->handle(app(SectionPublicationHandlerFactory::class));
+        $this->handleJob(new PublishApprovedServiceSection($talk->id), app(SectionPublicationHandlerFactory::class));
 
         $this->assertSame(ServiceSectionPublicationStatus::PendingApproval, $talk->fresh()->publication_status);
         $this->assertSame(0, Sermon::query()->count());

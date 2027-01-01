@@ -144,7 +144,8 @@ class PrepareSectionPublicationCandidatesTest extends TestCase
             ->method('storePublicAudio');
 
         $job = new PrepareSectionPublicationCandidates($processingLog);
-        $job->handle(
+        $this->handleJob(
+            $job,
             $videoExtractor,
             app(StorageAdapterHelper::class),
             app(SectionPublicationHandlerFactory::class),
@@ -290,7 +291,8 @@ class PrepareSectionPublicationCandidatesTest extends TestCase
                 return new ExtractedMedia('temp/section-video.mp4', 'temp/section-audio.mp3');
             });
 
-        (new PrepareSectionPublicationCandidates($processingLog))->handle(
+        $this->handleJob(
+            new PrepareSectionPublicationCandidates($processingLog),
             $videoExtractor,
             app(StorageAdapterHelper::class),
             app(SectionPublicationHandlerFactory::class),
@@ -352,7 +354,8 @@ class PrepareSectionPublicationCandidatesTest extends TestCase
                 return ['audio_path' => $dir.'/'.$name, 'full_path' => $dir.'/'.$name, 'size' => 13];
             });
 
-        (new PrepareSectionPublicationCandidates($processingLog))->handle(
+        $this->handleJob(
+            new PrepareSectionPublicationCandidates($processingLog),
             $videoExtractor,
             app(StorageAdapterHelper::class),
             app(SectionPublicationHandlerFactory::class),
@@ -408,7 +411,8 @@ class PrepareSectionPublicationCandidatesTest extends TestCase
                 return new ExtractedMedia('temp/section-video.mp4', null);
             });
 
-        (new PrepareSectionPublicationCandidates($processingLog))->handle(
+        $this->handleJob(
+            new PrepareSectionPublicationCandidates($processingLog),
             $videoExtractor,
             app(StorageAdapterHelper::class),
             app(SectionPublicationHandlerFactory::class),
@@ -464,7 +468,8 @@ class PrepareSectionPublicationCandidatesTest extends TestCase
                 return new ExtractedMedia('temp/section-video.mp4', 'temp/section-audio.mp3');
             });
 
-        (new PrepareSectionPublicationCandidates($processingLog))->handle(
+        $this->handleJob(
+            new PrepareSectionPublicationCandidates($processingLog),
             $videoExtractor,
             app(StorageAdapterHelper::class),
             app(SectionPublicationHandlerFactory::class),
@@ -513,7 +518,8 @@ class PrepareSectionPublicationCandidatesTest extends TestCase
         $videoExtractor = $this->createMock(VideoExtractionService::class);
         $videoExtractor->expects($this->never())->method('extractMedia');
 
-        (new PrepareSectionPublicationCandidates($processingLog))->handle(
+        $this->handleJob(
+            new PrepareSectionPublicationCandidates($processingLog),
             $videoExtractor,
             app(StorageAdapterHelper::class),
             app(SectionPublicationHandlerFactory::class),
@@ -602,7 +608,8 @@ class PrepareSectionPublicationCandidatesTest extends TestCase
             ->method('storePublicAudio');
 
         $job = new PrepareSectionPublicationCandidates($processingLog);
-        $job->handle(
+        $this->handleJob(
+            $job,
             $videoExtractor,
             app(StorageAdapterHelper::class),
             app(SectionPublicationHandlerFactory::class),
@@ -624,7 +631,7 @@ class PrepareSectionPublicationCandidatesTest extends TestCase
         $this->assertSame(ServiceSectionPublicationStatus::NotApplicable, $heldSections[0]->publication_status);
         $this->assertNull($heldSections[1]->refresh()->extracted_video_path);
         Bus::assertNotDispatched(AutoPublishServiceSection::class, fn ($job): bool => $job->serviceSectionId === $heldSections[0]->id);
-        (new AutoPublishServiceSection($heldSections[0]->id))->handle(app(SectionPublicationHandlerFactory::class));
+        $this->handleJob(new AutoPublishServiceSection($heldSections[0]->id), app(SectionPublicationHandlerFactory::class));
         $this->assertSame(ServiceSectionPublicationStatus::NotApplicable, $heldSections[0]->refresh()->publication_status);
         $video = SongVideo::factory()->create([
             'service_section_id' => $heldSections[0]->id,
@@ -703,7 +710,8 @@ class PrepareSectionPublicationCandidatesTest extends TestCase
             ]);
 
         $job = new PrepareSectionPublicationCandidates($processingLog);
-        $job->handle(
+        $this->handleJob(
+            $job,
             $videoExtractor,
             app(StorageAdapterHelper::class),
             app(SectionPublicationHandlerFactory::class),
@@ -768,7 +776,8 @@ class PrepareSectionPublicationCandidatesTest extends TestCase
         $videoExtractor->method('storePublicAudio')->willReturn(['audio_path' => 'section-publications/a.mp3', 'full_path' => '', 'original_size' => 1,
             'final_size' => 1, 'compression_applied' => false, 'compression_ratio' => 1.0, 'valid_for_transcription' => true]);
 
-        (new PrepareSectionPublicationCandidates($processingLog))->handle(
+        $this->handleJob(
+            new PrepareSectionPublicationCandidates($processingLog),
             $videoExtractor,
             app(StorageAdapterHelper::class),
             app(SectionPublicationHandlerFactory::class),
@@ -789,7 +798,8 @@ class PrepareSectionPublicationCandidatesTest extends TestCase
             'final_size' => 1, 'compression_applied' => false, 'compression_ratio' => 1.0, 'valid_for_transcription' => true]);
         Storage::disk('local')->put('temp/section-video.mp4', 'section-video');
 
-        (new PrepareSectionPublicationCandidates($processingLog->fresh()))->handle(
+        $this->handleJob(
+            new PrepareSectionPublicationCandidates($processingLog->fresh()),
             $videoExtractor,
             app(StorageAdapterHelper::class),
             app(SectionPublicationHandlerFactory::class),
@@ -820,7 +830,8 @@ class PrepareSectionPublicationCandidatesTest extends TestCase
         $videoExtractor->expects($this->never())->method('extractMedia');
 
         $job = new PrepareSectionPublicationCandidates($processingLog);
-        $job->handle(
+        $this->handleJob(
+            $job,
             $videoExtractor,
             app(StorageAdapterHelper::class),
             app(SectionPublicationHandlerFactory::class),
@@ -856,7 +867,8 @@ class PrepareSectionPublicationCandidatesTest extends TestCase
         $videoExtractor->expects($this->never())->method('extractMedia');
 
         $job = new PrepareSectionPublicationCandidates($processingLog);
-        $job->handle(
+        $this->handleJob(
+            $job,
             $videoExtractor,
             app(StorageAdapterHelper::class),
             app(SectionPublicationHandlerFactory::class),
@@ -927,7 +939,8 @@ class PrepareSectionPublicationCandidatesTest extends TestCase
             ]);
 
         $job = new PrepareSectionPublicationCandidates($processingLog);
-        $job->handle(
+        $this->handleJob(
+            $job,
             $videoExtractor,
             app(StorageAdapterHelper::class),
             app(SectionPublicationHandlerFactory::class),
@@ -1008,7 +1021,8 @@ class PrepareSectionPublicationCandidatesTest extends TestCase
             ]);
 
         $job = new PrepareSectionPublicationCandidates($processingLog);
-        $job->handle(
+        $this->handleJob(
+            $job,
             $videoExtractor,
             app(StorageAdapterHelper::class),
             app(SectionPublicationHandlerFactory::class),
@@ -1042,7 +1056,8 @@ class PrepareSectionPublicationCandidatesTest extends TestCase
         Log::shouldReceive('info')->zeroOrMoreTimes();
 
         $job = new PrepareSectionPublicationCandidates($log);
-        $job->handle(
+        $this->handleJob(
+            $job,
             $mockExtractor,
             app(StorageAdapterHelper::class),
             app(SectionPublicationHandlerFactory::class),
@@ -1094,7 +1109,8 @@ class PrepareSectionPublicationCandidatesTest extends TestCase
         $videoExtractor = $this->createMock(VideoExtractionService::class);
         $videoExtractor->expects($this->never())->method('extractMedia');
 
-        $job->handle(
+        $this->handleJob(
+            $job,
             $videoExtractor,
             app(StorageAdapterHelper::class),
             app(SectionPublicationHandlerFactory::class),
@@ -1110,7 +1126,8 @@ class PrepareSectionPublicationCandidatesTest extends TestCase
          * only a standalone run settles it, so cleanup refused the run for ever. The chain's step is
          * not the standalone dispatch's work and must leave its row as it found it.
          */
-        (new PrepareSectionPublicationCandidates($processingLog->fresh()))->handle(
+        $this->handleJob(
+            new PrepareSectionPublicationCandidates($processingLog->fresh()),
             $videoExtractor,
             app(StorageAdapterHelper::class),
             app(SectionPublicationHandlerFactory::class),
@@ -1263,7 +1280,8 @@ class PrepareSectionPublicationCandidatesTest extends TestCase
             ]);
 
         $job = new PrepareSectionPublicationCandidates($processingLog);
-        $job->handle(
+        $this->handleJob(
+            $job,
             $videoExtractor,
             app(StorageAdapterHelper::class),
             app(SectionPublicationHandlerFactory::class),
@@ -1334,7 +1352,8 @@ class PrepareSectionPublicationCandidatesTest extends TestCase
         $videoExtractor->expects($this->never())->method('extractMedia');
         $videoExtractor->expects($this->never())->method('storePublicAudio');
 
-        (new PrepareSectionPublicationCandidates($processingLog))->handle(
+        $this->handleJob(
+            new PrepareSectionPublicationCandidates($processingLog),
             $videoExtractor,
             app(StorageAdapterHelper::class),
             app(SectionPublicationHandlerFactory::class),
@@ -1480,7 +1499,8 @@ class PrepareSectionPublicationCandidatesTest extends TestCase
             'audio_path' => 'sermons/sections/fresh/audio.mp3', 'full_path' => '', 'size' => 1024,
         ]);
 
-        (new PrepareSectionPublicationCandidates($processingLog))->handle(
+        $this->handleJob(
+            new PrepareSectionPublicationCandidates($processingLog),
             $videoExtractor,
             app(StorageAdapterHelper::class),
             app(SectionPublicationHandlerFactory::class),
@@ -1547,7 +1567,8 @@ class PrepareSectionPublicationCandidatesTest extends TestCase
         ]);
         Storage::disk('local')->put('temp/section-audio.mp3', 'fresh-section-audio');
 
-        (new PrepareSectionPublicationCandidates($processingLog))->handle(
+        $this->handleJob(
+            new PrepareSectionPublicationCandidates($processingLog),
             $videoExtractor,
             app(StorageAdapterHelper::class),
             app(SectionPublicationHandlerFactory::class),
@@ -1622,7 +1643,8 @@ class PrepareSectionPublicationCandidatesTest extends TestCase
             'valid_for_transcription' => true,
         ]);
 
-        (new PrepareSectionPublicationCandidates($processingLog))->handle(
+        $this->handleJob(
+            new PrepareSectionPublicationCandidates($processingLog),
             $videoExtractor,
             app(StorageAdapterHelper::class),
             app(SectionPublicationHandlerFactory::class),
@@ -1691,10 +1713,11 @@ class PrepareSectionPublicationCandidatesTest extends TestCase
             'valid_for_transcription' => true,
         ]);
 
-        $prepare = static function (array $recutSectionIds) use ($processingLog, $videoExtractor): void {
+        $prepare = function (array $recutSectionIds) use ($processingLog, $videoExtractor): void {
             $job = new PrepareSectionPublicationCandidates($processingLog->refresh());
             $job->recutSectionIds = $recutSectionIds;
-            $job->handle(
+            $this->handleJob(
+                $job,
                 $videoExtractor,
                 app(StorageAdapterHelper::class),
                 app(SectionPublicationHandlerFactory::class),
@@ -1771,7 +1794,8 @@ class PrepareSectionPublicationCandidatesTest extends TestCase
             'valid_for_transcription' => true,
         ]);
 
-        (new PrepareSectionPublicationCandidates($processingLog))->handle(
+        $this->handleJob(
+            new PrepareSectionPublicationCandidates($processingLog),
             $videoExtractor,
             app(StorageAdapterHelper::class),
             app(SectionPublicationHandlerFactory::class),
@@ -1849,7 +1873,8 @@ class PrepareSectionPublicationCandidatesTest extends TestCase
         ]);
 
         $job = new PrepareSectionPublicationCandidates($processingLog);
-        $job->handle(
+        $this->handleJob(
+            $job,
             $videoExtractor,
             app(StorageAdapterHelper::class),
             app(SectionPublicationHandlerFactory::class),
@@ -2015,7 +2040,8 @@ class PrepareSectionPublicationCandidatesTest extends TestCase
             });
 
         $job = new PrepareSectionPublicationCandidates($processingLog);
-        $job->handle(
+        $this->handleJob(
+            $job,
             $videoExtractor,
             app(StorageAdapterHelper::class),
             app(SectionPublicationHandlerFactory::class),
@@ -2024,7 +2050,8 @@ class PrepareSectionPublicationCandidatesTest extends TestCase
         $section->refresh();
         $firstMetadata = $section->metadata?->toArray();
         $firstUpdatedAt = $section->updated_at?->toISOString();
-        $job->handle(
+        $this->handleJob(
+            $job,
             $videoExtractor,
             app(StorageAdapterHelper::class),
             app(SectionPublicationHandlerFactory::class),
@@ -2108,7 +2135,8 @@ class PrepareSectionPublicationCandidatesTest extends TestCase
             ->method('storePublicAudio');
 
         $job = new PrepareSectionPublicationCandidates($processingLog);
-        $job->handle(
+        $this->handleJob(
+            $job,
             $videoExtractor,
             app(StorageAdapterHelper::class),
             app(SectionPublicationHandlerFactory::class),
@@ -2234,7 +2262,8 @@ class PrepareSectionPublicationCandidatesTest extends TestCase
         $videoExtractor->method('extractMedia')
             ->willReturn(new ExtractedMedia('temp/section-video.mp4', 'temp/section-audio.mp3', PublicationCandidateFixture::audioReport(AudioProfile::Music)));
 
-        $job->handle(
+        $this->handleJob(
+            $job,
             $videoExtractor,
             app(StorageAdapterHelper::class),
             app(SectionPublicationHandlerFactory::class),
@@ -2423,7 +2452,8 @@ class PrepareSectionPublicationCandidatesTest extends TestCase
 
     private function prepare(MediaProcessingLog $processingLog, VideoExtractionService $videoExtractor): void
     {
-        (new PrepareSectionPublicationCandidates($processingLog))->handle(
+        $this->handleJob(
+            new PrepareSectionPublicationCandidates($processingLog),
             $videoExtractor,
             app(StorageAdapterHelper::class),
             app(SectionPublicationHandlerFactory::class),
@@ -2484,7 +2514,8 @@ class PrepareSectionPublicationCandidatesTest extends TestCase
             ->method('storePublicAudio');
 
         $job = new PrepareSectionPublicationCandidates($processingLog);
-        $job->handle(
+        $this->handleJob(
+            $job,
             $videoExtractor,
             app(StorageAdapterHelper::class),
             app(SectionPublicationHandlerFactory::class),
@@ -2581,7 +2612,8 @@ class PrepareSectionPublicationCandidatesTest extends TestCase
 
         $this->bankNoWordOutputEdges($processingLog);
         $job = new PrepareSectionPublicationCandidates($processingLog);
-        $job->handle(
+        $this->handleJob(
+            $job,
             $videoExtractor,
             app(StorageAdapterHelper::class),
             app(SectionPublicationHandlerFactory::class),
@@ -2664,13 +2696,14 @@ class PrepareSectionPublicationCandidatesTest extends TestCase
             ->method('storePublicAudio');
 
         $preparation = new PrepareSectionPublicationCandidates($processingLog);
-        $preparation->handle(
+        $this->handleJob(
+            $preparation,
             $videoExtractor,
             app(StorageAdapterHelper::class),
             app(SectionPublicationHandlerFactory::class),
             app(ServiceSectionPublicationTransitionService::class),
         );
-        (new SendCompletionNotification($processingLog))->handle();
+        $this->handleJob(new SendCompletionNotification($processingLog));
 
         $nestedJob = HistoricImportNestedJob::query()->sole();
 
@@ -2720,7 +2753,8 @@ class PrepareSectionPublicationCandidatesTest extends TestCase
         $videoExtractor->expects($this->never())->method('extractMedia');
 
         $job = new PrepareSectionPublicationCandidates($processingLog);
-        $job->handle(
+        $this->handleJob(
+            $job,
             $videoExtractor,
             app(StorageAdapterHelper::class),
             app(SectionPublicationHandlerFactory::class),
@@ -2781,7 +2815,8 @@ class PrepareSectionPublicationCandidatesTest extends TestCase
             ->method('storePublicAudio');
 
         $job = new PrepareSectionPublicationCandidates($processingLog);
-        $job->handle(
+        $this->handleJob(
+            $job,
             $videoExtractor,
             app(StorageAdapterHelper::class),
             app(SectionPublicationHandlerFactory::class),
@@ -2859,7 +2894,8 @@ class PrepareSectionPublicationCandidatesTest extends TestCase
             ]);
 
         $job = new PrepareSectionPublicationCandidates($processingLog);
-        $job->handle(
+        $this->handleJob(
+            $job,
             $videoExtractor,
             app(StorageAdapterHelper::class),
             app(SectionPublicationHandlerFactory::class),

@@ -39,7 +39,7 @@ use Throwable;
  * nothing a later step could mistake for the service, and a retry begins it again.
  */
 #[FailOnTimeout]
-class JoinRecordedParts implements ShouldQueue
+class JoinRecordedParts extends ProcessingJob implements ShouldQueue
 {
     use InteractsWithQueue, Queueable, SerializesModels;
 

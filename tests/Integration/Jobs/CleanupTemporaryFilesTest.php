@@ -45,7 +45,7 @@ class CleanupTemporaryFilesTest extends TestCase
         Log::shouldReceive('info')->atLeast()->once();
 
         $job = new CleanupTemporaryFiles($log);
-        $job->handle($mockStorage);
+        $this->handleJob($job, $mockStorage);
 
         $log->refresh();
         $this->assertEquals('completed', $log->status->value);
@@ -85,7 +85,7 @@ class CleanupTemporaryFilesTest extends TestCase
 
         Log::shouldReceive('info')->atLeast()->once();
 
-        (new CleanupTemporaryFiles($log))->handle($mockStorage);
+        $this->handleJob(new CleanupTemporaryFiles($log), $mockStorage);
 
         $expectedStatus = $status === ProcessingStatus::Failed
             ? ProcessingStatus::Failed
@@ -144,7 +144,7 @@ class CleanupTemporaryFilesTest extends TestCase
         $mockStorage = $this->createMock(VideoStorageService::class);
         $mockStorage->expects($this->never())->method('cleanupTemporaryFiles');
 
-        (new CleanupTemporaryFiles($log))->handle($mockStorage);
+        $this->handleJob(new CleanupTemporaryFiles($log), $mockStorage);
 
         $this->assertSame(ProcessingStatus::Completed, $log->refresh()->status);
     }
@@ -173,7 +173,7 @@ class CleanupTemporaryFilesTest extends TestCase
         Log::shouldReceive('info')->atLeast()->once();
 
         $job = new CleanupTemporaryFiles($log);
-        $job->handle($mockStorage);
+        $this->handleJob($job, $mockStorage);
 
         $log->refresh();
         $this->assertEquals('completed', $log->status->value);
@@ -197,7 +197,7 @@ class CleanupTemporaryFilesTest extends TestCase
         Log::shouldReceive('info')->atLeast()->once();
 
         $job = new CleanupTemporaryFiles($log);
-        $job->handle($mockStorage);
+        $this->handleJob($job, $mockStorage);
     }
 
     #[Test]
@@ -221,7 +221,7 @@ class CleanupTemporaryFilesTest extends TestCase
         Log::shouldReceive('info')->atLeast()->once();
 
         $job = new CleanupTemporaryFiles($log);
-        $job->handle($mockStorage);
+        $this->handleJob($job, $mockStorage);
     }
 
     #[Test]
@@ -242,7 +242,7 @@ class CleanupTemporaryFilesTest extends TestCase
         Log::shouldReceive('info')->atLeast()->once();
 
         $job = new CleanupTemporaryFiles($log);
-        $job->handle($mockStorage);
+        $this->handleJob($job, $mockStorage);
 
         $log->refresh();
         $this->assertEquals('completed', $log->status->value);
@@ -264,7 +264,7 @@ class CleanupTemporaryFilesTest extends TestCase
         Log::shouldReceive('warning')->once();
 
         $job = new CleanupTemporaryFiles($log);
-        $job->handle($mockStorage);
+        $this->handleJob($job, $mockStorage);
 
         $log->refresh();
         $this->assertEquals('completed', $log->status->value);
@@ -289,7 +289,7 @@ class CleanupTemporaryFilesTest extends TestCase
         Log::shouldReceive('info')->atLeast()->once();
 
         $job = new CleanupTemporaryFiles($log);
-        $job->handle($mockStorage);
+        $this->handleJob($job, $mockStorage);
 
         $log->refresh();
 
@@ -314,7 +314,7 @@ class CleanupTemporaryFilesTest extends TestCase
         Log::shouldReceive('info')->atLeast()->once();
 
         $job = new CleanupTemporaryFiles($log);
-        $job->handle($mockStorage);
+        $this->handleJob($job, $mockStorage);
 
         $log->refresh();
         $this->assertEquals(ProcessingStatus::Cancelled, $log->status);
@@ -361,7 +361,7 @@ class CleanupTemporaryFilesTest extends TestCase
         Log::shouldReceive('info')->atLeast()->once();
         Log::shouldReceive('warning')->once();
 
-        (new CleanupTemporaryFiles($log))->handle($mockStorage);
+        $this->handleJob(new CleanupTemporaryFiles($log), $mockStorage);
 
         $log->refresh();
         $this->assertSame('processing', $log->status->value);
@@ -390,7 +390,7 @@ class CleanupTemporaryFilesTest extends TestCase
         Log::shouldReceive('info')->atLeast()->once();
         Log::shouldReceive('warning')->once();
 
-        (new CleanupTemporaryFiles($log))->handle($mockStorage);
+        $this->handleJob(new CleanupTemporaryFiles($log), $mockStorage);
 
         $log->refresh();
         $this->assertSame('processing', $log->status->value);
@@ -420,7 +420,7 @@ class CleanupTemporaryFilesTest extends TestCase
         Queue::fake();
         $storage = $this->createMock(VideoStorageService::class);
         $storage->expects($this->never())->method('cleanupTemporaryFiles');
-        (new CleanupTemporaryFiles($log))->handle($storage);
+        $this->handleJob(new CleanupTemporaryFiles($log), $storage);
 
         $this->assertSame(ProcessingStatus::Completed, $log->refresh()->status);
         $this->assertSame('unassessed', $log->videoQualityMetadata()['status']);
@@ -451,7 +451,7 @@ class CleanupTemporaryFilesTest extends TestCase
         $mockStorage = $this->createMock(VideoStorageService::class);
         $mockStorage->expects($this->never())->method('cleanupTemporaryFiles');
 
-        (new CleanupTemporaryFiles($log))->handle($mockStorage);
+        $this->handleJob(new CleanupTemporaryFiles($log), $mockStorage);
 
         $log->refresh();
         $this->assertSame('failed', $log->status->value);
@@ -482,7 +482,7 @@ class CleanupTemporaryFilesTest extends TestCase
         $mockStorage = $this->createMock(VideoStorageService::class);
         $mockStorage->expects($this->never())->method('cleanupTemporaryFiles');
 
-        (new CleanupTemporaryFiles($log, historicDeferrals: 12))->handle($mockStorage);
+        $this->handleJob(new CleanupTemporaryFiles($log, historicDeferrals: 12), $mockStorage);
 
         $log->refresh();
         $this->assertSame('failed', $log->status->value);
@@ -506,7 +506,7 @@ class CleanupTemporaryFilesTest extends TestCase
         $mockStorage = $this->createMock(VideoStorageService::class);
         $mockStorage->expects($this->never())->method('cleanupTemporaryFiles');
 
-        (new CleanupTemporaryFiles($log))->handle($mockStorage);
+        $this->handleJob(new CleanupTemporaryFiles($log), $mockStorage);
 
         $this->assertSame('processing', $log->refresh()->status->value);
         Queue::assertPushed(CleanupTemporaryFiles::class);
@@ -534,7 +534,7 @@ class CleanupTemporaryFilesTest extends TestCase
         $mockStorage = $this->createMock(VideoStorageService::class);
         $mockStorage->expects($this->once())->method('cleanupTemporaryFiles');
 
-        (new CleanupTemporaryFiles($log))->handle($mockStorage);
+        $this->handleJob(new CleanupTemporaryFiles($log), $mockStorage);
 
         $log->refresh();
         $this->assertSame('completed', $log->status->value);

@@ -35,7 +35,7 @@ class HistoricNotificationIsolationTest extends TestCase
         $sermon = Sermon::factory()->create();
         $success = $this->historicLog($operation->id, $operation->operation_id, ['sermon_id' => $sermon->id]);
 
-        (new SendCompletionNotification($success))->handle();
+        $this->handleJob(new SendCompletionNotification($success));
 
         $failure = $this->historicLog($operation->id, $operation->operation_id, ['source_file_path' => null]);
         app(ProcessingRunFailureHandler::class)->handle(

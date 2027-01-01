@@ -20,7 +20,7 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 
 #[FailOnTimeout]
-class GenerateRmsLog implements ShouldQueue
+class GenerateRmsLog extends ProcessingJob implements ShouldQueue
 {
     use Batchable, InteractsWithQueue, Queueable, SerializesModels;
 
@@ -43,13 +43,11 @@ class GenerateRmsLog implements ShouldQueue
 
     public function handle(
         VideoSegmentationService $segmentationService,
-        ?MediaProcessingRunTransitionService $processingRunTransitions = null,
-        ?SermonProcessingStepTransitions $processingStepTransitions = null,
-        ?ProcessingArtifactReuse $artifactReuse = null,
+        MediaProcessingRunTransitionService $processingRunTransitions,
+        SermonProcessingStepTransitions $processingStepTransitions,
+        ProcessingArtifactReuse $artifactReuse,
+        ServiceArtifactStorage $serviceArtifactStorage,
     ): void {
-        $processingRunTransitions ??= app(MediaProcessingRunTransitionService::class);
-        $processingStepTransitions ??= app(SermonProcessingStepTransitions::class);
-        $artifactReuse ??= app(ProcessingArtifactReuse::class);
 
         try {
             $processingLog = $this->processingLog->fresh();
@@ -145,7 +143,7 @@ class GenerateRmsLog implements ShouldQueue
             $temporaryRmsLogPath = $segmentationService->generateRmsLog($videoPath);
 
             try {
-                $rmsLogPath = app(ServiceArtifactStorage::class)->archiveRms(
+                $rmsLogPath = $serviceArtifactStorage->archiveRms(
                     $this->processingLog->processing_id,
                     $temporaryRmsLogPath,
                 );
@@ -197,13 +195,9 @@ class GenerateRmsLog implements ShouldQueue
         }
     }
 
-    public function failed(\Throwable $exception): void
+    protected function onJobFailure(\Throwable $exception): void
     {
-        Log::error('GenerateRmsLog job failed permanently', [
-            'processing_id' => $this->processingLog->processing_id,
-            'error' => $exception->getMessage(),
-            'attempts' => $this->attempts(),
-        ]);
+        $this->initializeStepLogging($this->processingLog->processing_id);
 
         $processingLog = $this->processingLog->fresh();
         $processingStepTransitions = app(SermonProcessingStepTransitions::class);

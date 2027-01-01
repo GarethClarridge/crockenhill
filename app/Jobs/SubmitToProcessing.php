@@ -18,7 +18,6 @@ use App\Services\Processing\RequiredMediaOutputs;
 use App\Services\Sermon\BetterSermonRecording;
 use App\Services\Sermon\PublicSermonProtection;
 use App\Services\Sermon\SermonCreationService;
-use App\Traits\ChecksCancellation;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Queue\InteractsWithQueue;
@@ -26,9 +25,9 @@ use Illuminate\Queue\SerializesModels;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 
-class SubmitToProcessing implements ShouldQueue
+class SubmitToProcessing extends ProcessingJob implements ShouldQueue
 {
-    use ChecksCancellation, InteractsWithQueue, Queueable, SerializesModels;
+    use InteractsWithQueue, Queueable, SerializesModels;
 
     public int $tries = 3;
 
@@ -40,11 +39,19 @@ class SubmitToProcessing implements ShouldQueue
 
     public function handle(
         SermonCreationService $sermonCreationService,
-        ?MediaProcessingRunTransitionService $processingRunTransitions = null
+        MediaProcessingRunTransitionService $processingRunTransitions,
+        PublicSermonProtection $publicSermonProtection,
+        RequiredMediaOutputs $requiredMediaOutputs,
+        BetterSermonRecording $betterSermonRecording,
+        ProcessingRunOrchestrator $processingRunOrchestrator,
+        HistoricProcessingThroughput $historicProcessingThroughput,
     ): void {
-        $processingRunTransitions ??= app(MediaProcessingRunTransitionService::class);
 
-        if ($this->abortIfCancelled('SubmitToProcessing')) {
+        if ($this->refreshAndCheckCancellation($this->processingLog)) {
+            Log::info('SubmitToProcessing job skipped: processing cancelled', [
+                'processing_id' => $this->processingLog->processing_id,
+            ]);
+
             return;
         }
 
@@ -57,17 +64,17 @@ class SubmitToProcessing implements ShouldQueue
                 'audio_path' => $this->processingLog->audio_file_path,
             ]);
 
-            if ($this->concludeWithoutSermon()) {
+            if ($this->concludeWithoutSermon($processingRunOrchestrator)) {
                 return;
             }
 
-            if (app(PublicSermonProtection::class)->hold($this->processingLog)) {
+            if ($publicSermonProtection->hold($this->processingLog)) {
                 $this->chained = [];
 
                 return;
             }
 
-            if ($this->concludeWithAdoptedSermon()) {
+            if ($this->concludeWithAdoptedSermon($betterSermonRecording, $processingRunOrchestrator)) {
                 return;
             }
 
@@ -183,11 +190,11 @@ class SubmitToProcessing implements ShouldQueue
             }
 
             // A sermon cut as audio has no video to store.
-            $storesVideo = app(RequiredMediaOutputs::class)->requiresMainVideo($this->processingLog);
+            $storesVideo = $requiredMediaOutputs->requiresMainVideo($this->processingLog);
 
             if ($storesVideo) {
                 $this->registerHistoricVideoStorage();
-                $this->ensureVideoStorageFollows();
+                $this->ensureVideoStorageFollows($historicProcessingThroughput);
             }
 
             // Validate that the sermon record has a valid audio file path
@@ -229,20 +236,16 @@ class SubmitToProcessing implements ShouldQueue
         }
     }
 
-    public function failed(\Throwable $exception): void
+    protected function onJobFailure(\Throwable $exception): void
     {
-        Log::error('SubmitToProcessing job failed permanently', [
-            'processing_id' => $this->processingLog->processing_id,
-            'error' => $exception->getMessage(),
-            'attempts' => $this->attempts(),
-        ]);
+        $this->initializeStepLogging($this->processingLog->processing_id);
     }
 
     /**
      * A run of a service with no sermon never comes here from extraction, but a retry can bring it:
      * a cleanup that refused to run leaves its run at this step. It ends as extraction ends it.
      */
-    private function concludeWithoutSermon(): bool
+    private function concludeWithoutSermon(ProcessingRunOrchestrator $processingRunOrchestrator): bool
     {
         if (! $this->processingLog->assertedSermonAbsence() instanceof ServiceSermonAbsence) {
             return false;
@@ -253,7 +256,7 @@ class SubmitToProcessing implements ShouldQueue
         ]);
 
         $this->chained = [];
-        app(ProcessingRunOrchestrator::class)->concludeWithoutOwnSermon($this->processingLog);
+        $processingRunOrchestrator->concludeWithoutOwnSermon($this->processingLog);
 
         return true;
     }
@@ -263,11 +266,12 @@ class SubmitToProcessing implements ShouldQueue
      * rather than extraction: it adopts that sermon as {@see ExtractSermon} would, instead of
      * failing on its custody, and its cut is left for cleanup.
      */
-    private function concludeWithAdoptedSermon(): bool
-    {
+    private function concludeWithAdoptedSermon(
+        BetterSermonRecording $recordings,
+        ProcessingRunOrchestrator $processingRunOrchestrator,
+    ): bool {
         $duration = $this->processingLog->sermonDurationForRecord()
             ?? (float) $this->processingLog->sermon_end_time - (float) $this->processingLog->sermon_start_time;
-        $recordings = app(BetterSermonRecording::class);
         $adopted = $duration > 0 ? $recordings->holderFor($this->processingLog, $duration) : null;
 
         if ($adopted === null) {
@@ -282,7 +286,7 @@ class SubmitToProcessing implements ShouldQueue
         ]);
 
         $this->chained = [];
-        app(ProcessingRunOrchestrator::class)->concludeWithoutOwnSermon($this->processingLog);
+        $processingRunOrchestrator->concludeWithoutOwnSermon($this->processingLog);
 
         return true;
     }
@@ -335,7 +339,7 @@ class SubmitToProcessing implements ShouldQueue
      * A chain queued before #1504 was deployed has no storage step, so put one next. Delete this
      * once every run queued before that release has finished.
      */
-    private function ensureVideoStorageFollows(): void
+    private function ensureVideoStorageFollows(HistoricProcessingThroughput $historicProcessingThroughput): void
     {
         foreach ($this->chained as $job) {
             if (str_contains($job, StoreSermonVideo::class)) {
@@ -344,7 +348,7 @@ class SubmitToProcessing implements ShouldQueue
         }
 
         $videoJob = new StoreSermonVideo($this->processingLog);
-        $historicQueue = app(HistoricProcessingThroughput::class)->historicQueueFor(StoreSermonVideo::class);
+        $historicQueue = $historicProcessingThroughput->historicQueueFor(StoreSermonVideo::class);
 
         if ($historicQueue !== null) {
             $videoJob->onQueue($historicQueue);

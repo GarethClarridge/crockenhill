@@ -65,7 +65,7 @@ class ProcessTranscriptWithAITest extends TestCase
         } else {
             $analysis->expects($this->once())->method('analyzeSermon')->willReturn($this->createAnalysis());
         }
-        (new ProcessTranscriptWithAI($log))->handle($analysis, app(SermonRepository::class));
+        $this->handleJob(new ProcessTranscriptWithAI($log), $analysis, app(SermonRepository::class));
         $this->assertSame($reference, $sermon->fresh()->reference);
         $this->assertSame('curated', $sermon->fresh()->reference_provenance?->value);
     }
@@ -87,7 +87,7 @@ class ProcessTranscriptWithAITest extends TestCase
         $analysis = $this->createMock(SermonAnalysisInterface::class);
         $analysis->expects($this->once())->method('analyzeSermon')->willReturn($this->createAnalysis('The Good Shepherd'));
 
-        (new ProcessTranscriptWithAI($log))->handle($analysis, app(SermonRepository::class));
+        $this->handleJob(new ProcessTranscriptWithAI($log), $analysis, app(SermonRepository::class));
 
         $fresh = $sermon->fresh();
         $this->assertSame('evening-sermon-june-12-2005', $fresh->slug);
@@ -107,7 +107,7 @@ class ProcessTranscriptWithAITest extends TestCase
         $analysis = $this->createMock(SermonAnalysisInterface::class);
         $analysis->expects($this->once())->method('analyzeSermon')->willReturn($this->createAnalysis());
 
-        (new ProcessTranscriptWithAI($log))->handle($analysis, app(SermonRepository::class));
+        $this->handleJob(new ProcessTranscriptWithAI($log), $analysis, app(SermonRepository::class));
 
         $this->assertSame('A sermon about Jesus as the Good Shepherd.', $sermon->fresh()->summary);
         $this->assertSame(['Jesus is the Good Shepherd', 'He knows His sheep'], $sermon->fresh()->points);
@@ -124,7 +124,7 @@ class ProcessTranscriptWithAITest extends TestCase
         $service = $this->createMock(SermonAnalysisInterface::class);
         $service->expects($this->never())->method('analyzeSermon');
 
-        (new ProcessTranscriptWithAI($log))->handle($service, app(SermonRepository::class));
+        $this->handleJob(new ProcessTranscriptWithAI($log), $service, app(SermonRepository::class));
 
         $this->assertSame('The summary the sermon has.', $sermon->fresh()->summary);
         $this->assertSame(['The point it has'], $sermon->fresh()->points);
@@ -145,7 +145,7 @@ class ProcessTranscriptWithAITest extends TestCase
         $service = $this->createMock(SermonAnalysisInterface::class);
         $service->expects($this->never())->method('analyzeSermon');
 
-        (new ProcessTranscriptWithAI($log))->handle($service, app(SermonRepository::class));
+        $this->handleJob(new ProcessTranscriptWithAI($log), $service, app(SermonRepository::class));
 
         $this->assertSame('A sermon about Jesus as the Good Shepherd.', $sermon->fresh()->summary);
         $this->assertSame(['Jesus is the Good Shepherd', 'He knows His sheep'], $sermon->fresh()->points);
@@ -161,7 +161,7 @@ class ProcessTranscriptWithAITest extends TestCase
         $service = $this->createMock(SermonAnalysisInterface::class);
         $service->expects($this->once())->method('analyzeSermon')->willReturn($this->createAnalysis());
 
-        (new ProcessTranscriptWithAI($log))->handle($service, app(SermonRepository::class));
+        $this->handleJob(new ProcessTranscriptWithAI($log), $service, app(SermonRepository::class));
 
         $this->assertSame('A sermon about Jesus as the Good Shepherd.', $sermon->fresh()->summary);
     }
@@ -177,7 +177,7 @@ class ProcessTranscriptWithAITest extends TestCase
         $service = $this->createMock(SermonAnalysisInterface::class);
         $service->expects($this->once())->method('analyzeSermon')->willReturn($this->createAnalysis());
 
-        (new ProcessTranscriptWithAI($log))->handle($service, app(SermonRepository::class));
+        $this->handleJob(new ProcessTranscriptWithAI($log), $service, app(SermonRepository::class));
 
         $this->assertFalse($log->fresh()->is_degraded_completion);
     }
@@ -203,7 +203,7 @@ class ProcessTranscriptWithAITest extends TestCase
             ->with($newWords, $this->anything(), $this->anything())
             ->willReturn($this->createAnalysis());
 
-        (new ProcessTranscriptWithAI($log))->handle($service, app(SermonRepository::class));
+        $this->handleJob(new ProcessTranscriptWithAI($log), $service, app(SermonRepository::class));
 
         $this->assertFalse($log->fresh()->analysisIsOwed());
     }
@@ -256,7 +256,7 @@ class ProcessTranscriptWithAITest extends TestCase
         Log::shouldReceive('info')->atLeast()->once();
 
         $job = new ProcessTranscriptWithAI($log);
-        $job->handle($mockService, $this->app->make(SermonRepository::class));
+        $this->handleJob($job, $mockService, $this->app->make(SermonRepository::class));
 
         $sermon->refresh();
         $this->assertEquals('The Good Shepherd', $sermon->title);
@@ -299,7 +299,7 @@ class ProcessTranscriptWithAITest extends TestCase
         $mockService = $this->createStub(SermonAnalysisInterface::class);
         $mockService->method('analyzeSermon')->willReturn($this->createAnalysis());
 
-        (new ProcessTranscriptWithAI($log))->handle($mockService, $this->app->make(SermonRepository::class));
+        $this->handleJob(new ProcessTranscriptWithAI($log), $mockService, $this->app->make(SermonRepository::class));
 
         $section->refresh();
         $this->assertContains(FlagPublishedReferenceContradictsSermon::FLAG, $section->metadata?->toArray()['review_flags'] ?? []);
@@ -325,7 +325,7 @@ class ProcessTranscriptWithAITest extends TestCase
         $mockService = $this->createStub(SermonAnalysisInterface::class);
         $mockService->method('analyzeSermon')->willReturn($this->createAnalysis());
 
-        (new ProcessTranscriptWithAI($log))->handle($mockService, $this->app->make(SermonRepository::class));
+        $this->handleJob(new ProcessTranscriptWithAI($log), $mockService, $this->app->make(SermonRepository::class));
 
         $sermon->refresh();
         $this->assertSame('Ephesians 4:7-16', $sermon->reference, 'The filed passage is not replaced.');
@@ -341,7 +341,9 @@ class ProcessTranscriptWithAITest extends TestCase
     {
         Storage::fake();
         Storage::put('transcripts/1/transcript.txt', $this->sampleTranscript);
-        $this->app->bind(HoldSermonsSharingAudio::class, fn () => throw new \RuntimeException('catalogue unreadable'));
+        $check = $this->createMock(HoldSermonsSharingAudio::class);
+        $check->expects($this->once())->method('__invoke')->willThrowException(new \RuntimeException('catalogue unreadable'));
+        $this->instance(HoldSermonsSharingAudio::class, $check);
 
         $sermon = Sermon::factory()->create(['title' => 'Untitled Sermon', 'reference' => null]);
         $log = MediaProcessingLog::factory()->audio()->processing()->create([
@@ -352,7 +354,7 @@ class ProcessTranscriptWithAITest extends TestCase
         $mockService = $this->createStub(SermonAnalysisInterface::class);
         $mockService->method('analyzeSermon')->willReturn($this->createAnalysis());
 
-        (new ProcessTranscriptWithAI($log))->handle($mockService, $this->app->make(SermonRepository::class));
+        $this->handleJob(new ProcessTranscriptWithAI($log), $mockService, $this->app->make(SermonRepository::class));
 
         $this->assertFalse($log->fresh()->is_degraded_completion);
         $this->assertSame('The Good Shepherd', $sermon->fresh()->title);
@@ -386,7 +388,7 @@ class ProcessTranscriptWithAITest extends TestCase
 
         Log::shouldReceive('info')->atLeast()->once();
 
-        (new ProcessTranscriptWithAI($log))->handle($mockService, $this->app->make(SermonRepository::class));
+        $this->handleJob(new ProcessTranscriptWithAI($log), $mockService, $this->app->make(SermonRepository::class));
 
         $fresh = $log->fresh();
 
@@ -415,7 +417,7 @@ class ProcessTranscriptWithAITest extends TestCase
 
         Log::shouldReceive('info')->atLeast()->once();
 
-        (new ProcessTranscriptWithAI($log))->handle($mockService, $this->app->make(SermonRepository::class));
+        $this->handleJob(new ProcessTranscriptWithAI($log), $mockService, $this->app->make(SermonRepository::class));
 
         $this->assertFalse($log->fresh()->is_degraded_completion, 'A genuine re-analysis must clear a prior degraded disposition.');
     }
@@ -455,7 +457,7 @@ class ProcessTranscriptWithAITest extends TestCase
 
         Log::shouldReceive('info')->atLeast()->once();
 
-        (new ProcessTranscriptWithAI($log))->handle($mockService, $this->app->make(SermonRepository::class));
+        $this->handleJob(new ProcessTranscriptWithAI($log), $mockService, $this->app->make(SermonRepository::class));
 
         $log->refresh();
         $sermon->refresh();
@@ -490,7 +492,8 @@ class ProcessTranscriptWithAITest extends TestCase
 
         Log::shouldReceive('info')->atLeast()->once();
 
-        (new ProcessTranscriptWithAI($log))->handle(
+        $this->handleJob(
+            new ProcessTranscriptWithAI($log),
             $mockService,
             $this->app->make(SermonRepository::class),
         );
@@ -547,7 +550,8 @@ class ProcessTranscriptWithAITest extends TestCase
         Log::shouldReceive('info')->atLeast()->once();
 
         foreach ($logs as $log) {
-            (new ProcessTranscriptWithAI($log))->handle(
+            $this->handleJob(
+                new ProcessTranscriptWithAI($log),
                 $analysisService,
                 $this->app->make(SermonRepository::class),
             );
@@ -584,7 +588,8 @@ class ProcessTranscriptWithAITest extends TestCase
 
         Log::shouldReceive('info')->atLeast()->once();
 
-        (new ProcessTranscriptWithAI($log))->handle(
+        $this->handleJob(
+            new ProcessTranscriptWithAI($log),
             $analysisService,
             $this->app->make(SermonRepository::class),
         );
@@ -615,7 +620,8 @@ class ProcessTranscriptWithAITest extends TestCase
 
         Log::shouldReceive('info')->atLeast()->once();
 
-        (new ProcessTranscriptWithAI($log))->handle(
+        $this->handleJob(
+            new ProcessTranscriptWithAI($log),
             $mockService,
             $this->app->make(SermonRepository::class),
         );
@@ -647,7 +653,8 @@ class ProcessTranscriptWithAITest extends TestCase
 
         Log::shouldReceive('info')->atLeast()->once();
 
-        (new ProcessTranscriptWithAI($log))->handle(
+        $this->handleJob(
+            new ProcessTranscriptWithAI($log),
             $mockService,
             $this->app->make(SermonRepository::class),
         );
@@ -677,7 +684,8 @@ class ProcessTranscriptWithAITest extends TestCase
 
         Log::shouldReceive('info')->atLeast()->once();
 
-        (new ProcessTranscriptWithAI($log))->handle(
+        $this->handleJob(
+            new ProcessTranscriptWithAI($log),
             $mockService,
             $this->app->make(SermonRepository::class),
         );
@@ -720,7 +728,8 @@ class ProcessTranscriptWithAITest extends TestCase
 
         Log::shouldReceive('info')->atLeast()->once();
 
-        (new ProcessTranscriptWithAI($log))->handle(
+        $this->handleJob(
+            new ProcessTranscriptWithAI($log),
             $mockService,
             $this->app->make(SermonRepository::class),
         );
@@ -766,7 +775,7 @@ class ProcessTranscriptWithAITest extends TestCase
         Log::shouldReceive('info')->atLeast()->once();
 
         $job = new ProcessTranscriptWithAI($log);
-        $job->handle($mockService, $this->app->make(SermonRepository::class));
+        $this->handleJob($job, $mockService, $this->app->make(SermonRepository::class));
 
         $sermon->refresh();
         $this->assertEquals('The Good Shepherd', $sermon->title);
@@ -801,7 +810,7 @@ class ProcessTranscriptWithAITest extends TestCase
         Log::shouldReceive('info')->atLeast()->once();
 
         $job = new ProcessTranscriptWithAI($log);
-        $job->handle($mockService, $this->app->make(SermonRepository::class));
+        $this->handleJob($job, $mockService, $this->app->make(SermonRepository::class));
 
         $sermon->refresh();
         $this->assertEquals('the-good-shepherd-1', $sermon->slug);
@@ -830,7 +839,7 @@ class ProcessTranscriptWithAITest extends TestCase
         Log::shouldReceive('info')->atLeast()->once();
 
         $job = new ProcessTranscriptWithAI($log);
-        $job->handle($mockService, $this->app->make(SermonRepository::class));
+        $this->handleJob($job, $mockService, $this->app->make(SermonRepository::class));
 
         $sermon->refresh();
         $this->assertEquals('The Good Shepherd', $sermon->title);
@@ -860,7 +869,7 @@ class ProcessTranscriptWithAITest extends TestCase
         Log::shouldReceive('info')->atLeast()->once();
 
         $job = new ProcessTranscriptWithAI($log);
-        $job->handle($mockService, $this->app->make(SermonRepository::class));
+        $this->handleJob($job, $mockService, $this->app->make(SermonRepository::class));
 
         $sermon->refresh();
         $this->assertEquals('Draw Near By The Blood Of Jesus', $sermon->title);
@@ -890,7 +899,7 @@ class ProcessTranscriptWithAITest extends TestCase
         Log::shouldReceive('error')->atLeast()->once();
 
         $job = new ProcessTranscriptWithAI($log);
-        $job->handle($mockService, $this->app->make(SermonRepository::class));
+        $this->handleJob($job, $mockService, $this->app->make(SermonRepository::class));
 
         // Falls back to a simple analysis without throwing
         $log->refresh();
@@ -920,7 +929,7 @@ class ProcessTranscriptWithAITest extends TestCase
         Log::shouldReceive('error')->atLeast()->once();
 
         $job = new ProcessTranscriptWithAI($log);
-        $job->handle($mockService, $this->app->make(SermonRepository::class));
+        $this->handleJob($job, $mockService, $this->app->make(SermonRepository::class));
 
         // Should not throw - fallback was used
         $log->refresh();
@@ -959,7 +968,7 @@ class ProcessTranscriptWithAITest extends TestCase
         $this->expectExceptionMessage('OpenAI API call failed.');
 
         try {
-            $job->handle($mockService, $this->app->make(SermonRepository::class));
+            $this->handleJob($job, $mockService, $this->app->make(SermonRepository::class));
         } finally {
             $log->refresh();
             $this->assertFalse($log->is_degraded_completion, 'A retryable failure must not bank empty analysis.');
@@ -995,7 +1004,7 @@ class ProcessTranscriptWithAITest extends TestCase
 
         $job = new ProcessTranscriptWithAI($log);
         $job->setJob($queueJob);
-        $job->handle($mockService, $this->app->make(SermonRepository::class));
+        $this->handleJob($job, $mockService, $this->app->make(SermonRepository::class));
 
         $log->refresh();
         $this->assertTrue($log->is_degraded_completion);
@@ -1041,7 +1050,7 @@ class ProcessTranscriptWithAITest extends TestCase
         Log::shouldReceive('error')->atLeast()->once();
 
         $job = new ProcessTranscriptWithAI($log);
-        $job->handle($mockService, $this->app->make(SermonRepository::class));
+        $this->handleJob($job, $mockService, $this->app->make(SermonRepository::class));
 
         $sermon->refresh();
         $this->assertEquals('Draw Near By The Blood Of Jesus', $sermon->title);
@@ -1073,7 +1082,7 @@ class ProcessTranscriptWithAITest extends TestCase
         Log::shouldReceive('error')->atLeast()->once();
 
         $job = new ProcessTranscriptWithAI($log);
-        $job->handle($mockService, $this->app->make(SermonRepository::class));
+        $this->handleJob($job, $mockService, $this->app->make(SermonRepository::class));
 
         $sermon->refresh();
         $this->assertEquals('Evening Sermon - January 16, 2022', $sermon->title);
@@ -1105,7 +1114,7 @@ class ProcessTranscriptWithAITest extends TestCase
         Log::shouldReceive('error')->atLeast()->once();
 
         $job = new ProcessTranscriptWithAI($log);
-        $job->handle($mockService, $this->app->make(SermonRepository::class));
+        $this->handleJob($job, $mockService, $this->app->make(SermonRepository::class));
 
         $sermon->refresh();
         $this->assertEquals('The Good Shepherd', $sermon->title);
@@ -1137,7 +1146,7 @@ class ProcessTranscriptWithAITest extends TestCase
         Log::shouldReceive('error')->atLeast()->once();
 
         $job = new ProcessTranscriptWithAI($log);
-        $job->handle($mockService, $this->app->make(SermonRepository::class));
+        $this->handleJob($job, $mockService, $this->app->make(SermonRepository::class));
 
         $sermon->refresh();
         $this->assertEquals('Harvest 21st September', $sermon->title);
@@ -1170,7 +1179,7 @@ class ProcessTranscriptWithAITest extends TestCase
         Log::shouldReceive('error')->atLeast()->once();
 
         $job = new ProcessTranscriptWithAI($log);
-        $job->handle($mockService, $this->app->make(SermonRepository::class));
+        $this->handleJob($job, $mockService, $this->app->make(SermonRepository::class));
 
         $sermon->refresh();
         $this->assertEquals('A careful walk through Hebrews 10.', $sermon->summary);
@@ -1206,7 +1215,7 @@ class ProcessTranscriptWithAITest extends TestCase
         Log::shouldReceive('info')->atLeast()->once();
 
         $job = new ProcessTranscriptWithAI($log);
-        $job->handle($mockService, $this->app->make(SermonRepository::class));
+        $this->handleJob($job, $mockService, $this->app->make(SermonRepository::class));
 
         $sermon->refresh();
         // ID3 title should be preserved, not overwritten by AI
@@ -1242,7 +1251,7 @@ class ProcessTranscriptWithAITest extends TestCase
         Log::shouldReceive('info')->atLeast()->once();
 
         $job = new ProcessTranscriptWithAI($log);
-        $job->handle($mockService, $this->app->make(SermonRepository::class));
+        $this->handleJob($job, $mockService, $this->app->make(SermonRepository::class));
 
         $sermon->refresh();
         $this->assertEquals('A Proper Sermon Title', $sermon->title);
@@ -1271,7 +1280,7 @@ class ProcessTranscriptWithAITest extends TestCase
         Log::shouldReceive('info')->atLeast()->once();
 
         $job = new ProcessTranscriptWithAI($log);
-        $job->handle($mockService, $this->app->make(SermonRepository::class));
+        $this->handleJob($job, $mockService, $this->app->make(SermonRepository::class));
 
         $sermon->refresh();
         $this->assertEquals('A Proper Sermon Title', $sermon->title);
@@ -1305,7 +1314,7 @@ class ProcessTranscriptWithAITest extends TestCase
         Log::shouldReceive('info')->atLeast()->once();
 
         $job = new ProcessTranscriptWithAI($log);
-        $job->handle($mockService, $this->app->make(SermonRepository::class));
+        $this->handleJob($job, $mockService, $this->app->make(SermonRepository::class));
 
         $sermon->refresh();
         $this->assertEquals('A Proper Sermon Title', $sermon->title);
@@ -1339,7 +1348,7 @@ class ProcessTranscriptWithAITest extends TestCase
         Log::shouldReceive('info')->atLeast()->once();
 
         $job = new ProcessTranscriptWithAI($log);
-        $job->handle($mockService, $this->app->make(SermonRepository::class));
+        $this->handleJob($job, $mockService, $this->app->make(SermonRepository::class));
     }
 
     #[Test]
@@ -1385,7 +1394,7 @@ class ProcessTranscriptWithAITest extends TestCase
         Log::shouldReceive('info')->atLeast()->once();
 
         $job = new ProcessTranscriptWithAI($log);
-        $job->handle($mockService, $this->app->make(SermonRepository::class));
+        $this->handleJob($job, $mockService, $this->app->make(SermonRepository::class));
 
         $sermon->refresh();
         // Summary and points always updated from AI

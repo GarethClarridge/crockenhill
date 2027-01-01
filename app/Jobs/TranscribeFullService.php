@@ -82,6 +82,8 @@ class TranscribeFullService extends ProcessingJob implements ShouldQueue
         ServiceTranscriptRecovery $transcriptRecovery,
         ProcessingArtifactReuse $artifactReuse,
         ServiceTranscriptRepetitionScreen $repetitionScreen,
+        ServiceTranscriptReader $serviceTranscriptReader,
+        ServiceArtifactStorage $artifacts,
     ): void {
         if ($this->refreshAndCheckCancellation($this->processingLog, $this->job ?? null, $this->attempts())) {
             return;
@@ -151,7 +153,7 @@ class TranscribeFullService extends ProcessingJob implements ShouldQueue
         // Read before the new transcript overwrites it. A re-run used to
         // discard whatever a previous pass had recovered for the same audio;
         // recovery now consults it for any window this pass cannot decode.
-        $supersededTranscript = app(ServiceTranscriptReader::class)->tryRead($this->processingLog);
+        $supersededTranscript = $serviceTranscriptReader->tryRead($this->processingLog);
 
         try {
             $sourceMap = $this->processingLog->serviceSourceMap();
@@ -171,7 +173,6 @@ class TranscribeFullService extends ProcessingJob implements ShouldQueue
                 $supersededTranscript,
             );
 
-            $artifacts = app(ServiceArtifactStorage::class);
             $transcriptPath = $artifacts->putJson(
                 $this->processingLog->processing_id,
                 $artifacts->unusedKind($this->processingLog->processing_id, 'normalized'),

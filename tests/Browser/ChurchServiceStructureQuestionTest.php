@@ -272,7 +272,8 @@ class ChurchServiceStructureQuestionTest extends DuskTestCase
         ];
         MockServiceStructureService::useStructureSequence(...$draws, ...$draws);
 
-        (new DetectServiceStructure($log->fresh()))->handle(
+        $this->handleJob(
+            new DetectServiceStructure($log->fresh()),
             app(ServiceStructureInterface::class),
             app(SilenceSnapService::class),
             app(ServiceStructureValidator::class),

@@ -38,12 +38,14 @@ class PublishApprovedServiceSection extends SectionPublicationJob
 
     public function handle(
         SectionPublicationHandlerFactory $handlerFactory,
+        ServiceSectionPublicationTransitionService $serviceSectionPublicationTransitionService,
+        ApproveSectionForPublication $approveSectionForPublication,
     ): void {
         if (! (bool) config('media-processing.section_publishing.enabled', true)) {
             return;
         }
 
-        DB::transaction(function () use ($handlerFactory): void {
+        DB::transaction(function () use ($handlerFactory, $approveSectionForPublication, $serviceSectionPublicationTransitionService): void {
             $section = ServiceSection::query()
                 ->with('processingLog')
                 ->lockForUpdate()
@@ -87,8 +89,8 @@ class PublishApprovedServiceSection extends SectionPublicationJob
             // stale, its paired reading was held, or its classification (speaker, type) changed. It goes
             // back to approval, where the precheck names the repair; a refusal thrown from publish would
             // leave it approved once the job's tries ran out, with nothing to dispatch it again.
-            if (($blocker = $this->approvalNoLongerHolds($section)) !== null) {
-                app(ServiceSectionPublicationTransitionService::class)->revokeApproval($section);
+            if (($blocker = $this->approvalNoLongerHolds($section, $approveSectionForPublication)) !== null) {
+                $serviceSectionPublicationTransitionService->revokeApproval($section);
                 $section->save();
                 Log::warning('Returned an approved section to approval: '.$blocker, [
                     'service_section_id' => $section->id,
@@ -104,7 +106,7 @@ class PublishApprovedServiceSection extends SectionPublicationJob
             } catch (MediaCustodyMismatch $refusal) {
                 // The talk transaction rolled back, but its in-memory paths and status changed.
                 $section->refresh();
-                app(ServiceSectionPublicationTransitionService::class)->revokeApproval($section);
+                $serviceSectionPublicationTransitionService->revokeApproval($section);
                 $section->needs_manual_review = true;
                 $section->save();
                 Log::warning('Held section for media custody review', [
@@ -115,9 +117,11 @@ class PublishApprovedServiceSection extends SectionPublicationJob
         });
     }
 
-    private function approvalNoLongerHolds(ServiceSection $section): ?string
-    {
-        $blocker = app(ApproveSectionForPublication::class)->approvalBlocker($section);
+    private function approvalNoLongerHolds(
+        ServiceSection $section,
+        ApproveSectionForPublication $approveSectionForPublication,
+    ): ?string {
+        $blocker = $approveSectionForPublication->approvalBlocker($section);
         if ($blocker !== null) {
             return $blocker;
         }

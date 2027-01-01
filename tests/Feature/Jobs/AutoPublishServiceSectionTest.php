@@ -105,7 +105,7 @@ class AutoPublishServiceSectionTest extends TestCase
             }
             $attributes['metadata'] = ServiceSectionMetadata::fromArray($metadata);
             $section->update($attributes);
-            (new AutoPublishServiceSection($section->id))->handle(app(SectionPublicationHandlerFactory::class));
+            $this->handleJob(new AutoPublishServiceSection($section->id), app(SectionPublicationHandlerFactory::class));
             $expected = $advances
                 ? ($status === ServiceSectionPublicationStatus::PendingApproval ? ServiceSectionPublicationStatus::Approved : ServiceSectionPublicationStatus::Published)
                 : ($state === 'rejected' ? ServiceSectionPublicationStatus::Rejected : $status);
@@ -131,7 +131,7 @@ class AutoPublishServiceSectionTest extends TestCase
         ]);
         Storage::disk('local')->put('test-automatic/'.$section->media_processing_log_id.'.rms', "pts_time:245\nlavfi.astats.Overall.RMS_level=-20\npts_time:252\nlavfi.astats.Overall.RMS_level=-20\npts_time:260\nlavfi.astats.Overall.RMS_level=-20");
         $this->assertArrayNotHasKey('song_publication_review', $section->metadata->toArray());
-        (new AutoPublishServiceSection($section->id))->handle(app(SectionPublicationHandlerFactory::class));
+        $this->handleJob(new AutoPublishServiceSection($section->id), app(SectionPublicationHandlerFactory::class));
         $this->assertSame(ServiceSectionPublicationStatus::PendingApproval, $section->fresh()->publication_status);
         $this->assertContains('song_boundary_trailing_content', array_column($section->fresh()->metadata->raw['song_publication_review']['reasons'], 'kind'));
         Storage::disk('public')->assertExists($section->extracted_video_path);
@@ -144,13 +144,13 @@ class AutoPublishServiceSectionTest extends TestCase
         $metadata = $section->metadata->toArray();
         $metadata['publication_candidate_extraction']['media_processing'] = 'older-processing';
         $section->update(['publication_status' => ServiceSectionPublicationStatus::PendingApproval, 'metadata' => ServiceSectionMetadata::fromArray($metadata)]);
-        (new AutoPublishServiceSection($section->id))->handle(app(SectionPublicationHandlerFactory::class));
+        $this->handleJob(new AutoPublishServiceSection($section->id), app(SectionPublicationHandlerFactory::class));
         $this->assertSame(ServiceSectionPublicationStatus::PendingApproval, $section->fresh()->publication_status);
         $this->assertFalse(SongVideo::query()->where('service_section_id', $section->id)->exists());
         $metadata['publication_candidate_extraction'] = PublicationCandidateFixture::current(AudioProfile::Music);
         $section->update(['metadata' => ServiceSectionMetadata::fromArray($metadata)]);
         Queue::fake();
-        (new AutoPublishServiceSection($section->id))->handle(app(SectionPublicationHandlerFactory::class));
+        $this->handleJob(new AutoPublishServiceSection($section->id), app(SectionPublicationHandlerFactory::class));
         $this->assertSame(ServiceSectionPublicationStatus::Approved, $section->fresh()->publication_status);
     }
 
@@ -161,11 +161,11 @@ class AutoPublishServiceSectionTest extends TestCase
         $section->update(['publication_status' => ServiceSectionPublicationStatus::PendingApproval]);
         Queue::fake();
         $job = new AutoPublishServiceSection($section->id);
-        $job->handle(app(SectionPublicationHandlerFactory::class));
-        $job->handle(app(SectionPublicationHandlerFactory::class));
+        $this->handleJob($job, app(SectionPublicationHandlerFactory::class));
+        $this->handleJob($job, app(SectionPublicationHandlerFactory::class));
         $approvedJob = new PublishApprovedServiceSection($section->id);
-        $approvedJob->handle(app(SectionPublicationHandlerFactory::class));
-        $approvedJob->handle(app(SectionPublicationHandlerFactory::class));
+        $this->handleJob($approvedJob, app(SectionPublicationHandlerFactory::class));
+        $this->handleJob($approvedJob, app(SectionPublicationHandlerFactory::class));
         $this->assertSame(1, SongVideo::query()->where('service_section_id', $section->id)->count());
         $this->assertSame(ServiceSectionPublicationStatus::Published, $section->fresh()->publication_status);
     }
@@ -204,7 +204,7 @@ class AutoPublishServiceSectionTest extends TestCase
         }
         $attributes['metadata'] = ServiceSectionMetadata::fromArray($metadata);
         $section->fresh()->update($attributes);
-        $job->handle(app(SectionPublicationHandlerFactory::class));
+        $this->handleJob($job, app(SectionPublicationHandlerFactory::class));
         $this->assertTrue($locked);
         $this->assertSame($state === 'rejected' ? ServiceSectionPublicationStatus::Rejected : ServiceSectionPublicationStatus::PendingApproval, $section->fresh()->publication_status);
         $this->assertFalse(SongVideo::query()->where('service_section_id', $section->id)->exists());
@@ -217,7 +217,7 @@ class AutoPublishServiceSectionTest extends TestCase
         [$section] = $this->publishableSongSection();
         $section->update(['publication_status' => ServiceSectionPublicationStatus::PendingApproval]);
 
-        (new AutoPublishServiceSection($section->id))->handle(app(SectionPublicationHandlerFactory::class));
+        $this->handleJob(new AutoPublishServiceSection($section->id), app(SectionPublicationHandlerFactory::class));
 
         $this->assertSame(ServiceSectionPublicationStatus::Approved, $section->fresh()->publication_status);
         $this->assertSame('automatic', $section->fresh()->metadata->raw['publication']['batch_approvals'][0]['source']);
@@ -238,7 +238,7 @@ class AutoPublishServiceSectionTest extends TestCase
 
         $job = new AutoPublishServiceSection($section->id);
         $job->chained = [serialize(new PromoteHistoricAssets($log))];
-        $job->handle(app(SectionPublicationHandlerFactory::class));
+        $this->handleJob($job, app(SectionPublicationHandlerFactory::class));
 
         $this->assertSame(ServiceSectionPublicationStatus::Approved, $section->fresh()->publication_status);
         Queue::assertNotPushed(PublishApprovedServiceSection::class);
@@ -290,7 +290,7 @@ class AutoPublishServiceSectionTest extends TestCase
         ]);
         $section = PublicationCandidateFixture::recordDigests($section);
 
-        (new AutoPublishServiceSection($section->id))->handle(app(SectionPublicationHandlerFactory::class));
+        $this->handleJob(new AutoPublishServiceSection($section->id), app(SectionPublicationHandlerFactory::class));
 
         $section->refresh();
         $this->assertSame(ServiceSectionPublicationStatus::Approved, $section->publication_status);
@@ -304,7 +304,8 @@ class AutoPublishServiceSectionTest extends TestCase
         [$section] = $this->publishableSongSection();
         $songId = $section->churchServiceItem->song_id;
 
-        (new AutoPublishServiceSection($section->id))->handle(
+        $this->handleJob(
+            new AutoPublishServiceSection($section->id),
             app(SectionPublicationHandlerFactory::class)
         );
 
@@ -327,7 +328,8 @@ class AutoPublishServiceSectionTest extends TestCase
         [$section] = $this->publishableSongSection();
         $section->forceFill(['needs_manual_review' => true])->save();
 
-        (new AutoPublishServiceSection($section->id))->handle(
+        $this->handleJob(
+            new AutoPublishServiceSection($section->id),
             app(SectionPublicationHandlerFactory::class)
         );
 
@@ -344,7 +346,8 @@ class AutoPublishServiceSectionTest extends TestCase
         [$section, $processingLog] = $this->publishableSongSection();
         $processingLog->forceFill(['superseded_at' => now()])->save();
 
-        (new AutoPublishServiceSection($section->id))->handle(
+        $this->handleJob(
+            new AutoPublishServiceSection($section->id),
             app(SectionPublicationHandlerFactory::class)
         );
 
@@ -362,7 +365,8 @@ class AutoPublishServiceSectionTest extends TestCase
         [$section] = $this->publishableSongSection();
         $section->forceFill(['song_match_type' => ServiceSectionSongMatchType::Unmatched->value])->save();
 
-        (new AutoPublishServiceSection($section->id))->handle(
+        $this->handleJob(
+            new AutoPublishServiceSection($section->id),
             app(SectionPublicationHandlerFactory::class)
         );
 
@@ -381,7 +385,8 @@ class AutoPublishServiceSectionTest extends TestCase
         [$section] = $this->publishableSongSection();
         $section->forceFill(['publication_status' => ServiceSectionPublicationStatus::PendingApproval->value, 'end_time' => 120.0, 'duration' => 20.0])->save();
 
-        (new AutoPublishServiceSection($section->id))->handle(
+        $this->handleJob(
+            new AutoPublishServiceSection($section->id),
             app(SectionPublicationHandlerFactory::class)
         );
 
@@ -400,7 +405,8 @@ class AutoPublishServiceSectionTest extends TestCase
         // them the same way publishes exactly as before.
         [$section] = $this->publishableSongSection();
 
-        (new AutoPublishServiceSection($section->id))->handle(
+        $this->handleJob(
+            new AutoPublishServiceSection($section->id),
             app(SectionPublicationHandlerFactory::class)
         );
 
@@ -435,7 +441,8 @@ class AutoPublishServiceSectionTest extends TestCase
 
         $initialCount = SongVideo::count();
 
-        (new AutoPublishServiceSection($section->id))->handle(
+        $this->handleJob(
+            new AutoPublishServiceSection($section->id),
             app(SectionPublicationHandlerFactory::class)
         );
 
@@ -452,7 +459,8 @@ class AutoPublishServiceSectionTest extends TestCase
             'publication_status' => ServiceSectionPublicationStatus::NotApplicable->value,
         ]);
 
-        (new AutoPublishServiceSection($section->id))->handle(
+        $this->handleJob(
+            new AutoPublishServiceSection($section->id),
             app(SectionPublicationHandlerFactory::class)
         );
 
@@ -473,7 +481,8 @@ class AutoPublishServiceSectionTest extends TestCase
         $this->expectException(\RuntimeException::class);
         $this->expectExceptionMessage('No publication handler registered');
 
-        (new AutoPublishServiceSection($section->id))->handle(
+        $this->handleJob(
+            new AutoPublishServiceSection($section->id),
             app(SectionPublicationHandlerFactory::class)
         );
     }
@@ -484,7 +493,8 @@ class AutoPublishServiceSectionTest extends TestCase
         // A missing section id is a no-op rather than an error.
         $this->expectNotToPerformAssertions();
 
-        (new AutoPublishServiceSection(99999))->handle(
+        $this->handleJob(
+            new AutoPublishServiceSection(99999),
             app(SectionPublicationHandlerFactory::class)
         );
     }

@@ -41,7 +41,7 @@ class WeeklyPublicationGateTest extends TestCase
     {
         [$run, $sermon] = $this->awaitingRun();
 
-        (new PublishWeeklySermon($run))->handle($this->gate);
+        $this->handleJob(new PublishWeeklySermon($run), $this->gate);
 
         $sermon->refresh();
         $this->assertSame(SermonPublicationState::Published, $sermon->publication_state);
@@ -55,7 +55,7 @@ class WeeklyPublicationGateTest extends TestCase
         [$run, $sermon] = $this->awaitingRun();
         app(SuspectRecordingHold::class)->raise($sermon, 'shared_audio', ['key' => 'pair-1-2']);
 
-        (new PublishWeeklySermon($run))->handle($this->gate);
+        $this->handleJob(new PublishWeeklySermon($run), $this->gate);
 
         $sermon->refresh();
         $this->assertSame(SermonPublicationState::Quarantined, $sermon->publication_state);
@@ -75,7 +75,7 @@ class WeeklyPublicationGateTest extends TestCase
             'sermon_absence' => ['occasion' => 'carol_service', 'explanation' => 'Carols by candlelight.'],
         ]]]);
 
-        (new PublishWeeklySermon($run))->handle($this->gate);
+        $this->handleJob(new PublishWeeklySermon($run), $this->gate);
 
         $this->assertSame(SermonPublicationState::Quarantined, $sermon->refresh()->publication_state);
         $this->assertTrue($this->gate->awaits($sermon));
@@ -87,7 +87,7 @@ class WeeklyPublicationGateTest extends TestCase
         [$run, $sermon] = $this->awaitingRun();
         $sermon->forceFill(['needs_preacher_review' => true])->save();
 
-        (new PublishWeeklySermon($run))->handle($this->gate);
+        $this->handleJob(new PublishWeeklySermon($run), $this->gate);
 
         $this->assertSame(SermonPublicationState::Published, $sermon->refresh()->publication_state);
     }
@@ -97,7 +97,7 @@ class WeeklyPublicationGateTest extends TestCase
     {
         [$run, $sermon] = $this->awaitingRun();
         app(SuspectRecordingHold::class)->raise($sermon, 'shared_audio', ['key' => 'pair-1-2']);
-        (new PublishWeeklySermon($run))->handle($this->gate);
+        $this->handleJob(new PublishWeeklySermon($run), $this->gate);
         $operator = User::factory()->create();
 
         $refused = $this->gate->publishAfterReview($sermon->refresh(), $operator->id);
@@ -138,7 +138,7 @@ class WeeklyPublicationGateTest extends TestCase
         app(ApplySpeakerNaming::class)->name($sermon, new SpeakerNamingVerdict(
             'named', $preacher->id, 'voice', 'Voice matched',
         ));
-        (new PublishWeeklySermon($run))->handle($this->gate);
+        $this->handleJob(new PublishWeeklySermon($run), $this->gate);
 
         $this->assertSame($preacher->id, $sermon->fresh()->preacher_id);
         $this->assertSame(SermonPublicationState::Quarantined, $sermon->fresh()->publication_state);
@@ -150,7 +150,7 @@ class WeeklyPublicationGateTest extends TestCase
         $historic = Sermon::factory()->create(['publication_state' => SermonPublicationState::Quarantined]);
         $run = MediaProcessingLog::factory()->audio()->processing()->create(['sermon_id' => $historic->id]);
 
-        (new PublishWeeklySermon($run))->handle($this->gate);
+        $this->handleJob(new PublishWeeklySermon($run), $this->gate);
 
         $this->assertSame(SermonPublicationState::Quarantined, $historic->refresh()->publication_state);
         $this->assertFalse($this->gate->awaits($historic));

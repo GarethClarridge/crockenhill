@@ -36,7 +36,7 @@ use Illuminate\Support\Facades\Log;
  *
  * Delete once the corpus re-run's batches are accepted, alongside its other instruments.
  */
-class RecordDeferredCorpusRerunMedia implements ShouldQueue
+class RecordDeferredCorpusRerunMedia extends ProcessingJob implements ShouldQueue
 {
     use InteractsWithQueue;
     use Queueable;
@@ -117,11 +117,11 @@ class RecordDeferredCorpusRerunMedia implements ShouldQueue
         ]);
     }
 
-    public function failed(?\Throwable $exception): void
+    protected function logJobFailure(\Throwable $exception): void
     {
         Log::error('Recording a corpus re-run round without media failed', [
             'processing_log_id' => $this->processingLog->id,
-            'error' => $exception?->getMessage(),
+            'error' => $exception->getMessage(),
         ]);
     }
 

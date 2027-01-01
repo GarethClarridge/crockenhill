@@ -349,7 +349,7 @@ class ReExtractSermonCommandTest extends TestCase
             'publication_status' => ServiceSectionPublicationStatus::PendingApproval,
         ]);
 
-        (new CleanupTemporaryFiles($log))->handle(app(VideoStorageService::class));
+        $this->handleJob(new CleanupTemporaryFiles($log), app(VideoStorageService::class));
 
         Storage::disk('local')->assertExists((string) $log->source_file_path);
 

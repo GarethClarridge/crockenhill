@@ -99,25 +99,61 @@ class ProcessingJobTest extends TestCase
     }
 
     /**
-     * Pinning test: both cancellation consumers must delegate to CancellationChecker.
      * If a future job re-introduces a hand-rolled check, this test will fail.
      */
     #[Test]
-    public function cancellation_check_uses_canonical_helper_in_both_consumers(): void
+    public function cancellation_check_uses_the_canonical_helper(): void
     {
-        $processingJobSource = file_get_contents(app_path('Jobs/ProcessingJob.php'));
-        $traitSource = file_get_contents(app_path('Traits/ChecksCancellation.php'));
-
         $this->assertStringContainsString(
             CancellationChecker::class,
-            (string) $processingJobSource,
+            (string) file_get_contents(app_path('Jobs/ProcessingJob.php')),
             'ProcessingJob::isCancelled() must delegate to CancellationChecker',
         );
+    }
 
-        $this->assertStringContainsString(
-            CancellationChecker::class,
-            (string) $traitSource,
-            'ChecksCancellation::abortIfCancelled() must delegate to CancellationChecker',
-        );
+    #[Test]
+    public function a_refreshed_run_that_is_active_does_not_stop_the_job(): void
+    {
+        $log = MediaProcessingLog::factory()->create(['status' => ProcessingStatus::Processing]);
+        SermonProcessingStep::factory()->cancelled()->create(['processing_id' => $log->processing_id]);
+        $job = $this->jobFor($log);
+
+        $this->assertFalse($job->mustStop());
+        $this->assertNotSame($log, $job->processingLog);
+        $this->assertTrue($log->is($job->processingLog));
+    }
+
+    #[Test]
+    public function a_run_cancelled_since_the_job_was_queued_stops_it_and_is_read_again(): void
+    {
+        $log = MediaProcessingLog::factory()->create(['status' => ProcessingStatus::Processing]);
+        $job = $this->jobFor($log);
+        MediaProcessingLog::query()->whereKey($log->id)->update(['status' => ProcessingStatus::Cancelled]);
+
+        $this->assertTrue($job->mustStop());
+        $this->assertTrue($job->processingLog->isCancelled());
+    }
+
+    #[Test]
+    public function a_run_that_no_longer_exists_stops_the_job(): void
+    {
+        $log = MediaProcessingLog::factory()->create();
+        $job = $this->jobFor($log);
+        MediaProcessingLog::query()->whereKey($log->id)->delete();
+
+        $this->assertTrue($job->mustStop());
+    }
+
+    private function jobFor(MediaProcessingLog $log): object
+    {
+        return new class($log) extends ProcessingJob
+        {
+            public function __construct(public MediaProcessingLog $processingLog) {}
+
+            public function mustStop(): bool
+            {
+                return $this->refreshAndCheckCancellation($this->processingLog);
+            }
+        };
     }
 }

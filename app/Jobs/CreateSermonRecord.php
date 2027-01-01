@@ -45,7 +45,9 @@ class CreateSermonRecord extends ProcessingJob implements ShouldQueue
      */
     public function handle(
         SermonProcessingLogger $logger,
-        SermonCreationService $sermonCreationService
+        SermonCreationService $sermonCreationService,
+        PublicSermonProtection $publicSermonProtection,
+        RecordedVideoOutput $recordedVideoOutput,
     ): void {
         $startTime = microtime(true);
 
@@ -64,7 +66,7 @@ class CreateSermonRecord extends ProcessingJob implements ShouldQueue
                 return;
             }
 
-            if (app(PublicSermonProtection::class)->hold($this->processingLog)) {
+            if ($publicSermonProtection->hold($this->processingLog)) {
                 $this->chained = [];
                 $this->logStepSkipped('creating', 'Awaiting a choice: the service already has a sermon from another recording');
 
@@ -110,7 +112,7 @@ class CreateSermonRecord extends ProcessingJob implements ShouldQueue
 
             // Store video permanently if needed
             if ($this->processingLog->processing_type === MediaType::Video && $this->videoSourcePath() !== null) {
-                $finalVideoPath = $this->storeVideoForSermon($sermon->id, $this->videoSourcePath());
+                $finalVideoPath = $this->storeVideoForSermon($sermon->id, $this->videoSourcePath(), $recordedVideoOutput);
                 $sermon->update(['video_file_path' => $finalVideoPath]);
                 $this->processingLog->update(['video_file_path' => $finalVideoPath]);
             }
@@ -158,11 +160,13 @@ class CreateSermonRecord extends ProcessingJob implements ShouldQueue
      * Store video file to permanent sermon storage
      * Similar to SermonMetadataIntegrationService::organizeVideoFile
      */
-    private function storeVideoForSermon(int $sermonId, string $tempVideoPath): string
-    {
+    private function storeVideoForSermon(
+        int $sermonId,
+        string $tempVideoPath,
+        RecordedVideoOutput $outputs,
+    ): string {
         $disk = (string) config('media-processing.storage.sermon_disk', 'public');
         $sermonDisk = Storage::disk($disk);
-        $outputs = app(RecordedVideoOutput::class);
         $provenance = $outputs->provenance($this->processingLog);
 
         // Get the temp disk and resolve absolute path

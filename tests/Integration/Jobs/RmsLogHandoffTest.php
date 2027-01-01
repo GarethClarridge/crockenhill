@@ -54,7 +54,7 @@ class RmsLogHandoffTest extends TestCase
                 return $path;
             });
 
-        (new GenerateRmsLog($log))->handle($segmentation);
+        $this->handleJob(new GenerateRmsLog($log), $segmentation);
 
         $log->refresh();
         $this->assertStringStartsWith('service-transcripts/', (string) $log->rms_log_path);

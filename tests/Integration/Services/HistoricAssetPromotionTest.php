@@ -88,7 +88,8 @@ class HistoricAssetPromotionTest extends TestCase
                 ), 'localVideoPath' => null];
             });
         $assess = function () use ($sermon, $assessment): void {
-            (new AssessSermonVideoQuality(sermonId: $sermon->id))->handle(
+            $this->handleJob(
+                new AssessSermonVideoQuality(sermonId: $sermon->id),
                 $assessment,
                 $this->createStub(FrameExtractionService::class),
                 $this->createStub(SermonExposurePolicy::class),

@@ -111,7 +111,8 @@ class EnsembleReviewCommandsTest extends TestCase
 
             return $metadata;
         });
-        (new DetectServiceStructure($log->fresh()))->handle(
+        $this->handleJob(
+            new DetectServiceStructure($log->fresh()),
             app(ServiceStructureInterface::class),
             app(SilenceSnapService::class),
             app(ServiceStructureValidator::class),
@@ -688,7 +689,8 @@ class EnsembleReviewCommandsTest extends TestCase
         ])), model: 'mock');
         MockServiceStructureService::useStructureSequence($draw, $draw, $draw, $draw);
 
-        (new DetectServiceStructure($log))->handle(
+        $this->handleJob(
+            new DetectServiceStructure($log),
             app(ServiceStructureInterface::class),
             app(SilenceSnapService::class),
             app(ServiceStructureValidator::class),
@@ -724,7 +726,8 @@ class EnsembleReviewCommandsTest extends TestCase
         ], model: 'mock');
         MockServiceStructureService::useStructureSequence($draw, $draw, $draw, $draw);
 
-        (new DetectServiceStructure($log))->handle(
+        $this->handleJob(
+            new DetectServiceStructure($log),
             app(ServiceStructureInterface::class),
             app(SilenceSnapService::class),
             app(ServiceStructureValidator::class),
@@ -761,7 +764,8 @@ class EnsembleReviewCommandsTest extends TestCase
         ], model: 'mock');
         MockServiceStructureService::useStructureSequence($merged, $merged, $separate, $separate);
 
-        (new DetectServiceStructure($log))->handle(
+        $this->handleJob(
+            new DetectServiceStructure($log),
             app(ServiceStructureInterface::class),
             app(SilenceSnapService::class),
             app(ServiceStructureValidator::class),
@@ -844,7 +848,8 @@ class EnsembleReviewCommandsTest extends TestCase
         // Decoded edges, so the probes compare planned cuts (the test audio cannot be decoded).
         $this->bankNoWordOutputEdges($log);
 
-        (new DetectServiceStructure($log))->handle(
+        $this->handleJob(
+            new DetectServiceStructure($log),
             app(ServiceStructureInterface::class),
             app(SilenceSnapService::class),
             app(ServiceStructureValidator::class),
@@ -877,7 +882,8 @@ class EnsembleReviewCommandsTest extends TestCase
         ], model: 'mock');
         MockServiceStructureService::useStructureSequence($merged, $merged, $separate, $separate);
 
-        (new DetectServiceStructure($log))->handle(
+        $this->handleJob(
+            new DetectServiceStructure($log),
             app(ServiceStructureInterface::class),
             app(SilenceSnapService::class),
             app(ServiceStructureValidator::class),
@@ -909,7 +915,8 @@ class EnsembleReviewCommandsTest extends TestCase
             $this->section(['type' => 'song', 'start_time' => 2210.0, 'end_time' => 2400.0]),
         ])), model: 'mock');
         MockServiceStructureService::useStructureSequence($draw(true), $draw(true), $draw(false), $draw(false));
-        (new DetectServiceStructure($log))->handle(
+        $this->handleJob(
+            new DetectServiceStructure($log),
             app(ServiceStructureInterface::class),
             app(SilenceSnapService::class),
             app(ServiceStructureValidator::class),
@@ -948,7 +955,8 @@ class EnsembleReviewCommandsTest extends TestCase
             $this->section(['type' => 'song', 'start_time' => 2210.0, 'end_time' => 2400.0, 'title' => 'Praise My Soul', 'song_title' => 'Praise My Soul', 'oos_item_id' => $link]),
         ], model: 'mock');
         MockServiceStructureService::useStructureSequence($draw($item->id), $draw($item->id), $draw(null), $draw(null));
-        (new DetectServiceStructure($log))->handle(
+        $this->handleJob(
+            new DetectServiceStructure($log),
             app(ServiceStructureInterface::class),
             app(SilenceSnapService::class),
             app(ServiceStructureValidator::class),
@@ -989,7 +997,8 @@ class EnsembleReviewCommandsTest extends TestCase
             $draw('Luke 15:1-10', 330.0),
         );
 
-        (new DetectServiceStructure($log))->handle(
+        $this->handleJob(
+            new DetectServiceStructure($log),
             app(ServiceStructureInterface::class),
             app(SilenceSnapService::class),
             app(ServiceStructureValidator::class),
@@ -1025,7 +1034,8 @@ class EnsembleReviewCommandsTest extends TestCase
             $draw(false, true),
         );
 
-        (new DetectServiceStructure($log))->handle(
+        $this->handleJob(
+            new DetectServiceStructure($log),
             app(ServiceStructureInterface::class),
             app(SilenceSnapService::class),
             app(ServiceStructureValidator::class),
