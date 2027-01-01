@@ -84,7 +84,7 @@ class HistoricWorkingCopyReachabilityTest extends TestCase
     }
 
     #[Test]
-    public function a_non_historic_run_has_no_unsettled_historic_work(): void
+    public function an_ordinary_run_with_no_step_running_has_no_unsettled_work(): void
     {
         $log = MediaProcessingLog::factory()->livestream()->create([
             'historic_import_operation_id' => null,

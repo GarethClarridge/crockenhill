@@ -12,6 +12,7 @@ use App\Enums\ProcessingStatus;
 use App\Models\MediaProcessingLog;
 use App\Models\User;
 use App\Services\Media\SourceMediaCapabilityProbe;
+use App\Services\Media\Video\VideoSegmentationService;
 use App\Services\Processing\ProcessingInitiator;
 use App\Services\Processing\UnifiedMediaProcessor;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -222,6 +223,19 @@ class MediaUploadDeduplicationTest extends TestCase
             hasAudio: true, audioStreamIndex: 0, audioCodec: 'mp3', audioSampleRate: 44100, audioChannels: 2,
             picture: SourceMediaCapabilities::PICTURE_ATTACHED_ONLY, pictureStreamIndex: 1, pictureCodec: 'mjpeg', durationSeconds: 2700.0,
         ));
+        $this->ffprobeReads(['format_name' => 'mp3', 'width' => null, 'height' => null, 'codec' => null]);
+    }
+
+    /**
+     * The uploads hold made-up content, which FFprobe can't read.
+     *
+     * @param  array{format_name: string, width: int|null, height: int|null, codec: string|null}  $file
+     */
+    private function ffprobeReads(array $file): void
+    {
+        $service = $this->partialMock(VideoSegmentationService::class);
+        $service->shouldReceive('validateVideoFile')->andReturnTrue();
+        $service->shouldReceive('getVideoMetadata')->andReturn(['duration' => 2700.0, 'size' => 1024000, 'bit_rate' => 128000, ...$file]);
     }
 
     #[Test]
@@ -616,6 +630,7 @@ class MediaUploadDeduplicationTest extends TestCase
     public function a_file_whose_run_is_waiting_for_a_person_is_processed_again_only_when_asked(): void
     {
         Bus::fake();
+        $this->ffprobeReads(['format_name' => 'mov,mp4,m4a,3gp,3g2,mj2', 'width' => 1920, 'height' => 1080, 'codec' => 'h264']);
 
         $waiting = ProcessingLogScenario::livestream()
             ->failed()

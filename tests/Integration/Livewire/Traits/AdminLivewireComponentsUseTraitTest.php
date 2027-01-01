@@ -25,7 +25,12 @@ use App\Livewire\Admin\Pages\ListPages;
 use App\Livewire\Admin\Preachers\CreatePreacher;
 use App\Livewire\Admin\Preachers\EditPreacher;
 use App\Livewire\Admin\Preachers\ListPreachers;
+use App\Livewire\Admin\Rota\Concerns\EditsRotaEntries;
+use App\Livewire\Admin\Rota\Concerns\OpensRotaSeries;
 use App\Livewire\Admin\Rota\ManageRota;
+use App\Livewire\Admin\Rota\PlanSeries;
+use App\Livewire\Admin\Rota\PlanService;
+use App\Livewire\Admin\Rota\ShowRotaSunday;
 use App\Livewire\Admin\Sermons\EditSermon;
 use App\Livewire\Admin\Sermons\EditSermonThumbnails;
 use App\Livewire\Admin\Sermons\ListSermons;
@@ -39,6 +44,7 @@ use App\Livewire\Forms\SermonFormData;
 use App\Livewire\Traits\WithAdminAuthorization;
 use App\Livewire\Traits\WithFilterableListing;
 use App\Livewire\Traits\WithNotifications;
+use App\Livewire\Traits\WithSchoolTerms;
 use App\Livewire\Traits\WithSortableListing;
 use App\Models\MediaProcessingLog;
 use App\Models\User;
@@ -137,13 +143,13 @@ class AdminLivewireComponentsUseTraitTest extends TestCase
         ShowSong::class => ['changes' => ['featureVideo', 'unfeatureVideo', 'toggleQuietRecording', 'deleteVideo']],
         MediaUploadField::class => ['changes' => ['upload', 'remove'], 'display' => ['updatedFile']],
         MediaUpload::class => [
-            'changes' => ['uploadComplete', 'startProcessing', 'processAgain', 'cancelProcessing', 'retryUpload'],
+            'changes' => ['uploadComplete', 'startProcessing', 'processAgain', 'joinParts', 'cancelProcessing', 'retryUpload'],
             'display' => [
-                'updatedMediaType', 'updatedMediaFile', 'cancelUpload',
+                'updatedMediaType', 'updatedMediaFile', 'updatedWholeService', 'updatedInParts', 'cancelUpload', 'movePart',
                 'checkProcessingStatus', 'handleUploadError',
                 // Read by the view.
                 'getImportIngressBlockedProperty', 'getImportIngressOperationProperty', 'getStatusMessageProperty',
-                'getReviewLabelProperty', 'getStatusUrlProperty',
+                'getReviewLabelProperty', 'getStatusUrlProperty', 'getOffersPartsProperty',
             ],
         ],
         CreateMeeting::class => ['changes' => ['save']],
@@ -158,9 +164,22 @@ class AdminLivewireComponentsUseTraitTest extends TestCase
             'display' => ['updatedName'],
         ],
         ListPreachers::class => ['changes' => ['delete']],
-        ManageRota::class => [
-            'changes' => ['saveService', 'saveSunday', 'addYear'],
+        EditsRotaEntries::class => [
+            'changes' => ['saveService', 'saveSunday'],
             'display' => ['editService', 'editSunday', 'closeEditor', 'reopen'],
+        ],
+        ManageRota::class => [
+            'changes' => ['addSundays'],
+            'display' => ['revealSunday', 'thisSunday', 'previousDates', 'nextDates', 'showChosenDates', 'updated'],
+        ],
+        OpensRotaSeries::class => ['display' => ['planSeries', 'showSeries', 'closeSeries']],
+        PlanSeries::class => [
+            'changes' => ['save'],
+            'display' => ['updatedForm', 'fillBooks', 'preview', 'backToForm', 'toggleSunday'],
+        ],
+        PlanService::class => [
+            'changes' => ['save'],
+            'display' => ['reopen', 'addItem', 'removeItem', 'moveItem', 'updated', 'chooseSong', 'changeSong'],
         ],
         SermonSegmentReview::class => ['changes' => ['confirmSegment', 'replaceSermon', 'keepSermon']],
         EditSermon::class => [
@@ -185,6 +204,7 @@ class AdminLivewireComponentsUseTraitTest extends TestCase
         WithAdminAuthorization::class => ['display' => ['callWithAdminAuthorization']],
         WithFilterableListing::class => ['display' => ['updated', 'updatedSearch', 'resetFilters']],
         WithNotifications::class => ['display' => ['success', 'error', 'warning']],
+        WithSchoolTerms::class => ['display' => ['updatedChosenTerm', 'thisTerm', 'nextTerm']],
         WithSortableListing::class => ['display' => ['sort']],
         HandlesPagination::class => [
             'display' => [
@@ -293,9 +313,11 @@ class AdminLivewireComponentsUseTraitTest extends TestCase
 
         // `Livewire::test()` skips the route's middleware, so any refusal is the action's own.
         $page = Livewire::actingAs(User::factory()->admin()->create())
-            ->test($component, $component === SermonSegmentReview::class
-                ? ['processingLog' => MediaProcessingLog::factory()->livestream()->manualReviewRequired()->create()]
-                : $this->argumentsFor($component, 'mount'));
+            ->test($component, match ($component) {
+                SermonSegmentReview::class => ['processingLog' => MediaProcessingLog::factory()->livestream()->manualReviewRequired()->create()],
+                ShowRotaSunday::class => ['date' => '2027-01-03'],
+                default => $this->argumentsFor($component, 'mount'),
+            });
         $arguments = $this->argumentsFor($component, $action);
 
         $this->actingAs(User::factory()->create(['is_admin' => false]));

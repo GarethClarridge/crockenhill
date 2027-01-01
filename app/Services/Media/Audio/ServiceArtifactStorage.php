@@ -395,9 +395,6 @@ final class ServiceArtifactStorage
             return;
         }
 
-        $metadata = $log->processing_metadata?->toArray() ?? [];
-        $artifacts = is_array($metadata[self::METADATA_KEY] ?? null) ? $metadata[self::METADATA_KEY] : [];
-
         $entry = [
             'kind' => $kind,
             'disk' => $disk,
@@ -406,16 +403,17 @@ final class ServiceArtifactStorage
             ...$context,
         ];
 
-        // Re-running a phase rewrites its artifact in place rather than accumulating
-        // a second entry pointing at the same key.
-        $artifacts = array_values(array_filter(
-            $artifacts,
-            static fn (mixed $existing): bool => ! is_array($existing) || ($existing['path'] ?? null) !== $path,
-        ));
-        $artifacts[] = $entry;
+        $log->writeProcessingMetadata(static function (array $metadata) use ($entry, $path): array {
+            $artifacts = is_array($metadata[self::METADATA_KEY] ?? null) ? $metadata[self::METADATA_KEY] : [];
 
-        $metadata[self::METADATA_KEY] = $artifacts;
+            // Re-running a phase rewrites its artifact in place rather than accumulating
+            // a second entry pointing at the same key.
+            $artifacts = array_values(array_filter(
+                $artifacts,
+                static fn (mixed $existing): bool => ! is_array($existing) || ($existing['path'] ?? null) !== $path,
+            ));
 
-        $log->forceFill(['processing_metadata' => $metadata])->save();
+            return [...$metadata, self::METADATA_KEY => [...$artifacts, $entry]];
+        });
     }
 }

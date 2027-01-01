@@ -194,10 +194,10 @@ final class HistoricVideoSermonDurationRepair
      */
     private function bankObservedDuration(MediaProcessingLog $run, float $observed): void
     {
-        $metadata = $run->processing_metadata?->toArray() ?? [];
-        $metadata['trim'] = is_array($metadata['trim'] ?? null) ? $metadata['trim'] : [];
-        $metadata['trim']['observed_duration'] = $observed;
-        $run->forceFill(['processing_metadata' => $metadata])->save();
+        $run->writeProcessingMetadata(static fn (array $metadata): array => [
+            ...$metadata,
+            'trim' => [...(is_array($metadata['trim'] ?? null) ? $metadata['trim'] : []), 'observed_duration' => $observed],
+        ]);
     }
 
     private function sermonVideoAbsolutePath(Sermon $sermon): string
