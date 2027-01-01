@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Members;
 
+use App\Actions\UpdateMemberList;
 use App\Enums\ApiTokenAbility;
 use App\Enums\TalkType;
 use App\Livewire\Auth\MemberApproval;
@@ -317,5 +318,24 @@ class MemberAccessTest extends TestCase
             ->expectsConfirmation('Make all three "Yes" for this account?', 'yes')
             ->assertSuccessful();
         $this->assertTrue($user->refresh()->canAccessAdmin());
+    }
+
+    #[Test]
+    public function a_change_to_one_address_leaves_an_account_that_differs_only_by_an_accent_alone(): void
+    {
+        $operator = User::factory()->admin()->create();
+        $other = User::factory()->admin()->create(['email' => 'zoë@example.com', 'member_approval_requested_at' => now()]);
+        $list = app(UpdateMemberList::class);
+        $list->approve('zoe@example.com', $operator);
+
+        $this->assertNotNull($other->refresh()->member_approval_requested_at);
+
+        $removed = $list->removeOne(MemberEmail::query()->where('email', 'zoe@example.com')->sole(), $operator);
+
+        $this->assertSame([], $removed);
+        $this->assertTrue($other->refresh()->is_admin);
+        $this->artisan('members:recover-admin', ['email' => 'zoe@example.com'])
+            ->expectsOutputToContain('No account has that address')
+            ->assertFailed();
     }
 }

@@ -9,6 +9,7 @@ use App\Exceptions\MemberListChangeRefused;
 use App\Models\MemberEmail;
 use App\Models\User;
 use App\Services\Members\MemberListPlanner;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -85,7 +86,10 @@ class UpdateMemberList
             'added_by_user_id' => $admin?->id,
         ]);
 
-        User::query()->where('email', $entry->email)->update(['member_approval_requested_at' => null]);
+        foreach ($this->accountsWith([$entry->email]) as $user) {
+            $user->member_approval_requested_at = null;
+            $user->save();
+        }
     }
 
     /**
@@ -100,7 +104,7 @@ class UpdateMemberList
 
         $adminsRemoved = [];
 
-        foreach (User::query()->whereIn('email', $emails)->where('is_admin', true)->get() as $user) {
+        foreach ($this->accountsWith($emails)->where('is_admin', true) as $user) {
             $user->is_admin = false;
             $user->save();
             $adminsRemoved[] = $user->id;
@@ -111,5 +115,18 @@ class UpdateMemberList
         }
 
         return $adminsRemoved;
+    }
+
+    /**
+     * The accounts with exactly these addresses. The accounts table ignores accents when it compares,
+     * so it can offer "zoë@" for "zoe@"; the members' list does not.
+     *
+     * @param  list<string>  $emails
+     * @return Collection<int, User>
+     */
+    private function accountsWith(array $emails): Collection
+    {
+        return User::query()->whereIn('email', $emails)->get()
+            ->filter(fn (User $user): bool => in_array($user->email, $emails, true));
     }
 }

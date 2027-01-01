@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Console\Commands;
 
 use App\Actions\UpdateMemberList;
+use App\Models\MemberEmail;
 use App\Models\User;
 use App\Services\Members\MemberAccess;
 use Illuminate\Console\Command;
@@ -21,9 +22,11 @@ class RecoverAdminAccess extends Command
 
     public function handle(UpdateMemberList $updateMemberList, MemberAccess $memberAccess): int
     {
-        $user = User::query()->where('email', strtolower(trim((string) $this->argument('email'))))->first();
+        $email = MemberEmail::normalise((string) $this->argument('email'));
+        $user = User::query()->where('email', $email)->first();
 
-        if (! $user instanceof User) {
+        // The accounts table ignores accents when it compares, so it can offer "zoë@" for "zoe@".
+        if (! $user instanceof User || $user->email !== $email) {
             $this->error('No account has that address. Sign up on the website first, then run this again.');
 
             return self::FAILURE;
