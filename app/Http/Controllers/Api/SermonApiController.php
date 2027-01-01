@@ -32,8 +32,6 @@ class SermonApiController extends Controller
      */
     public function index(SermonIndexRequest $request): AnonymousResourceCollection
     {
-        $validated = $request->validated();
-
         /**
          * Performance Optimization: Eager load preacherProfile and limit retrieved columns
          * for both Sermon and Preacher models to required fields for the API resource
@@ -56,10 +54,9 @@ class SermonApiController extends Controller
             ]);
 
         // Search functionality
-        if (isset($validated['search'])) {
-            $search = (string) $validated['search'];
+        if ($request->filled('search')) {
             // Escape special characters to prevent LIKE injection (Defense in Depth)
-            $escapedSearch = $this->escapeLike($search);
+            $escapedSearch = $this->escapeLike($request->string('search')->toString());
 
             $searchPattern = '%'.$escapedSearch.'%';
 
@@ -76,26 +73,24 @@ class SermonApiController extends Controller
         }
 
         // Filter by service if provided
-        if (isset($validated['service'])) {
-            $serviceEnum = SermonService::tryFrom((string) $validated['service']);
-            if ($serviceEnum !== null) {
-                $query->forService($serviceEnum);
-            }
+        $service = $request->enum('service', SermonService::class);
+        if ($service !== null) {
+            $query->forService($service);
         }
 
         // Filter by preacher if provided
-        if (isset($validated['preacher'])) {
-            $query->byPreacher($validated['preacher']);
+        if ($request->filled('preacher')) {
+            $query->byPreacher($request->string('preacher')->toString());
         }
 
         // Filter by preacher_id if provided
-        if (isset($validated['preacher_id'])) {
-            $query->where('preacher_id', $validated['preacher_id']);
+        if ($request->filled('preacher_id')) {
+            $query->where('preacher_id', $request->integer('preacher_id'));
         }
 
         // Filter by series if provided
-        if (isset($validated['series'])) {
-            $query->inSeries($validated['series']);
+        if ($request->filled('series')) {
+            $query->inSeries($request->string('series')->toString());
         }
 
         // Filter to only sermons with thumbnails if requested
@@ -104,8 +99,8 @@ class SermonApiController extends Controller
         }
 
         // Sorting functionality
-        $sortField = $validated['sort'] ?? 'date';
-        $sortOrder = $validated['order'] ?? 'desc';
+        $sortField = $request->string('sort')->toString() ?: 'date';
+        $sortOrder = $request->string('order')->toString() === 'asc' ? 'asc' : 'desc';
 
         if ($sortField === 'preacher') {
             $query->orderByPreacherName($sortOrder);
@@ -113,7 +108,7 @@ class SermonApiController extends Controller
             $query->orderBy($sortField, $sortOrder);
         }
 
-        $perPage = (int) ($validated['per_page'] ?? 15);
+        $perPage = $request->filled('per_page') ? $request->integer('per_page') : 15;
         $sermons = $query->paginate($perPage);
         $sermons->through(fn (Sermon $sermon): Sermon => $this->withSermonViewForApi($sermon));
 

@@ -108,6 +108,8 @@ class HistoricProcessingMetadataSerializer
         // The decision travels on the sermon's own `recording_metadata`.
         'recording_tail',
         'reconciliation_triggers',
+        // How the upload page joined the run's files; `service_source` carries the result.
+        'recorded_parts',
         // The shortening comparison and the operator's acceptance of it judge this machine's incumbent.
         'recut_shortening',
         'recut_shortening_acceptance',

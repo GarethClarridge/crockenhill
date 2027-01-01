@@ -8,7 +8,6 @@ use App\Data\ServiceStructure;
 use App\Models\MediaProcessingLog;
 use App\Services\HistoricMedia\HistoricStagingContextRegistry;
 use App\Support\ServiceArtifactDisk;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use RuntimeException;
@@ -319,13 +318,12 @@ class ServiceStructureEnsembleRunner
     /** @param  array<string, mixed>  $evidence */
     private function appendEvidence(MediaProcessingLog $log, array $evidence): void
     {
-        DB::transaction(function () use ($log, $evidence): void {
-            $fresh = MediaProcessingLog::query()->lockForUpdate()->findOrFail($log->id);
-            $metadata = $fresh->processing_metadata?->toArray() ?? [];
+        MediaProcessingLog::query()->findOrFail($log->id)->writeProcessingMetadata(static function (array $metadata) use ($evidence): array {
             $bank = is_array($metadata['service_structure_ensemble'] ?? null) ? $metadata['service_structure_ensemble'] : [];
             $bank[] = $evidence;
             $metadata['service_structure_ensemble'] = $bank;
-            $fresh->forceFill(['processing_metadata' => $metadata])->save();
+
+            return $metadata;
         });
 
         $this->registerArtifacts($log, $evidence, [$evidence['input_path'], ...array_column($evidence['slots'], 'path')]);
@@ -339,9 +337,7 @@ class ServiceStructureEnsembleRunner
      */
     private function registerArtifacts(MediaProcessingLog $log, array $evidence, array $paths): void
     {
-        DB::transaction(function () use ($log, $evidence, $paths): void {
-            $fresh = MediaProcessingLog::query()->lockForUpdate()->findOrFail($log->id);
-            $metadata = $fresh->processing_metadata?->toArray() ?? [];
+        MediaProcessingLog::query()->findOrFail($log->id)->writeProcessingMetadata(static function (array $metadata) use ($evidence, $paths): array {
             $artifacts = is_array($metadata['service_artifacts'] ?? null) ? $metadata['service_artifacts'] : [];
 
             foreach ($paths as $path) {
@@ -354,16 +350,15 @@ class ServiceStructureEnsembleRunner
             }
 
             $metadata['service_artifacts'] = $artifacts;
-            $fresh->forceFill(['processing_metadata' => $metadata])->save();
+
+            return $metadata;
         });
     }
 
     /** @param  array<string, mixed>  $evidence */
     private function replaceEvidence(MediaProcessingLog $log, array $evidence): void
     {
-        DB::transaction(function () use ($log, $evidence): void {
-            $fresh = MediaProcessingLog::query()->lockForUpdate()->findOrFail($log->id);
-            $metadata = $fresh->processing_metadata?->toArray() ?? [];
+        MediaProcessingLog::query()->findOrFail($log->id)->writeProcessingMetadata(static function (array $metadata) use ($evidence): array {
             $bank = is_array($metadata['service_structure_ensemble'] ?? null) ? $metadata['service_structure_ensemble'] : [];
 
             foreach ($bank as $index => $entry) {
@@ -373,16 +368,15 @@ class ServiceStructureEnsembleRunner
             }
 
             $metadata['service_structure_ensemble'] = $bank;
-            $fresh->forceFill(['processing_metadata' => $metadata])->save();
+
+            return $metadata;
         });
     }
 
     /** @param  array<string, mixed>  $composition */
     public function recordComposition(MediaProcessingLog $log, string $attemptId, array $composition): void
     {
-        DB::transaction(function () use ($log, $attemptId, $composition): void {
-            $fresh = MediaProcessingLog::query()->lockForUpdate()->findOrFail($log->id);
-            $metadata = $fresh->processing_metadata?->toArray() ?? [];
+        MediaProcessingLog::query()->findOrFail($log->id)->writeProcessingMetadata(static function (array $metadata) use ($attemptId, $composition): array {
             $bank = is_array($metadata['service_structure_ensemble'] ?? null) ? $metadata['service_structure_ensemble'] : [];
 
             foreach ($bank as $index => $entry) {
@@ -392,7 +386,8 @@ class ServiceStructureEnsembleRunner
             }
 
             $metadata['service_structure_ensemble'] = $bank;
-            $fresh->forceFill(['processing_metadata' => $metadata])->save();
+
+            return $metadata;
         });
     }
 }
