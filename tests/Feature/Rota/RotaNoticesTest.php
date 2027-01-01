@@ -467,6 +467,15 @@ class RotaNoticesTest extends TestCase
         $this->assertSame([self::PRAYERS], $this->texts());
     }
 
+    #[Test]
+    public function a_tentative_event_calling_the_usual_one_off_puts_it_in_doubt(): void
+    {
+        $this->sync([$this->event('one', 'Prayer meeting', '2027-01-13 19:30'), $this->event('two', 'No prayer meeting', '2027-01-13 19:30', ['status' => 'tentative'])]);
+
+        $texts = $this->texts();
+        $this->assertCount(2, array_filter($texts, fn (string $text): bool => str_starts_with($text, 'Check first')), implode(PHP_EOL, $texts));
+    }
+
     /** A sync that left out an event without knowing its day keeps no record of what it copied. */
     #[Test]
     public function a_sync_with_no_record_of_what_it_left_out_warns(): void
