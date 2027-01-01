@@ -6,9 +6,11 @@ namespace Tests\Feature\Livewire\Admin\Users;
 
 use App\Livewire\Admin\Users\EditUser;
 use App\Models\User;
+use Illuminate\Auth\Notifications\VerifyEmail;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Notification;
 use Livewire\Livewire;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
@@ -57,6 +59,7 @@ class EditUserTest extends TestCase
     #[Test]
     public function it_can_update_user_details(): void
     {
+        Notification::fake();
         $target = User::factory()->create(['name' => 'Old Name']);
 
         $this->actingAs($this->admin);
@@ -65,13 +68,15 @@ class EditUserTest extends TestCase
             ->set('name', 'New Name')
             ->set('email', 'newemail@example.com')
             ->call('save')
-            ->assertDispatched('notify', type: 'success', message: 'User updated');
+            ->assertDispatched('notify', type: 'success', message: 'User updated. They must confirm the new address before they can use the members\' area.');
 
         $this->assertDatabaseHas('users', [
             'id' => $target->id,
             'name' => 'New Name',
             'email' => 'newemail@example.com',
+            'email_verified_at' => null,
         ]);
+        Notification::assertSentTo($target, VerifyEmail::class);
     }
 
     #[Test]
