@@ -302,6 +302,7 @@ class AnswerServiceStructureEnsembleQuestion
     private function writeProjection(MediaProcessingLog $log, array $metadata, array $bank, array $evidence, array $rulings, array $after, bool $syncSections): bool
     {
         $sectionsSynced = false;
+        $written = [];
         $extractionPlan = $evidence['composition']['extraction_plan'] ?? null;
 
         if ($syncSections) {
@@ -310,7 +311,7 @@ class AnswerServiceStructureEnsembleQuestion
             $structure = ServiceStructure::fromArray($after['structure']);
             $classified = $structure->toClassifiedSections($log, $transcript);
             $this->sync->sync($log, $classified);
-            $metadata['service_structure'] = $structure->toArray();
+            $written['service_structure'] = $structure->toArray();
             $sectionsSynced = true;
 
             try {
@@ -320,7 +321,7 @@ class AnswerServiceStructureEnsembleQuestion
             }
         }
 
-        $metadata['service_structure_ensemble_rulings'] = $rulings;
+        $written['service_structure_ensemble_rulings'] = $rulings;
         $last = array_key_last($bank);
         $bank[$last]['composition'] = [
             'structure' => $after['structure'],
@@ -337,13 +338,14 @@ class AnswerServiceStructureEnsembleQuestion
             'extraction_plan' => $extractionPlan,
             'sections_synced' => $sectionsSynced,
         ];
-        $metadata['service_structure_ensemble'] = $bank;
+        $written['service_structure_ensemble'] = $bank;
 
         if ($sectionsSynced) {
-            $metadata['service_structure_projection'] = $this->gate->projectionProvenance($metadata);
+            $written['service_structure_projection'] = $this->gate->projectionProvenance([...$metadata, ...$written]);
         }
 
-        $log->forceFill(['processing_metadata' => $metadata])->save();
+        // Only its own parts: syncing the sections has since recorded what it could not place.
+        $log->writeProcessingMetadata(static fn (array $stored): array => [...$stored, ...$written]);
 
         return $sectionsSynced;
     }

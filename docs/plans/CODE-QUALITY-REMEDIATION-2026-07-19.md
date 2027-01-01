@@ -24,7 +24,7 @@
 
 > **WP2 and WP6 are DONE (2026-12-24, #1427), except `podcast.enabled` in WP2.3, which waits for
 > Q3, and WP2.8, which WP1 owns.** The 2026-08-12 reconciliation above predates this. Next: the
-> last two files of WP3, the approved WP4 slices and WP7 (#1428).
+> last two files of WP3, the approved WP4 slices and WP7 (#1428). WP4 was settled on 31 December 2026.
 
 > **WP2.1 and WP6.1 are DONE (2026-07-24).** The `#[Computed]` call-syntax bug is fixed and guarded
 > by a regression test that was proven to fail against the old code. See the completion notes in
@@ -61,7 +61,7 @@
 | WP1 | Routine dependency refresh (includes medialibrary and the former WP2.8 list; no security emergency) | mechanical | dependency-change approval/review |
 | WP2 | **DONE 2026-12-24, except `podcast.enabled` (Q3).** Mechanical sweep: computed-property fix (2.1 DONE 2026-07-24), provider bindings, dead config, small idiom residue (F6.1, F2.3, F3.3, F2.6, F2.7, F2.2, F1.3, F5.3) | mechanical | — |
 | WP3 | **DONE 2026-12-25, except two test files (see WP3).** PHPUnit mock-notice sweep (F4.2) | mechanical, wide | — |
-| WP4 | Judgment items: laravel-data removal, Eloquent strict-mode survey, test-env branch inversion, thumbnail test speed, js-yaml override, `validationRules()` relocation (F2.4, F6.2, F2.5, F4.3, F5.2, F2.2a) | design | per-item, see below |
+| WP4 | **Settled 2026-12-31; 4b waits for the maintainer.** Judgment items: laravel-data removal, Eloquent strict-mode survey, test-env branch inversion, thumbnail test speed, js-yaml override, `validationRules()` relocation (F2.4, F6.2, F2.5, F4.3, F5.2, F2.2a) | design | per-item, see below |
 | WP5 | **Removed from this plan** — historic readiness G9/WP10 owns one-shot retirement | external | historic G9 |
 | WP6 | **DONE 2026-12-24.** Regression nets: query-count assertions (6.1 DONE 2026-07-24) + computed-call structural test (F6.1 guard, §5 opportunity) | mechanical | WP2 item 1 |
 | WP7 | PHPStan level-9 ratchet in clustered sessions (F1.1, F1.3 completion) | design | Q4 blocks only final config flip |
@@ -298,7 +298,26 @@ zero validation calls, four validation attributes total. Procedure:
    the R5 instructions (explicit `use`, external siblings, moved files' own siblings, Blade
    inline FQCNs, then full suite).
 
-### 4b. `Model::shouldBeStrict()` survey (F6.2) — survey first, decide second
+### 4b. `Model::shouldBeStrict()` survey (F6.2) — survey first, decide second — **SURVEYED 31 December 2026 (#1428); not turned on**
+
+> **Result: outcome B.** The full suite (14,572 tests) ran once with all three checks on, logging each
+> violation instead of throwing, so that one failure could not hide the next. It found 35 places in `app/`
+> covering 15 relations or columns. This is a floor: only code that tests run is seen, and Laravel reports
+> lazy loading only on models loaded more than one at a time.
+>
+> | What | Where (number of places) |
+> |---|---|
+> | Lazy loading, 26 places | `ServiceSection.processingLog` (13), `ServiceSection.churchServiceItem` (5), `ChurchServiceItemAssertion.sourceRecord` (3), `MediaProcessingLog.churchService` (2), `MediaProcessingLog.sermon` (1), `Sermon.latestProcessingLog` (1), `Sermon.publishedServiceSection` (1) |
+> | Reading a column that was not loaded, 7 places | `Sermon` `thumbnail_generated_at` and `updated_at` (`SermonStorageService::thumbnailVersion()`), `transcript_file_path` and `video_file_path` (accessors on the model); `ChurchServiceItemAssertion` `id` and `song_id` (`ChurchServiceProjector`); `User.updated_at` (`ConvergeHistoricChurchService`) |
+> | A value silently thrown away, 2 places | `Page.sort_order` in `PageFormData`: the column is not fillable. The editor has no field for it, so nothing anyone types is lost today |
+>
+> One finding is worth a look whatever is decided. `ChurchServiceConvergenceBundleImporter` builds assertions
+> with `exists = true` and no `id`, and Eloquent's `is()` then treats any two of them as the same model.
+> `ChurchServiceProjector::fieldDecisions()` uses `is()` to say which source supplied each field, so in that
+> path every source may be credited with every winning field. The effect on stored data was not traced.
+>
+> **For the maintainer:** fix these a few at a time, turning the checks on in the testing environment first,
+> or drop the idea.
 
 1. Branch; add `Model::shouldBeStrict(! app()->isProduction());` to
    `AppServiceProvider::boot()`.
@@ -309,7 +328,14 @@ zero validation calls, four validation attributes total. Procedure:
    this plan and ask the maintainer whether to fix incrementally (flag on in `testing` env only
    first) or drop the idea. Do not merge a red suite.
 
-### 4c. Invert the two `environment('testing')` branches (F2.5)
+### 4c. Invert the two `environment('testing')` branches (F2.5) — **DONE 31 December 2026 (#1428)**
+
+> **Completion note.** All three branches are gone, so tests run the same code as the live site.
+> `StorageAdapterHelper::createFFMpeg()` always returns FFmpeg (a test that needs none fakes the helper, as
+> several already did), and the `RequiresFfmpeg` trait went with the null it guarded. `SitemapService` uses the
+> test token whenever one is set. `VideoSegmentationService` takes an optional `FFProbe`, like
+> `ExtractedMediaDurationProbe`, so its made-up test metadata is deleted and its two tests now check real
+> behaviour with a fake probe. The three `AppServiceProvider` hooks stay.
 
 - `app/Services/Processing/StorageAdapterHelper.php:234` and
   `app/Services/Public/SitemapService.php:229`: replace the env check with an injected/config
@@ -320,7 +346,14 @@ zero validation calls, four validation attributes total. Procedure:
   it in the same survey: replace it only if a natural injected/config seam exists; otherwise record
   why it remains. Leave the three documented `AppServiceProvider` hooks alone.
 
-### 4d. Thumbnail test-render speed (F4.3)
+### 4d. Thumbnail test-render speed (F4.3) — **DONE 31 December 2026 (#1428): test moved, sizes kept**
+
+> **Completion note.** Step 1 is done: `ThumbnailCanvasComposerTest` is now in `tests/Integration/Services`.
+> Step 2 is **leave it**. The four thumbnail test files took 93 seconds in serial on a shared machine, which the
+> parallel run spreads across workers. A small test canvas would need the live site's 1280x720 constants to
+> become settings, and the composer tests check exact pixels (the foreground's top edge at 50 and right edge at
+> 1229, the title near 43), from layout sizes that are rounded to whole pixels. Smaller canvases would mean
+> looser checks.
 
 The 11 slowest tests (5–12 s each) are full-resolution GD renders in
 `ThumbnailGenerationServiceTest`, `ThumbnailGenerationServiceCandidateTest`, and
@@ -334,7 +367,12 @@ The 11 slowest tests (5–12 s each) are full-resolution GD renders in
    branches, record that in the PR and keep full-size renders (accepting the ~80 s serial cost)
    rather than weakening assertions.
 
-### 4e. js-yaml override (F5.2)
+### 4e. js-yaml override (F5.2) — **NOT NEEDED, checked 31 December 2026 (#1428)**
+
+> **Completion note.** No override was added and the lock file is unchanged. `@lhci/cli` and `@lhci/utils`
+> are now 0.17.0, which asks for `js-yaml` ^5.5.0; the only copy in `package-lock.json` is 5.6.0.
+> `npm audit` no longer lists js-yaml. It does list a high-severity advisory for `ws` 8.0.0 to 8.23.3, which is
+> a routine update for WP1, not part of this item.
 
 Dev-only moderate DoS via `@lhci/cli → @lhci/utils → js-yaml@3.14.2`. Check
 `npm view @lhci/cli versions` for a release bumping js-yaml; if none, add a `package.json`
@@ -342,7 +380,11 @@ Dev-only moderate DoS via `@lhci/cli → @lhci/utils → js-yaml@3.14.2`. Check
 Lighthouse CI workflow once (or its local equivalent) to prove @lhci still parses its config.
 If it breaks, revert and record "accepted risk: dev-only tooling" here.
 
-### 4f. `Sermon::validationRules()` relocation (F2.2a) — lowest priority
+### 4f. `Sermon::validationRules()` relocation (F2.2a) — lowest priority — **KEEP, 31 December 2026 (#1428)**
+
+> **Completion note.** It stays on the model. It has one caller outside tests, `SermonFormData`, and a static
+> `validationRules()` on the model is how this app's models already do it. Moving only this one would add a
+> class and make `Sermon` the odd one out, without removing any complexity.
 
 Optional finish of the model slim-down: move the 56-line static into a dedicated
 `App\Models\Rules\SermonValidationRules` (or a Form Request if all consumers are HTTP — check

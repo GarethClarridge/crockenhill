@@ -29,20 +29,18 @@ class VideoSegmentationService
 {
     public const RmsProcessTimeoutSeconds = 7100;
 
-    private ?FFProbe $ffprobe = null;
+    private readonly FFProbe $ffprobe;
 
     private readonly string $tempDisk;
 
     public function __construct(
         private readonly RmsAnalysisService $rmsAnalysisService,
         private readonly StorageAdapterHelper $storageAdapter,
+        ?FFProbe $ffprobe = null,
     ) {
-        // Skip FFProbe initialization in testing environment to prevent hangs
-        if (! app()->environment('testing')) {
-            $this->ffprobe = FFProbe::create([
-                'ffprobe.binaries' => config('media-processing.ffmpeg.ffprobe_path'),
-            ]);
-        }
+        $this->ffprobe = $ffprobe ?? FFProbe::create([
+            'ffprobe.binaries' => config('media-processing.ffmpeg.ffprobe_path'),
+        ]);
 
         $this->tempDisk = config()->string('media-processing.storage.temp_disk', 'local');
     }
@@ -350,19 +348,6 @@ class VideoSegmentationService
      */
     public function getVideoMetadata(string $videoPath): array
     {
-        // In testing environment, return mock metadata
-        if (! isset($this->ffprobe)) {
-            return [
-                'duration' => 3600.0,
-                'format_name' => 'mp4',
-                'size' => 1024000,
-                'bit_rate' => 128000,
-                'width' => 1920,
-                'height' => 1080,
-                'codec' => 'h264',
-            ];
-        }
-
         try {
             $format = $this->ffprobe->format($videoPath);
             $video = $this->ffprobe->streams($videoPath)->videos()->first();
@@ -394,11 +379,6 @@ class VideoSegmentationService
      */
     public function validateVideoFile(string $videoPath): bool
     {
-        // In testing environment, always return true for validation
-        if (! $this->ffprobe) {
-            return true;
-        }
-
         try {
             $format = $this->ffprobe->format($videoPath);
             $formatName = $format->get('format_name');
