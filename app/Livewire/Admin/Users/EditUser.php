@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Livewire\Admin\Users;
 
+use App\Actions\UpdateMemberList;
 use App\Livewire\Traits\WithAdminSave;
 use App\Livewire\Traits\WithNotifications;
 use App\Models\User;
@@ -111,6 +112,8 @@ class EditUser extends Component
                 if ($oldIsAdmin === $newIsAdmin) {
                     return ['target_user_id' => $this->user->id];
                 }
+
+                app(UpdateMemberList::class)->setAdmin($this->user->email, $newIsAdmin);
 
                 return [
                     'target_user_id' => $this->user->id,

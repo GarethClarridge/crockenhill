@@ -8,9 +8,11 @@ use App\Enums\MemberEmailSource;
 use App\Exceptions\MemberListChangeRefused;
 use App\Models\MemberEmail;
 use App\Models\User;
+use App\Services\Members\MemberAccess;
 use App\Services\Members\MemberListPlanner;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 
 /**
  * The only writer of the members' list. Each change is made whole or not at all.
@@ -20,7 +22,10 @@ use Illuminate\Support\Facades\DB;
  */
 class UpdateMemberList
 {
-    public function __construct(private readonly MemberListPlanner $planner) {}
+    public function __construct(
+        private readonly MemberListPlanner $planner,
+        private readonly MemberAccess $memberAccess,
+    ) {}
 
     /**
      * Apply a copy of the contact list, if it still does what the administrator was shown.
@@ -68,6 +73,48 @@ class UpdateMemberList
 
             $this->add($email, MemberEmailSource::Approved, $admin);
         });
+    }
+
+    /**
+     * Make somebody an administrator, or stop them being one. If they have no account yet, the members'
+     * list remembers it until they have signed up and confirmed the address.
+     */
+    public function setAdmin(string $email, bool $isAdmin): void
+    {
+        $email = MemberEmail::normalise($email);
+
+        DB::transaction(function () use ($email, $isAdmin): void {
+            $entry = MemberEmail::query()->where('email', $email)->lockForUpdate()->first();
+            $accounts = $this->accountsWith([$email]);
+
+            if ($isAdmin && ! $entry && ($accounts->isEmpty() || ! $this->memberAccess->mayBeAdmin($email))) {
+                throw new MemberListChangeRefused("Only somebody on the members' list can be an admin. Add their address there first.");
+            }
+
+            foreach ($accounts as $user) {
+                $user->is_admin = $isAdmin;
+                $user->save();
+            }
+
+            $entry?->update(['make_admin' => $isAdmin && $accounts->isEmpty()]);
+        });
+    }
+
+    /**
+     * Carry out a decision to make somebody an administrator, now that they have confirmed the address.
+     */
+    public function grantAdvanceAdmin(User $user): void
+    {
+        $waiting = MemberEmail::query()->where('email', $user->email)->where('make_admin', true)->exists();
+
+        if (! $waiting || ! $user->hasVerifiedEmail()) {
+            return;
+        }
+
+        $this->setAdmin($user->email, true);
+        $user->refresh();
+
+        Log::warning('Admin access granted to a confirmed address, as decided earlier', ['target_user_id' => $user->id]);
     }
 
     /**

@@ -1,6 +1,6 @@
 <x-admin.form-shell :title="$title" save-action="save">
     <x-slot:actions>
-        <x-button link="{{ route('admin.users.index') }}" variant="outline" inline>
+        <x-button link="{{ route('admin.member-list') }}" variant="outline" inline>
             Cancel
         </x-button>
         <x-form-button variant="primary" wire:click="save" icon="check">

@@ -18,6 +18,7 @@ use Illuminate\Support\Carbon;
  * @property int $id
  * @property string $email
  * @property MemberEmailSource $source
+ * @property bool $make_admin Whether the account that confirms this address becomes an administrator.
  * @property ?int $added_by_user_id
  * @property ?Carbon $created_at
  * @property ?Carbon $updated_at
@@ -28,7 +29,7 @@ class MemberEmail extends Model
     use HasFactory;
 
     /** @var list<string> */
-    protected $fillable = ['email', 'source', 'added_by_user_id'];
+    protected $fillable = ['email', 'source', 'make_admin', 'added_by_user_id'];
 
     protected static function booted(): void
     {
@@ -41,7 +42,7 @@ class MemberEmail extends Model
      */
     protected function casts(): array
     {
-        return ['source' => MemberEmailSource::class, 'added_by_user_id' => 'integer'];
+        return ['source' => MemberEmailSource::class, 'make_admin' => 'boolean', 'added_by_user_id' => 'integer'];
     }
 
     /**

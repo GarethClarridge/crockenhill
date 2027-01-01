@@ -121,15 +121,11 @@
             </h2>
           </div>
           <div class="p-4 grid grid-cols-2 gap-2">
-            <x-button link="{{ route('admin.member-list') }}" icon="user-plus" iconStyle="solid">
-              Members' list
+            <x-button link="{{ route('admin.member-list') }}" icon="users" iconStyle="solid">
+              Members and accounts
               @if($approvalRequestCount > 0)
               <span class="rounded-full bg-white/20 px-2 py-0.5 text-xs font-semibold">{{ $approvalRequestCount }}<span class="sr-only"> waiting for approval</span></span>
               @endif
-            </x-button>
-
-            <x-button link="{{ route('admin.users.index') }}" icon="users" iconStyle="solid">
-              Website accounts
             </x-button>
           </div>
         </div>

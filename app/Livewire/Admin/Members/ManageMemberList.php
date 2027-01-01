@@ -7,6 +7,7 @@ namespace App\Livewire\Admin\Members;
 use App\Actions\UpdateMemberList;
 use App\Data\MemberListPlan;
 use App\Exceptions\MemberListChangeRefused;
+use App\Livewire\Traits\WithAdminDelete;
 use App\Livewire\Traits\WithAdminSave;
 use App\Livewire\Traits\WithNotifications;
 use App\Models\MemberEmail;
@@ -16,11 +17,23 @@ use App\Services\Members\MemberListPlanner;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\View\View;
 use Livewire\Attributes\Locked;
+use Livewire\Attributes\Url;
 use Livewire\Component;
 
+/**
+ * Everybody who may use the members' area or has an account on the website, in one list.
+ */
 class ManageMemberList extends Component
 {
-    use WithAdminSave, WithNotifications;
+    use WithAdminDelete, WithAdminSave, WithNotifications;
+
+    /** @var array<string, string> */
+    public const array GROUPS = [
+        'admins' => 'Admins',
+        'no-account' => 'No account yet',
+        'unconfirmed' => 'Address not confirmed',
+        'unlisted' => "Not on the members' list",
+    ];
 
     private const int MAX_PASTED_LENGTH = 200000;
 
@@ -32,6 +45,15 @@ class ManageMemberList extends Component
     public bool $confirmRemovals = false;
 
     public string $newEmail = '';
+
+    public bool $newIsAdmin = false;
+
+    #[Url(except: '')]
+    public string $search = '';
+
+    /** One of GROUPS, or everybody. */
+    #[Url(except: '')]
+    public string $group = '';
 
     #[Locked]
     public bool $checking = false;
@@ -104,9 +126,13 @@ class ManageMemberList extends Component
         $this->change('Address approved for members access', function (User $admin) use ($updateMemberList): array {
             $updateMemberList->approve($this->newEmail, $admin);
 
-            return [];
+            if ($this->newIsAdmin) {
+                $updateMemberList->setAdmin($this->newEmail, true);
+            }
+
+            return ['target_user_email' => $this->sanitizeForLog($this->newEmail), 'make_admin' => $this->newIsAdmin];
         }, function (): void {
-            $this->reset('newEmail');
+            $this->reset('newEmail', 'newIsAdmin');
             $this->success('Address added');
         });
     }
@@ -119,6 +145,41 @@ class ManageMemberList extends Component
             'member_email_id' => $entry->id,
             'admins_removed' => $updateMemberList->removeOne($entry, $admin),
         ], fn () => $this->success('Address removed'));
+    }
+
+    public function setAdmin(string $email, bool $isAdmin, UpdateMemberList $updateMemberList): void
+    {
+        $this->authorizeAdmin();
+
+        if (MemberEmail::normalise($email) === auth()->user()?->email) {
+            $this->error('You cannot change whether you are an admin yourself');
+
+            return;
+        }
+
+        $this->change('User admin status toggled', function () use ($email, $isAdmin, $updateMemberList): array {
+            $updateMemberList->setAdmin($email, $isAdmin);
+
+            return ['target_user_email' => $this->sanitizeForLog($email), 'new_is_admin' => $isAdmin];
+        }, fn () => $this->success($isAdmin ? 'Admin granted' : 'Admin revoked'));
+    }
+
+    public function deleteAccount(User $user): void
+    {
+        $this->authorizeAdmin();
+
+        if ($user->id === auth()->id()) {
+            $this->error('Cannot delete yourself');
+
+            return;
+        }
+
+        $this->adminDelete($user, 'User deleted by admin', [
+            'deleted_user_id' => $user->id,
+            'deleted_user_email' => $this->sanitizeForLog($user->email),
+        ]);
+
+        $this->success('Account deleted');
     }
 
     public function render(MemberAccess $memberAccess): View
@@ -143,16 +204,54 @@ class ManageMemberList extends Component
             'listIsRequired' => $memberAccess->listIsRequired(),
             'entries' => $entries,
             'accounts' => $accounts,
+            'people' => $this->people($accounts, $entries),
             'plan' => $plan,
             'unlisted' => $this->unlisted($accounts, $entries),
             'unconfirmedCount' => $accounts->whereNull('email_verified_at')->count(),
             'ownAddressMissing' => ! $entries->contains('email', auth()->user()?->email),
-        ])->layout('layouts.admin', ['title' => "Members' list", 'heading' => "Members' list"]);
+        ])->layout('layouts.admin', ['title' => 'Members and accounts', 'heading' => 'Members and accounts']);
     }
 
     private function plan(): MemberListPlan
     {
         return app(MemberListPlanner::class)->plan($this->pasted, $this->confirmedShared);
+    }
+
+    /**
+     * One row for each address on the list or with an account, after the search and the chosen group.
+     *
+     * @param  Collection<array-key, User>  $accounts
+     * @param  Collection<int, MemberEmail>  $entries
+     * @return list<array{email: string, account: ?User, entry: ?MemberEmail, isAdmin: bool}>
+     */
+    private function people(Collection $accounts, Collection $entries): array
+    {
+        $listed = $entries->keyBy('email');
+        $search = mb_strtolower(trim($this->search));
+        $people = [];
+
+        foreach ($accounts->keys()->merge($listed->keys())->unique() as $email) {
+            $email = (string) $email;
+            $account = $accounts->get($email);
+            $entry = $listed->get($email);
+            $isAdmin = ($account->is_admin ?? false) || ($entry->make_admin ?? false);
+
+            $inGroup = match ($this->group) {
+                'admins' => $isAdmin,
+                'no-account' => $account === null,
+                'unconfirmed' => $account !== null && $account->email_verified_at === null,
+                'unlisted' => $entry === null,
+                default => true,
+            };
+
+            if ($inGroup && ($search === '' || str_contains(mb_strtolower($email.' '.$account?->name), $search))) {
+                $people[] = ['email' => $email, 'account' => $account, 'entry' => $entry, 'isAdmin' => $isAdmin];
+            }
+        }
+
+        usort($people, fn (array $a, array $b): int => strcasecmp($a['account']->name ?? $a['email'], $b['account']->name ?? $b['email']));
+
+        return $people;
     }
 
     /**

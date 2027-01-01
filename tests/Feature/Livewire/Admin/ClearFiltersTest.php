@@ -9,7 +9,6 @@ use App\Livewire\Admin\Meetings\ListMeetings;
 use App\Livewire\Admin\Pages\ListPages;
 use App\Livewire\Admin\Preachers\ListPreachers;
 use App\Livewire\Admin\Sermons\ListSermons;
-use App\Livewire\Admin\Users\ListUsers;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Livewire\Livewire;
@@ -65,21 +64,6 @@ class ClearFiltersTest extends TestCase
             ->call('resetFilters')
             ->assertSet('search', '')
             ->assertSet('typeFilter', null)
-            ->assertSet('hasFilters', false);
-    }
-
-    public function test_can_reset_user_filters(): void
-    {
-        Livewire::actingAs($this->admin)
-            ->test(ListUsers::class)
-            ->set('search', 'User Search')
-            ->set('verifiedFilter', true)
-            ->set('adminFilter', false)
-            ->assertSet('hasFilters', true)
-            ->call('resetFilters')
-            ->assertSet('search', '')
-            ->assertSet('verifiedFilter', null)
-            ->assertSet('adminFilter', null)
             ->assertSet('hasFilters', false);
     }
 

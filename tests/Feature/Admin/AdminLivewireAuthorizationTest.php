@@ -191,7 +191,7 @@ class AdminLivewireAuthorizationTest extends TestCase
             ['admin.preachers.edit', ['preacher' => $preacher]],
             ['admin.calendar-events.index', []],
             ['admin.calendar-events.edit', ['calendarEvent' => $calendarEvent]],
-            ['admin.users.index', []],
+            ['admin.member-list', []],
             ['admin.users.create', []],
             ['admin.users.edit', ['user' => $user]],
         ];
