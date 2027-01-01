@@ -37,6 +37,8 @@ use App\Services\Import\LinuxHistoricSourceFilesystemInspector;
 use App\Services\Media\Audio\SermonTranscriptReader;
 use App\Services\Media\Audio\TranscriptStorageService;
 use App\Services\Media\Video\BoundedFfmpeg;
+use App\Services\Processing\ProcessingRunAttempt;
+use App\Services\Processing\ProcessingRunAttemptStack;
 use App\Services\Public\MeetingListCache;
 use App\Services\Public\PageImageCacheService;
 use App\Services\Public\PageListCache;
@@ -56,6 +58,7 @@ use Closure;
 use Faker\Factory as FakerFactory;
 use Faker\Generator as FakerGenerator;
 use Illuminate\Auth\Middleware\EnsureEmailIsVerified;
+use Illuminate\Queue\Events\JobAttempted;
 use Illuminate\Queue\Events\JobExceptionOccurred;
 use Illuminate\Queue\Events\JobProcessed;
 use Illuminate\Queue\Events\JobProcessing;
@@ -159,6 +162,7 @@ class AppServiceProvider extends ServiceProvider
         $this->freezeClockForVisualRegression();
         $this->registerStaleWorkerExit();
         $this->registerEncodeStopOnJobTimeout();
+        $this->registerProcessingRunAttempts();
         $this->registerHistoricStagingQueueContext();
         $this->registerHistoricImportMutationFreeze();
 
@@ -240,6 +244,24 @@ class AppServiceProvider extends ServiceProvider
     private function registerEncodeStopOnJobTimeout(): void
     {
         Event::listen(static fn (JobTimedOut $event) => BoundedFfmpeg::stopRunning());
+    }
+
+    /**
+     * Keep a run to its newest attempt. Registered ahead of the staging context, whose refusal fails
+     * a job: one already dropped here must not mark the newer attempt's run as failed.
+     */
+    private function registerProcessingRunAttempts(): void
+    {
+        $this->app->singleton(ProcessingRunAttemptStack::class);
+
+        Queue::createPayloadUsing(static fn (string $connection, ?string $queue, array $payload): array => ProcessingRunAttempt::payloadFor($payload));
+        Queue::before(static fn (JobProcessing $event) => ProcessingRunAttempt::jobStarting($event->job));
+        Event::listen(static fn (JobAttempted|JobTimedOut $event) => ProcessingRunAttempt::jobStopped($event->job));
+
+        foreach ([LivestreamSegment::class, MediaProcessingLog::class, Sermon::class, SermonProcessingStep::class, ServiceSection::class, SongVideo::class] as $model) {
+            $model::saving(static fn () => ProcessingRunAttempt::assertCurrent());
+            $model::deleting(static fn () => ProcessingRunAttempt::assertCurrent());
+        }
     }
 
     private function registerHistoricStagingQueueContext(): void
