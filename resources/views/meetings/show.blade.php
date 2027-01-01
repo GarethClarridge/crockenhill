@@ -86,7 +86,13 @@
                 <div class="my-3 flex items-center leading-relaxed md:leading-loose">
                     <x-heroicon-o-map-pin class="h-10 w-10 mr-2 shrink-0" aria-hidden="true" />
                     <dt class="sr-only">Location</dt>
-                    <dd>{{ $meeting->location }}</dd>
+                    <dd>
+                        @if ($meeting->slug === 'sunday-mornings')
+                            <a href="/church/find-us" wire:navigate class="rounded-sm underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white">{{ $meeting->location }}</a>
+                        @else
+                            {{ $meeting->location }}
+                        @endif
+                    </dd>
                 </div>
             @endif
             @if ($meeting->who != '')
