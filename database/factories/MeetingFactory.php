@@ -46,26 +46,6 @@ class MeetingFactory extends Factory
         ];
     }
 
-    public function onDate(Carbon $date): Factory
-    {
-        return $this->state(function (array $attributes) use ($date) {
-            $start = $date->copy();
-            $end = $start->copy()->addHour();
-
-            // If addHour wrapped around to the next day (unlikely but safe to check),
-            // or if we just want to ensure end_time is numerically greater for MySQL TIME
-            if ($end->format('H:i:s') < $start->format('H:i:s')) {
-                $end = $start->copy()->setTime(23, 59, 59);
-            }
-
-            return [
-                'day' => $date->format('l'),
-                'start_time' => $start->format('H:i:s'),
-                'end_time' => $end->format('H:i:s'),
-            ];
-        });
-    }
-
     public function upcoming(): Factory
     {
         return $this->state(function (array $attributes) {

@@ -496,18 +496,14 @@ class ProcessTranscriptWithAI extends ProcessingJob implements ShouldQueue
             'reference' => $reference,
         ]);
 
-        $this->processingLog->update([
-            'processing_metadata' => array_merge(
-                $this->processingLog->processing_metadata?->toArray() ?? [],
-                [
-                    'sermon_series_suggestion' => [
-                        'series' => $series,
-                        'reference' => $reference,
-                        'reason' => 'not_corroborated_by_reference',
-                        'suggested_at' => now()->toISOString(),
-                    ],
-                ],
-            ),
+        $this->processingLog->writeProcessingMetadata(static fn (array $metadata): array => [
+            ...$metadata,
+            'sermon_series_suggestion' => [
+                'series' => $series,
+                'reference' => $reference,
+                'reason' => 'not_corroborated_by_reference',
+                'suggested_at' => now()->toISOString(),
+            ],
         ]);
     }
 

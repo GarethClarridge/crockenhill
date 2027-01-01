@@ -389,4 +389,54 @@ class ScriptureReferenceResolverTest extends TestCase
             'blank' => ['', null],
         ];
     }
+
+    /** @param list<string> $expected */
+    #[DataProvider('typedPassages')]
+    public function test_it_reads_only_text_that_is_plainly_bible_passages(string $text, array $expected): void
+    {
+        $this->assertSame($expected, array_map(fn ($span): string => $span->reference, $this->resolver->spans($text)));
+    }
+
+    /** @return array<string, array{string, list<string>}> */
+    public static function typedPassages(): array
+    {
+        return [
+            'a chapter' => ['psalm 23', ['Psalm 23']],
+            'a whole chapter given by its verses' => ['Ps 23:1-6', ['Psalm 23']],
+            'verses' => ['John 10:11-18', ['John 10:11-18']],
+            'chapters' => ['Matthew 5-7', ['Matthew 5-7']],
+            'across a chapter break' => ['Isaiah 52:13-53:12', ['Isaiah 52:13-53:12']],
+            'several books' => ['Psalm 23; John 10', ['Psalm 23', 'John 10']],
+            'chapters of one book' => ['Psalm 23 and 24', ['Psalm 23', 'Psalm 24']],
+            'the same passage twice' => ['Psalm 23, Ps 23:1-6', ['Psalm 23']],
+            'a numbered book' => ['1 John 3', ['1 John 3']],
+            'a one-chapter book' => ['Jude 24-25', ['Jude 1:24-25']],
+            'a verse fragment' => ['John 3:16b, 17a', ['John 3:16b', 'John 3:17a']],
+            'a whole book by its chapters' => ['Jonah 1-4', ['Jonah 1-4']],
+            'a whole one-chapter book' => ['Jude 1-25', ['Jude 1:1-25']],
+            'a book alone' => ['Acts', []],
+            'a numbered book alone' => ['1 John', []],
+            'a book alone in a list' => ['Psalm 23, 1 John', []],
+            'a title that starts with a number' => ['10,000 Reasons', []],
+            'a title that ends with a number' => ['In Christ Alone 3', []],
+            'a licence number the parser reads as a packed verse' => ['1001001', []],
+            'a chapter that does not exist' => ['Psalm 151', []],
+            'a verse that does not exist' => ['Psalm 23:4-99', []],
+            'verse nought' => ['John 3:0', []],
+            'a range across books' => ['Genesis 1 - Exodus 2', []],
+            'one bad passage among good' => ['Psalm 23; Psalm 151', []],
+            'nothing' => ['  ', []],
+            'far too much' => [str_repeat('Psalm 23, ', 40).'Psalm 24', []],
+        ];
+    }
+
+    /** A link's own wording is its search address, so it must read back as the same verses. */
+    public function test_a_passages_wording_reads_back_as_the_same_verses(): void
+    {
+        foreach (self::typedPassages() as [$text]) {
+            foreach ($this->resolver->spans($text) as $span) {
+                $this->assertEquals([$span], $this->resolver->spans($span->reference));
+            }
+        }
+    }
 }

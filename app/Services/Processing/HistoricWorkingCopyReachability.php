@@ -12,11 +12,12 @@ use App\Models\SermonProcessingStep;
 use Illuminate\Database\Eloquent\Builder;
 
 /**
- * Identifies historic work that still has a reference to a run's working copies.
+ * Identifies work that still has a reference to a run's working copies.
  *
  * Cleanup and review-source reclamation must agree about this boundary. A queued,
  * running or retryable job can still need the source; a permanently failed nested
- * job is terminal and must be surfaced rather than deferred forever.
+ * job is terminal and must be surfaced rather than deferred forever. Only the import records nested
+ * jobs; the steps are read for every run.
  */
 final class HistoricWorkingCopyReachability
 {
@@ -25,10 +26,6 @@ final class HistoricWorkingCopyReachability
      */
     public function unsettledWork(MediaProcessingLog $processingLog): ?array
     {
-        if ($processingLog->historic_import_operation_id === null) {
-            return null;
-        }
-
         $prepareJobKey = 'prepare-section-publication-candidates-'.$processingLog->processing_id;
         $prepareJobType = 'App\\Jobs\\PrepareSectionPublicationCandidates';
 

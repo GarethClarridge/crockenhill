@@ -1,0 +1,123 @@
+{
+    "about": "Songs for songs:evaluate-scripture. Words are excerpts of hymns written before 1880, all in the public domain; never add words still in copyright. 'expected' passages must be found. 'also_allowed' passages are fair but not required. A song with no 'expected' passage only shares a theme with the Bible, so any other passage suggested for it is wrong.",
+    "songs": [
+        {
+            "title": "The Lord's my shepherd",
+            "lyrics": "The Lord's my shepherd, I'll not want;\nhe makes me down to lie\nin pastures green; he leadeth me\nthe quiet waters by.\nYea, though I walk in death's dark vale,\nyet will I fear none ill;\nfor thou art with me, and thy rod\nand staff me comfort still.\nMy table thou hast furnished\nin presence of my foes;\nmy head thou dost with oil anoint,\nand my cup overflows.",
+            "expected": [
+                "Psalm 23"
+            ],
+            "also_allowed": []
+        },
+        {
+            "title": "All people that on earth do dwell",
+            "lyrics": "All people that on earth do dwell,\nsing to the Lord with cheerful voice;\nhim serve with fear, his praise forth tell,\ncome ye before him and rejoice.\nThe Lord, ye know, is God indeed;\nwithout our aid he did us make;\nwe are his folk, he doth us feed,\nand for his sheep he doth us take.\nO enter then his gates with praise,\napproach with joy his courts unto.",
+            "expected": [
+                "Psalm 100"
+            ],
+            "also_allowed": []
+        },
+        {
+            "title": "O God, our help in ages past",
+            "lyrics": "O God, our help in ages past,\nour hope for years to come,\nour shelter from the stormy blast,\nand our eternal home.\nBefore the hills in order stood,\nor earth received her frame,\nfrom everlasting thou art God,\nto endless years the same.\nA thousand ages in thy sight\nare like an evening gone,\nshort as the watch that ends the night\nbefore the rising sun.",
+            "expected": [
+                "Psalm 90"
+            ],
+            "also_allowed": []
+        },
+        {
+            "title": "While shepherds watched their flocks by night",
+            "lyrics": "While shepherds watched their flocks by night,\nall seated on the ground,\nthe angel of the Lord came down,\nand glory shone around.\nFear not, said he, for mighty dread\nhad seized their troubled mind;\nglad tidings of great joy I bring\nto you and all mankind.\nTo you in David's town this day\nis born of David's line\na Saviour, who is Christ the Lord;\nand this shall be the sign.",
+            "expected": [
+                "Luke 2:8-14"
+            ],
+            "also_allowed": []
+        },
+        {
+            "title": "As pants the hart for cooling streams",
+            "lyrics": "As pants the hart for cooling streams\nwhen heated in the chase,\nso longs my soul, O God, for thee,\nand thy refreshing grace.\nFor thee, my God, the living God,\nmy thirsty soul doth pine;\nO when shall I behold thy face,\nthou Majesty divine?\nWhy restless, why cast down, my soul?\nHope still, and thou shalt sing.",
+            "expected": [
+                "Psalm 42"
+            ],
+            "also_allowed": [
+                "Psalm 43"
+            ]
+        },
+        {
+            "title": "Praise, my soul, the King of heaven",
+            "lyrics": "Praise, my soul, the King of heaven;\nto his feet thy tribute bring;\nransomed, healed, restored, forgiven,\nwho like thee his praise should sing?\nPraise him for his grace and favour\nto our fathers in distress;\npraise him still the same for ever,\nslow to chide, and swift to bless.\nFather-like, he tends and spares us;\nwell our feeble frame he knows.\nFrail as summer's flower we flourish;\nblows the wind and it is gone.",
+            "expected": [
+                "Psalm 103"
+            ],
+            "also_allowed": []
+        },
+        {
+            "title": "There were ninety and nine that safely lay",
+            "lyrics": "There were ninety and nine that safely lay\nin the shelter of the fold;\nbut one was out on the hills away,\nfar off from the gates of gold.\nLord, thou hast here thy ninety and nine;\nare they not enough for thee?\nBut the Shepherd made answer: One of mine\nhas wandered away from me.\nRejoice, I have found my sheep!",
+            "expected": [
+                "Luke 15:3-7"
+            ],
+            "also_allowed": [
+                "Matthew 18:12-14",
+                "John 10"
+            ]
+        },
+        {
+            "title": "Holy, holy, holy, Lord God almighty",
+            "lyrics": "Holy, holy, holy, Lord God almighty!\nEarly in the morning our song shall rise to thee.\nHoly, holy, holy! All the saints adore thee,\ncasting down their golden crowns around the glassy sea;\ncherubim and seraphim falling down before thee,\nwhich wert, and art, and evermore shalt be.",
+            "expected": [
+                "Revelation 4"
+            ],
+            "also_allowed": [
+                "Isaiah 6"
+            ]
+        },
+        {
+            "title": "When I survey the wondrous cross",
+            "lyrics": "When I survey the wondrous cross\non which the Prince of glory died,\nmy richest gain I count but loss,\nand pour contempt on all my pride.\nForbid it, Lord, that I should boast\nsave in the death of Christ my God;\nall the vain things that charm me most,\nI sacrifice them to his blood.",
+            "expected": [
+                "Galatians 6:14"
+            ],
+            "also_allowed": [
+                "Philippians 3",
+                "Matthew 27",
+                "Mark 15",
+                "Luke 23",
+                "John 19"
+            ]
+        },
+        {
+            "title": "What a friend we have in Jesus",
+            "lyrics": "What a friend we have in Jesus,\nall our sins and griefs to bear!\nWhat a privilege to carry\neverything to God in prayer!\nO what peace we often forfeit,\nO what needless pain we bear,\nall because we do not carry\neverything to God in prayer!",
+            "expected": [],
+            "also_allowed": []
+        },
+        {
+            "title": "Blest be the tie that binds",
+            "lyrics": "Blest be the tie that binds\nour hearts in Christian love;\nthe fellowship of kindred minds\nis like to that above.\nWhen we asunder part,\nit gives us inward pain;\nbut we shall still be joined in heart,\nand hope to meet again.",
+            "expected": [],
+            "also_allowed": []
+        },
+        {
+            "title": "For the beauty of the earth",
+            "lyrics": "For the beauty of the earth,\nfor the beauty of the skies,\nfor the love which from our birth\nover and around us lies,\nLord of all, to thee we raise\nthis our grateful hymn of praise.\nFor the joy of human love,\nbrother, sister, parent, child.",
+            "expected": [],
+            "also_allowed": []
+        },
+        {
+            "title": "I need thee every hour",
+            "lyrics": "I need thee every hour,\nmost gracious Lord;\nno tender voice like thine\ncan peace afford.\nI need thee, O I need thee,\nevery hour I need thee;\nO bless me now, my Saviour;\nI come to thee.",
+            "expected": [],
+            "also_allowed": []
+        },
+        {
+            "title": "Jesus, keep me near the cross",
+            "lyrics": "Jesus, keep me near the cross;\nthere a precious fountain,\nfree to all, a healing stream,\nflows from Calvary's mountain.\nIn the cross, in the cross,\nbe my glory ever,\ntill my raptured soul shall find\nrest beyond the river.",
+            "expected": [],
+            "also_allowed": [
+                "Galatians 6:14",
+                "Zechariah 13:1"
+            ]
+        }
+    ]
+}
