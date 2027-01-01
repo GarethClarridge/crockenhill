@@ -236,6 +236,70 @@ class RotaCalendarTest extends TestCase
     }
 
     #[Test]
+    #[DataProvider('unclearTitles')]
+    public function an_unclear_title_says_nothing_and_gives_no_rota_warning(string $title): void
+    {
+        foreach (['morning', 'evening'] as $index => $service) {
+            $this->event('2027-03-21', $service);
+            $event = $this->event(self::SUNDAY, $service, ['title' => sprintf($title, ucfirst($service))]);
+            $on = RotaServicePlan::factory()->on(self::SUNDAY)->create(['service' => $service, 'not_held_here' => false]);
+
+            $this->assertSame(CalendarServiceStatus::Unknown, $this->read()[$index]);
+            $this->assertSame([], $this->warnings($on));
+
+            $event->update(['title' => ucfirst($service).' service']);
+            $this->assertSame(CalendarServiceStatus::AtChurch, $this->read()[$index]);
+        }
+    }
+
+    /** @return array<string, array{string}> */
+    public static function unclearTitles(): array
+    {
+        return [
+            'asked' => ['%s service cancelled?'],
+            'denied' => ['%s service not cancelled'],
+            'part of it' => ['%s service - lunch cancelled'],
+            'denied first' => ['No, the %s service is on'],
+            'denied another way' => ['%s service is on, no service cancelled'],
+        ];
+    }
+
+    #[Test]
+    #[DataProvider('cancelledTitles')]
+    public function a_plain_cancellation_is_understood(string $title): void
+    {
+        $this->event(self::SUNDAY, 'evening', ['google_event_id' => 'abc_20270314T183000Z', 'title' => $title]);
+
+        $this->assertSame(CalendarServiceStatus::NotHeld, $this->read()[1]);
+    }
+
+    /** @return array<string, array{string}> */
+    public static function cancelledTitles(): array
+    {
+        return [
+            'no evening service' => ['No evening service'],
+            'no service' => ['NO SERVICE tonight'],
+            'no Sunday service' => ['No Sunday evening service this week'],
+            'dated' => ['No evening service on 14th March'],
+            'cancelled' => ['Sunday evening service - CANCELLED'],
+            'cancelled for a reason' => ['Evening service cancelled due to snow'],
+            'American spelling' => ['Canceled: evening service'],
+            'both services' => ['Morning and evening services cancelled'],
+        ];
+    }
+
+    #[Test]
+    public function an_unclear_later_service_does_not_show_that_services_carry_on(): void
+    {
+        $this->event(self::SUNDAY, 'morning');
+        $later = $this->event('2027-03-21', 'evening', ['title' => 'Evening service cancelled?']);
+        $this->assertSame(CalendarServiceStatus::Unknown, $this->read()[1]);
+
+        $later->update(['title' => 'Evening service']);
+        $this->assertSame(CalendarServiceStatus::NotHeld, $this->read()[1]);
+    }
+
+    #[Test]
     public function the_december_2026_carol_services_and_missing_evening_are_read_correctly(): void
     {
         $this->travelTo(CarbonImmutable::parse('2026-12-10 12:00', 'Europe/London'));
