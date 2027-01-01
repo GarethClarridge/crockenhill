@@ -13,7 +13,7 @@
     :slug="$slug ?? null"
     :links="$links ?? []"
 >
-    @if ($page->isFindUsPage())
+    @if ($page?->isFindUsPage())
         @include('pages.partials.visit-address')
     @endif
 
