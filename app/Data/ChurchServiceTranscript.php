@@ -19,8 +19,6 @@ final readonly class ChurchServiceTranscript extends JsonData
 
     public const SOURCE_MOCK = 'mock';
 
-    public const SOURCE_SIDECAR = 'sidecar';
-
     /**
      * @param  list<array{start: float, end: float, text: string}>  $cues  Ordered by start time
      * @param  float  $duration  Total recording duration in seconds

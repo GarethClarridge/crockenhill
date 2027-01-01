@@ -266,23 +266,4 @@ class LivestreamSegment extends Model
             'segment_order' => ['nullable', 'integer', 'min:0', 'max:2147483647'],
         ];
     }
-
-    /**
-     * @return array<string, float|int>
-     */
-    public static function getSegmentsSummary(int $processingLogId): array
-    {
-        $segments = static::query()->where('media_processing_log_id', $processingLogId)->get();
-
-        return [
-            'total_segments' => $segments->count(),
-            'speech_segments' => $segments->where('classification', LivestreamSegmentClassification::Speech)->count(),
-            'song_segments' => $segments->where('classification', LivestreamSegmentClassification::Song)->count(),
-            'silence_segments' => $segments->where('classification', LivestreamSegmentClassification::Silence)->count(),
-            'total_duration' => $segments->sum('duration'),
-            'speech_duration' => $segments->where('classification', LivestreamSegmentClassification::Speech)->sum('duration'),
-            'song_duration' => $segments->where('classification', LivestreamSegmentClassification::Song)->sum('duration'),
-            'longest_speech_duration' => $segments->where('classification', LivestreamSegmentClassification::Speech)->max('duration'),
-        ];
-    }
 }

@@ -181,18 +181,6 @@ class SermonExposurePolicy
     }
 
     /**
-     * Determine if a sermon should be indexed by search engines via the sitemap.
-     */
-    public function shouldIncludeInSitemap(Sermon $sermon): bool
-    {
-        if (! $this->isWholeContentPublic($sermon)) {
-            return false;
-        }
-
-        return $this->isTypePublic($sermon->content_type);
-    }
-
-    /**
      * Generate the absolute public URL for a talk: its dated page, whatever its type.
      */
     public function publicUrl(Sermon $sermon): string

@@ -57,8 +57,8 @@ class GenerateThumbnailJobTest extends TestCase
         $job = new GenerateThumbnail($log);
 
         $this->assertInstanceOf(GenerateThumbnail::class, $job);
-        $this->assertSame($sermon->id, $job->getSermonId());
-        $this->assertSame('sermons/1/video.mp4', $job->getVideoPath());
+        $this->assertContains('sermon:'.$sermon->id, $job->tags());
+        $this->assertSame('sermons/1/video.mp4', (new \ReflectionProperty($job, 'videoPath'))->getValue($job));
     }
 
     #[Test]

@@ -72,11 +72,7 @@ class OosProductionShapedSourceTest extends TestCase
     {
         $source = OosEmailSourceDocument::fromContext('Order of service', self::NoisyBody, '2026-08-02');
 
-        $lines = [];
-
-        foreach ($source->lineIds() as $lineId) {
-            $lines[$lineId] = $source->exactLine($lineId);
-        }
+        $lines = array_column($source->semanticLineRecords(), 'exact_text', 'line_id');
 
         $this->assertNotEmpty($lines);
 
@@ -108,7 +104,7 @@ class OosProductionShapedSourceTest extends TestCase
 
         foreach ($source->lineIds() as $lineId) {
             $this->assertTrue($source->hasLine($lineId));
-            $this->assertNotNull($source->exactLine($lineId));
+            $this->assertArrayHasKey($lineId, $lines);
         }
     }
 

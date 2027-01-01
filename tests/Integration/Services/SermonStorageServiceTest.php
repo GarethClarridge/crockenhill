@@ -67,7 +67,7 @@ class SermonStorageServiceTest extends TestCase
     {
         Config::set('media-processing.storage.sermon_disk', 'do_spaces');
         Config::set('filesystems.disks.do_spaces.cdn_endpoint', 'https://cdn.example.com');
-        $this->service->clearInternalCaches();
+        $this->service = new SermonStorageService;
 
         $sermon = Sermon::factory()->create([
             'audio_file_path' => 'sermons/cdn-test.mp3',
@@ -208,7 +208,7 @@ class SermonStorageServiceTest extends TestCase
         Storage::fake('historic_staging');
         Config::set('media-processing.storage.historic_staging_disk', 'historic_staging');
         Config::set('media-processing.storage.sermon_disk', 'historic_staging');
-        $this->service->clearInternalCaches();
+        $this->service = new SermonStorageService;
 
         $sermon = Sermon::factory()->create([
             'video_file_path' => 'sermons/1/video.mp4',
@@ -245,7 +245,7 @@ class SermonStorageServiceTest extends TestCase
     public function delivery_urls_are_absent_when_the_rows_own_asset_disk_is_historic_staging(): void
     {
         Config::set('media-processing.storage.historic_staging_disk', 'historic_staging');
-        $this->service->clearInternalCaches();
+        $this->service = new SermonStorageService;
 
         $sermon = Sermon::factory()->withAudio()->withVideo()->create([
             'asset_disk' => 'historic_staging',
@@ -277,7 +277,7 @@ class SermonStorageServiceTest extends TestCase
         Config::set('media-processing.storage.historic_staging_disk', 'historic_staging');
         Config::set('media-processing.storage.sermon_disk', 'historic_staging');
         Config::set('thumbnail-generation.storage.disk', 'historic_staging');
-        $this->service->clearInternalCaches();
+        $this->service = new SermonStorageService;
     }
 
     #[Test]
@@ -285,7 +285,7 @@ class SermonStorageServiceTest extends TestCase
     {
         Config::set('media-processing.storage.sermon_disk', 'do_spaces');
         Config::set('filesystems.disks.do_spaces.cdn_endpoint', 'https://cdn.example.com');
-        $this->service->clearInternalCaches();
+        $this->service = new SermonStorageService;
 
         $sermon = Sermon::factory()->create([
             'video_file_path' => 'sermons/1/video.mp4',
@@ -311,7 +311,7 @@ class SermonStorageServiceTest extends TestCase
     {
         Storage::fake('thumb_disk');
         Config::set('thumbnail-generation.storage.disk', 'thumb_disk');
-        $this->service->clearInternalCaches();
+        $this->service = new SermonStorageService;
 
         $sermon = Sermon::factory()->create([
             'thumbnail_file_path' => 'thumbnails/sermon-1.jpg',
@@ -328,7 +328,7 @@ class SermonStorageServiceTest extends TestCase
     {
         Config::set('thumbnail-generation.storage.disk', 'do_spaces');
         Config::set('filesystems.disks.do_spaces.cdn_endpoint', 'https://cdn.example.com');
-        $this->service->clearInternalCaches();
+        $this->service = new SermonStorageService;
 
         $sermon = Sermon::factory()->create([
             'thumbnail_file_path' => 'sermons/thumbnails/sermon-1.jpg',
@@ -354,7 +354,7 @@ class SermonStorageServiceTest extends TestCase
     {
         Config::set('thumbnail-generation.storage.disk', 'do_spaces');
         Config::set('filesystems.disks.do_spaces.cdn_endpoint', 'https://cdn.example.com');
-        $this->service->clearInternalCaches();
+        $this->service = new SermonStorageService;
 
         $sermon = Sermon::factory()->make([
             'thumbnail_metadata' => [

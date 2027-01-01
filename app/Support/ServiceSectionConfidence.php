@@ -40,11 +40,6 @@ final class ServiceSectionConfidence
         return round(max(0.0, min(1.0, $confidence)), 3);
     }
 
-    public static function increase(float $confidence, float $delta): float
-    {
-        return self::clamp($confidence + $delta);
-    }
-
     public static function decrease(float $confidence, float $delta): float
     {
         return self::clamp($confidence - $delta);

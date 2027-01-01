@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Models;
 
-use App\Enums\ProcessingStatus;
 use App\Models\MediaProcessingLog;
 use App\Models\Sermon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -69,98 +68,5 @@ class SermonProcessingScopesTest extends TestCase
         $this->assertFalse($results->contains($automatedByTranscript));
         $this->assertFalse($results->contains($automatedByLog));
         $this->assertTrue($results->contains($manual));
-    }
-
-    #[Test]
-    public function scope_processing_completed_filters_correctly(): void
-    {
-        /** @var Sermon $completed */
-        $completed = Sermon::factory()->create();
-        MediaProcessingLog::factory()->create([
-            'sermon_id' => $completed->id,
-            'status' => ProcessingStatus::Completed,
-        ]);
-
-        /** @var Sermon $processing */
-        $processing = Sermon::factory()->create();
-        MediaProcessingLog::factory()->create([
-            'sermon_id' => $processing->id,
-            'status' => ProcessingStatus::Processing,
-        ]);
-
-        /** @var Sermon $failed */
-        $failed = Sermon::factory()->create();
-        MediaProcessingLog::factory()->create([
-            'sermon_id' => $failed->id,
-            'status' => ProcessingStatus::Failed,
-        ]);
-
-        $results = Sermon::processingCompleted()->get();
-
-        $this->assertTrue($results->contains($completed));
-        $this->assertFalse($results->contains($processing));
-        $this->assertFalse($results->contains($failed));
-    }
-
-    #[Test]
-    public function scope_processing_failed_filters_correctly(): void
-    {
-        /** @var Sermon $completed */
-        $completed = Sermon::factory()->create();
-        MediaProcessingLog::factory()->create([
-            'sermon_id' => $completed->id,
-            'status' => ProcessingStatus::Completed,
-        ]);
-
-        /** @var Sermon $processing */
-        $processing = Sermon::factory()->create();
-        MediaProcessingLog::factory()->create([
-            'sermon_id' => $processing->id,
-            'status' => ProcessingStatus::Processing,
-        ]);
-
-        /** @var Sermon $failed */
-        $failed = Sermon::factory()->create();
-        MediaProcessingLog::factory()->create([
-            'sermon_id' => $failed->id,
-            'status' => ProcessingStatus::Failed,
-        ]);
-
-        $results = Sermon::processingFailed()->get();
-
-        $this->assertFalse($results->contains($completed));
-        $this->assertFalse($results->contains($processing));
-        $this->assertTrue($results->contains($failed));
-    }
-
-    #[Test]
-    public function scope_processing_in_progress_filters_correctly(): void
-    {
-        /** @var Sermon $completed */
-        $completed = Sermon::factory()->create();
-        MediaProcessingLog::factory()->create([
-            'sermon_id' => $completed->id,
-            'status' => ProcessingStatus::Completed,
-        ]);
-
-        /** @var Sermon $processing */
-        $processing = Sermon::factory()->create();
-        MediaProcessingLog::factory()->create([
-            'sermon_id' => $processing->id,
-            'status' => ProcessingStatus::Processing,
-        ]);
-
-        /** @var Sermon $failed */
-        $failed = Sermon::factory()->create();
-        MediaProcessingLog::factory()->create([
-            'sermon_id' => $failed->id,
-            'status' => ProcessingStatus::Failed,
-        ]);
-
-        $results = Sermon::processingInProgress()->get();
-
-        $this->assertFalse($results->contains($completed));
-        $this->assertTrue($results->contains($processing));
-        $this->assertFalse($results->contains($failed));
     }
 }

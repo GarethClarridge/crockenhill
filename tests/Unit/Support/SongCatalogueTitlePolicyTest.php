@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Tests\Unit\Support;
 
-use App\Enums\ServiceSectionSongMatchType;
 use App\Services\ChurchService\Structure\ServiceStructureValidator;
 use App\Support\SongCatalogueTitlePolicy;
 use PHPUnit\Framework\Attributes\Test;
@@ -16,20 +15,12 @@ class SongCatalogueTitlePolicyTest extends TestCase
     public function a_confident_match_with_no_flags_writes_the_catalogue_title(): void
     {
         $this->assertTrue(SongCatalogueTitlePolicy::writesCatalogueTitle(0.95, []));
-        $this->assertSame(
-            ServiceSectionSongMatchType::Confirmed,
-            SongCatalogueTitlePolicy::matchTypeFor(0.95, []),
-        );
     }
 
     #[Test]
     public function a_match_below_the_threshold_stays_inferred(): void
     {
         $this->assertFalse(SongCatalogueTitlePolicy::writesCatalogueTitle(0.5, []));
-        $this->assertSame(
-            ServiceSectionSongMatchType::Inferred,
-            SongCatalogueTitlePolicy::matchTypeFor(0.5, []),
-        );
     }
 
     /**
@@ -41,10 +32,6 @@ class SongCatalogueTitlePolicyTest extends TestCase
     public function a_projected_match_a_second_source_agrees_with_needs_no_confidence_floor(): void
     {
         $this->assertTrue(SongCatalogueTitlePolicy::writesCatalogueTitle(0.6, [], ['sung', 'projected']));
-        $this->assertSame(
-            ServiceSectionSongMatchType::Confirmed,
-            SongCatalogueTitlePolicy::matchTypeFor(0.6, [], ['heard', 'projected']),
-        );
     }
 
     #[Test]
@@ -84,14 +71,6 @@ class SongCatalogueTitlePolicyTest extends TestCase
                 ),
                 "confidence {$confidence} must not defeat a marker mismatch",
             );
-
-            $this->assertSame(
-                ServiceSectionSongMatchType::Inferred,
-                SongCatalogueTitlePolicy::matchTypeFor(
-                    $confidence,
-                    [ServiceStructureValidator::FLAG_SONG_TITLE_MARKER_MISMATCH],
-                ),
-            );
         }
     }
 
@@ -106,7 +85,6 @@ class SongCatalogueTitlePolicyTest extends TestCase
         $flags = [SongCatalogueTitlePolicy::FLAG_IDENTITY_CONTRADICTED_BY_LYRICS];
 
         $this->assertFalse(SongCatalogueTitlePolicy::writesCatalogueTitle(1.0, $flags));
-        $this->assertSame(ServiceSectionSongMatchType::Inferred, SongCatalogueTitlePolicy::matchTypeFor(1.0, $flags));
     }
 
     #[Test]
@@ -122,9 +100,5 @@ class SongCatalogueTitlePolicyTest extends TestCase
     public function a_missing_confidence_is_never_confirmed(): void
     {
         $this->assertFalse(SongCatalogueTitlePolicy::writesCatalogueTitle(null, []));
-        $this->assertSame(
-            ServiceSectionSongMatchType::Inferred,
-            SongCatalogueTitlePolicy::matchTypeFor(null, []),
-        );
     }
 }

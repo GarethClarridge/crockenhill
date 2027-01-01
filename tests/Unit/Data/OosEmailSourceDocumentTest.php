@@ -21,7 +21,7 @@ class OosEmailSourceDocumentTest extends TestCase
 
         $this->assertSame([1, 3, 4, 5], $document->lineIds());
         $this->assertSame('Morning Service', $document->line(1));
-        $this->assertSame('  Morning Service  ', $document->exactLine(1));
+        $this->assertSame('  Morning Service  ', $document->semanticLineRecords()[0]['exact_text']);
         $this->assertTrue($document->semanticLineRecords()[0]['following_blank']);
         $this->assertTrue($document->semanticLineRecords()[1]['preceding_blank']);
         $this->assertSame(1, $document->semanticLineRecords()[1]['forwarded_depth']);

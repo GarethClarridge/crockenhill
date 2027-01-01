@@ -32,9 +32,6 @@ class UnifiedMediaProcessingTest extends TestCase
             $mock->shouldReceive('analyzeSegments')->andReturn([
                 ['start_time' => 300, 'end_time' => 2100, 'is_sermon_candidate' => true],
             ]);
-            $mock->shouldReceive('extractSegment')->andReturn(
-                UploadedFile::fake()->create('extracted.mp4', 25000, 'video/mp4')
-            );
         });
 
         // Mock the UnifiedMediaProcessor to avoid FFmpeg and actual processing

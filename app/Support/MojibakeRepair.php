@@ -54,9 +54,4 @@ final class MojibakeRepair
 
         return $decoded;
     }
-
-    public static function repairNullable(?string $text): ?string
-    {
-        return $text === null ? null : self::repair($text);
-    }
 }

@@ -266,8 +266,8 @@ class ThumbnailDataTest extends TestCase
         $this->assertTrue($result->success);
         $this->assertTrue($result->isSuccess());
         $this->assertFalse($result->isFailed());
-        $this->assertSame('thumbs/output.webp', $result->getThumbnailPath());
-        $this->assertSame(['size' => 1024], $result->getMetadata());
+        $this->assertSame('thumbs/output.webp', $result->thumbnailPath);
+        $this->assertSame(['size' => 1024], $result->metadata);
     }
 
     #[Test]
@@ -278,7 +278,7 @@ class ThumbnailDataTest extends TestCase
         $this->assertFalse($result->success);
         $this->assertFalse($result->isSuccess());
         $this->assertTrue($result->isFailed());
-        $this->assertNull($result->getThumbnailPath());
+        $this->assertNull($result->thumbnailPath);
         $this->assertSame('FFmpeg not found', $result->getErrorMessage());
     }
 
@@ -290,15 +290,5 @@ class ThumbnailDataTest extends TestCase
         $this->assertFalse($result->success);
         $this->assertTrue($result->isSkipped());
         $this->assertSame('No video track', $result->getErrorMessage());
-    }
-
-    #[Test]
-    public function thumbnail_result_get_metadata_value_returns_default_for_missing_key(): void
-    {
-        $result = ThumbnailResult::success('path.webp', ['width' => 1920]);
-
-        $this->assertSame(1920, $result->getMetadataValue('width'));
-        $this->assertNull($result->getMetadataValue('height'));
-        $this->assertSame('default', $result->getMetadataValue('height', 'default'));
     }
 }

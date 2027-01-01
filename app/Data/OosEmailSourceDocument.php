@@ -112,11 +112,6 @@ readonly class OosEmailSourceDocument
         return $this->lines[$lineId] ?? null;
     }
 
-    public function exactLine(int $lineId): ?string
-    {
-        return $this->semanticLines[$lineId]['exact_text'] ?? null;
-    }
-
     /**
      * @return list<array{line_id:int,physical_position:int,text:string,exact_text:string,preceding_blank:bool,following_blank:bool,forwarded_depth:int,marker:?string}>
      */
@@ -201,15 +196,6 @@ readonly class OosEmailSourceDocument
         }
 
         return true;
-    }
-
-    public function promptBody(): string
-    {
-        return implode("\n", array_map(
-            fn (int $lineId, string $line): string => sprintf('[L%03d] %s', $lineId, $line),
-            array_keys($this->lines),
-            array_values($this->lines),
-        ));
     }
 
     public function semanticPromptBody(): string

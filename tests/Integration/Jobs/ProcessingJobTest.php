@@ -46,14 +46,14 @@ class ProcessingJobTest extends TestCase
 
         $job = new class extends ProcessingJob
         {
-            public function checkCancelled(): bool
+            public function checkCancelled(string $processingId): bool
             {
+                $this->initializeStepLogging($processingId);
+
                 return $this->isCancelled();
             }
         };
-        $job->setProcessingId($log->processing_id);
-
-        $this->assertTrue($job->checkCancelled());
+        $this->assertTrue($job->checkCancelled($log->processing_id));
     }
 
     #[Test]
@@ -69,14 +69,14 @@ class ProcessingJobTest extends TestCase
 
         $job = new class extends ProcessingJob
         {
-            public function checkCancelled(): bool
+            public function checkCancelled(string $processingId): bool
             {
+                $this->initializeStepLogging($processingId);
+
                 return $this->isCancelled();
             }
         };
-        $job->setProcessingId($log->processing_id);
-
-        $this->assertFalse($job->checkCancelled());
+        $this->assertFalse($job->checkCancelled($log->processing_id));
     }
 
     #[Test]
@@ -88,14 +88,14 @@ class ProcessingJobTest extends TestCase
 
         $job = new class extends ProcessingJob
         {
-            public function checkCancelled(): bool
+            public function checkCancelled(string $processingId): bool
             {
+                $this->initializeStepLogging($processingId);
+
                 return $this->isCancelled();
             }
         };
-        $job->setProcessingId($log->processing_id);
-
-        $this->assertFalse($job->checkCancelled());
+        $this->assertFalse($job->checkCancelled($log->processing_id));
     }
 
     /**

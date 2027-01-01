@@ -111,7 +111,7 @@ class VideoExtractionSmartCutTest extends TestCase
     #[Test]
     public function joined_spans_keep_picture_and_sound_together_across_the_join(): void
     {
-        $relativePath = $this->service->extractConcatenatedSegmentAsFile($this->closedGopSource(), [
+        $relativePath = $this->cutVideo($this->closedGopSource(), [
             ['start_time' => 12.3, 'end_time' => 20.7],
             ['start_time' => 27.1, 'end_time' => 33.9],
         ]);
@@ -197,7 +197,7 @@ class VideoExtractionSmartCutTest extends TestCase
     #[Test]
     public function joined_spans_of_a_source_without_b_frames_step_one_frame_at_a_time_across_every_join(): void
     {
-        $relativePath = $this->service->extractConcatenatedSegmentAsFile($this->livestreamLikeSource(), [
+        $relativePath = $this->cutVideo($this->livestreamLikeSource(), [
             ['start_time' => 12.3, 'end_time' => 20.7],
             ['start_time' => 27.1, 'end_time' => 33.9],
         ]);
@@ -215,7 +215,7 @@ class VideoExtractionSmartCutTest extends TestCase
         $this->assertArrayNotHasKey('duration', json_decode($probe->getOutput(), true)['format']);
         $duration = app(SourceAwareMediaTimingChecker::class)->duration($source);
         $this->assertGreaterThanOrEqual(3.0, $duration);
-        $path = $this->service->extractSegmentAsFile($source, (object) ['start_time' => 0.0, 'end_time' => $duration]);
+        $path = $this->cutVideo($source, [['start_time' => 0.0, 'end_time' => $duration]]);
         $this->assertFramesStepEvenly(Storage::disk('local')->path($path));
     }
 
@@ -227,7 +227,7 @@ class VideoExtractionSmartCutTest extends TestCase
             ['start_time' => 0.13, 'end_time' => 8.337],
             ['start_time' => 12.17, 'end_time' => 20.037],
         ];
-        $this->assertEventsTogether(Storage::disk('local')->path($this->service->extractConcatenatedSegmentAsFile($source, $segments)));
+        $this->assertEventsTogether(Storage::disk('local')->path($this->cutVideo($source, $segments)));
 
         foreach (AudioProfile::cases() as $profile) {
             $treated = $this->service->extractMedia($source, $segments, $profile);
@@ -404,7 +404,7 @@ class VideoExtractionSmartCutTest extends TestCase
 
     private function cut(string $source, float $start, float $end): string
     {
-        $relativePath = $this->service->extractSegmentAsFile($source, (object) ['start_time' => $start, 'end_time' => $end]);
+        $relativePath = $this->cutVideo($source, [['start_time' => $start, 'end_time' => $end]]);
 
         return Storage::disk('local')->path($relativePath);
     }
@@ -631,5 +631,13 @@ class VideoExtractionSmartCutTest extends TestCase
         rename($partial, $path);
 
         return $path;
+    }
+
+    /**
+     * @param  list<array{start_time: float, end_time: float}>  $segments
+     */
+    private function cutVideo(string $inputPath, array $segments, ?float $audioFadeOut = null): string
+    {
+        return $this->service->extractMedia($inputPath, $segments, null, audioFadeOut: $audioFadeOut)->requireVideoPath();
     }
 }

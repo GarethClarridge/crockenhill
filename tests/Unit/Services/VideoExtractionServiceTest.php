@@ -108,9 +108,9 @@ class VideoExtractionServiceTest extends TestCase
     {
         $this->stubFfmpegAndFfprobe(2_600_000);
 
-        $relativePath = $this->service->extractSegmentAsFile(
+        $relativePath = $this->cutVideo(
             '/tmp/input.mp4',
-            (object) ['start_time' => 1.0, 'end_time' => 5.0]
+            [['start_time' => 1.0, 'end_time' => 5.0]]
         );
 
         // Regression: the existence check used to pass the absolute path to
@@ -216,9 +216,9 @@ PHP;
     {
         $argvLog = $this->stubFfmpegAndFfprobe(2_600_000); // 2.6 Mbps - a current-era upload
 
-        $relativePath = $this->service->extractSegmentAsFile(
+        $relativePath = $this->cutVideo(
             '/tmp/input.mp4',
-            (object) ['start_time' => 1.0, 'end_time' => 5.0]
+            [['start_time' => 1.0, 'end_time' => 5.0]]
         );
 
         $argv = file_get_contents($argvLog);
@@ -233,9 +233,9 @@ PHP;
         Config::set('media-processing.video_extraction.reencode_crf', 23);
         $argvLog = $this->stubFfmpegAndFfprobe(21_800_000); // 21.8 Mbps - camera-original
 
-        $relativePath = $this->service->extractSegmentAsFile(
+        $relativePath = $this->cutVideo(
             '/tmp/input.mp4',
-            (object) ['start_time' => 1.0, 'end_time' => 5.0]
+            [['start_time' => 1.0, 'end_time' => 5.0]]
         );
 
         $argv = file_get_contents($argvLog);
@@ -251,9 +251,9 @@ PHP;
         Config::set('media-processing.video_extraction.reencode_above_mbps', 0.0);
         $argvLog = $this->stubFfmpegAndFfprobe(48_900_000); // the heaviest source in the corpus
 
-        $this->service->extractSegmentAsFile(
+        $this->cutVideo(
             '/tmp/input.mp4',
-            (object) ['start_time' => 1.0, 'end_time' => 5.0]
+            [['start_time' => 1.0, 'end_time' => 5.0]]
         );
 
         $this->assertStringContainsString('libx264', file_get_contents($argvLog));
@@ -274,9 +274,9 @@ PHP;
 
         $this->expectException(VideoProcessingException::class);
         $this->expectExceptionMessage('cannot be probed');
-        $this->service->extractSegmentAsFile(
+        $this->cutVideo(
             '/tmp/input.mp4',
-            (object) ['start_time' => 1.0, 'end_time' => 5.0]
+            [['start_time' => 1.0, 'end_time' => 5.0]]
         );
 
     }
@@ -289,9 +289,9 @@ PHP;
         $this->service = new VideoExtractionService(app(AudioCompressionService::class), $this->storageHelper);
         $this->stubFfmpegAndFfprobe(21_800_000);
 
-        $relativePath = $this->service->extractSegmentAsFile(
+        $relativePath = $this->cutVideo(
             '/tmp/input.mp4',
-            (object) ['start_time' => 1.0, 'end_time' => 5.0]
+            [['start_time' => 1.0, 'end_time' => 5.0]]
         );
 
         // Regression: the re-encode branch wrote to storage_path('app/temp') and
@@ -313,9 +313,9 @@ PHP;
         // error and is then unplayable in Safari and every iOS browser.
         $argvLog = $this->stubFfmpegAndFfprobe(0, videoCodec: 'vp9');
 
-        $relativePath = $this->service->extractSegmentAsFile(
+        $relativePath = $this->cutVideo(
             '/tmp/input.webm',
-            (object) ['start_time' => 1.0, 'end_time' => 5.0]
+            [['start_time' => 1.0, 'end_time' => 5.0]]
         );
 
         $argv = file_get_contents($argvLog);
@@ -329,9 +329,9 @@ PHP;
     {
         $argvLog = $this->stubFfmpegAndFfprobe(1_000_000, videoCodec: 'vp9');
 
-        $this->service->extractSegmentAsFile(
+        $this->cutVideo(
             '/tmp/input.webm',
-            (object) ['start_time' => 1.0, 'end_time' => 5.0]
+            [['start_time' => 1.0, 'end_time' => 5.0]]
         );
 
         $this->assertStringContainsString('libx264', file_get_contents($argvLog));
@@ -342,9 +342,9 @@ PHP;
     {
         $argvLog = $this->stubFfmpegAndFfprobe(2_600_000, videoCodec: '');
 
-        $this->service->extractSegmentAsFile(
+        $this->cutVideo(
             '/tmp/input.mp4',
-            (object) ['start_time' => 1.0, 'end_time' => 5.0]
+            [['start_time' => 1.0, 'end_time' => 5.0]]
         );
 
         $this->assertStringContainsString('libx264', file_get_contents($argvLog));
@@ -355,9 +355,9 @@ PHP;
     {
 
         $reencodeLog = $this->stubFfmpegAndFfprobe(0, videoCodec: 'vp9');
-        $this->service->extractSegmentAsFile(
+        $this->cutVideo(
             '/tmp/input.webm',
-            (object) ['start_time' => 900.0, 'end_time' => 1200.0]
+            [['start_time' => 900.0, 'end_time' => 1200.0]]
         );
         $reencodeArgv = file_get_contents($reencodeLog);
 
@@ -369,9 +369,9 @@ PHP;
         );
 
         $copyLog = $this->stubFfmpegAndFfprobe(2_600_000);
-        $this->service->extractSegmentAsFile(
+        $this->cutVideo(
             '/tmp/input.mp4',
-            (object) ['start_time' => 900.0, 'end_time' => 1200.0]
+            [['start_time' => 900.0, 'end_time' => 1200.0]]
         );
         $copyArgv = file_get_contents($copyLog);
 
@@ -384,9 +384,9 @@ PHP;
     {
         $argvLog = $this->stubFfmpegAndFfprobe(2_600_000);
 
-        $this->service->extractSegmentAsFile(
+        $this->cutVideo(
             '/tmp/input.mp4',
-            (object) ['start_time' => 2400.0, 'end_time' => 2700.0]
+            [['start_time' => 2400.0, 'end_time' => 2700.0]]
         );
 
         // Verified byte-identical against the single-output-seek form on three
@@ -403,9 +403,9 @@ PHP;
     {
         $argvLog = $this->stubFfmpegAndFfprobe(2_600_000);
 
-        $this->service->extractSegmentAsFile(
+        $this->cutVideo(
             '/tmp/input.mp4',
-            (object) ['start_time' => 12.0, 'end_time' => 40.0]
+            [['start_time' => 12.0, 'end_time' => 40.0]]
         );
 
         // There is no prefix worth skipping this close to the start, and a coarse
@@ -420,9 +420,9 @@ PHP;
         Config::set('media-processing.video_extraction.copy_seek_prefix_seconds', 0.0);
         $argvLog = $this->stubFfmpegAndFfprobe(2_600_000);
 
-        $this->service->extractSegmentAsFile(
+        $this->cutVideo(
             '/tmp/input.mp4',
-            (object) ['start_time' => 900.0, 'end_time' => 1200.0]
+            [['start_time' => 900.0, 'end_time' => 1200.0]]
         );
 
         $argv = file_get_contents($argvLog);
@@ -434,9 +434,9 @@ PHP;
     {
         $argvLog = $this->stubFfmpegAndFfprobe(2_600_000);
 
-        $this->service->extractSegmentAsFile(
+        $this->cutVideo(
             '/tmp/input.mp4',
-            (object) ['start_time' => 900.0, 'end_time' => 1200.0]
+            [['start_time' => 900.0, 'end_time' => 1200.0]]
         );
 
         $argv = file_get_contents($argvLog);
@@ -452,7 +452,7 @@ PHP;
     {
         $argvLog = $this->stubFfmpegAndFfprobe(2_600_000);
 
-        $this->service->extractSegmentAsFile('/tmp/input.mp4', (object) ['start_time' => 900.0, 'end_time' => 1200.0], audioFadeOut: 2.5);
+        $this->cutVideo('/tmp/input.mp4', [['start_time' => 900.0, 'end_time' => 1200.0]], audioFadeOut: 2.5);
 
         $argv = file_get_contents($argvLog);
         $this->assertStringContainsString('atrim=duration=300,asetpts=PTS-STARTPTS,afade=t=out:st=297.5:d=2.5', $argv);
@@ -464,7 +464,7 @@ PHP;
     {
         $argvLog = $this->stubFfmpegAndFfprobe(2_600_000);
 
-        $this->service->extractSegmentAsFile('/tmp/input.mp4', (object) ['start_time' => 900.0, 'end_time' => 901.0], audioFadeOut: 4.0);
+        $this->cutVideo('/tmp/input.mp4', [['start_time' => 900.0, 'end_time' => 901.0]], audioFadeOut: 4.0);
 
         $this->assertStringContainsString('afade=t=out:st=0:d=1', file_get_contents($argvLog));
     }
@@ -474,7 +474,7 @@ PHP;
     {
         $argvLog = $this->stubFfmpegAndFfprobe(2_600_000);
 
-        $this->service->extractSegmentAsFile('/tmp/input.mp4', (object) ['start_time' => 900.0, 'end_time' => 1200.0]);
+        $this->cutVideo('/tmp/input.mp4', [['start_time' => 900.0, 'end_time' => 1200.0]]);
 
         $this->assertStringNotContainsString('afade', file_get_contents($argvLog));
     }
@@ -490,9 +490,9 @@ PHP;
         file_put_contents($source, 'fake-source');
 
         foreach ([100.0, 200.0, 300.0] as $start) {
-            $this->service->extractSegmentAsFile(
+            $this->cutVideo(
                 $source,
-                (object) ['start_time' => $start, 'end_time' => $start + 60.0]
+                [['start_time' => $start, 'end_time' => $start + 60.0]]
             );
         }
 
@@ -512,9 +512,9 @@ PHP;
     {
         $argvLog = $this->stubFfmpegAndFfprobe(0, videoCodec: 'vp9', audioCodec: 'aac');
 
-        $this->service->extractSegmentAsFile(
+        $this->cutVideo(
             '/tmp/input.webm',
-            (object) ['start_time' => 1.0, 'end_time' => 5.0]
+            [['start_time' => 1.0, 'end_time' => 5.0]]
         );
 
         // Re-encoding AAC to AAC at the same bitrate spends a second generation
@@ -529,9 +529,9 @@ PHP;
     {
         $argvLog = $this->stubFfmpegAndFfprobe(0, videoCodec: 'vp9', audioCodec: 'opus');
 
-        $this->service->extractSegmentAsFile(
+        $this->cutVideo(
             '/tmp/input.webm',
-            (object) ['start_time' => 1.0, 'end_time' => 5.0]
+            [['start_time' => 1.0, 'end_time' => 5.0]]
         );
 
         // Opus is ordinary in a webm and does not mux into .mp4; copying it
@@ -539,5 +539,13 @@ PHP;
         $argv = file_get_contents($argvLog);
         $this->assertStringContainsString('-c:a aac -aac_pns 0 -ar 48000 -b:a 128k', $argv);
         $this->assertStringNotContainsString('-c:a copy', $argv);
+    }
+
+    /**
+     * @param  list<array{start_time: float, end_time: float}>  $segments
+     */
+    private function cutVideo(string $inputPath, array $segments, ?float $audioFadeOut = null): string
+    {
+        return $this->service->extractMedia($inputPath, $segments, null, audioFadeOut: $audioFadeOut)->requireVideoPath();
     }
 }

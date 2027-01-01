@@ -37,11 +37,7 @@ class ChurchServiceProposalRuleServiceTest extends TestCase
         $proposals = $this->classOfProposals(3);
 
         $census = app(ChurchServiceProposalCensus::class);
-        $loadedProposals = ChurchServiceMergeProposal::query()
-            ->with(['churchService', 'triggerSourceRecord'])
-            ->whereIn('id', $proposals->pluck('id'))
-            ->get();
-        $classes = $census->fromProposals($loadedProposals->shuffle()->values());
+        $classes = $census->build();
 
         $this->assertCount(1, $classes);
         $class = $classes[0];

@@ -194,44 +194,6 @@ class BritishEnglishConverterTest extends TestCase
     }
 
     #[Test]
-    public function clear_cache_removes_cached_corrections(): void
-    {
-        Cache::flush();
-
-        // 1. Setup cached external corrections
-        $wordList = ['testingword' => 'hardenedword'];
-        Storage::put('spelling/american-british-words.json', (string) json_encode($wordList));
-        $this->converter->convert('testingword');
-        Storage::delete('spelling/american-british-words.json');
-
-        // 2. Verify it is currently cached
-        $this->assertEquals('hardenedword', (new BritishEnglishConverter)->convert('testingword'));
-
-        // 3. Clear the cache
-        $this->converter->clearCache();
-
-        // 4. A new instance should now fall back to built-in (or original text if no match)
-        $newConverter = new BritishEnglishConverter;
-        $this->assertEquals('testingword', $newConverter->convert('testingword'));
-    }
-
-    #[Test]
-    public function get_stats_returns_expected_structure(): void
-    {
-        $stats = $this->converter->getStats();
-
-        $this->assertArrayHasKey('total_patterns', $stats);
-        $this->assertArrayHasKey('cache_key', $stats);
-        $this->assertArrayHasKey('cache_ttl', $stats);
-        $this->assertArrayHasKey('external_wordlist_available', $stats);
-
-        $this->assertGreaterThan(0, $stats['total_patterns']);
-        $this->assertGreaterThan(0, $stats['cache_ttl']);
-        $this->assertNotEmpty($stats['cache_key']);
-        $this->assertFalse($stats['external_wordlist_available']);
-    }
-
-    #[Test]
     public function it_uses_external_word_list_when_available(): void
     {
         Cache::flush();
@@ -241,18 +203,5 @@ class BritishEnglishConverterTest extends TestCase
 
         $result = $this->converter->convert('color');
         $this->assertEquals('colour', $result);
-    }
-
-    #[Test]
-    public function get_stats_reports_external_wordlist_available(): void
-    {
-        Cache::flush();
-
-        $wordList = ['color' => 'colour'];
-        Storage::put('spelling/american-british-words.json', (string) json_encode($wordList));
-
-        $stats = $this->converter->getStats();
-
-        $this->assertTrue($stats['external_wordlist_available']);
     }
 }

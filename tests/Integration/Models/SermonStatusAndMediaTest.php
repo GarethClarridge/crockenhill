@@ -228,18 +228,6 @@ class SermonStatusAndMediaTest extends TestCase
     }
 
     #[Test]
-    public function it_has_by_source_type_scope(): void
-    {
-        $livestream = Sermon::factory()->create(['source_type' => SermonSourceType::Livestream]);
-        $upload = Sermon::factory()->create(['source_type' => SermonSourceType::AudioUpload]);
-
-        $results = Sermon::bySourceType(SermonSourceType::Livestream)->get();
-
-        $this->assertTrue($results->contains($livestream));
-        $this->assertFalse($results->contains($upload));
-    }
-
-    #[Test]
     public function it_has_with_thumbnail_scope(): void
     {
         $withThumb = Sermon::factory()->create(['thumbnail_file_path' => 'thumb.jpg']);

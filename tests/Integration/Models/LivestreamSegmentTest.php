@@ -166,29 +166,4 @@ class LivestreamSegmentTest extends TestCase
         $this->assertEquals('1h 15m 0s', $segment->getDurationFormatted());
         $this->assertEquals('01:15 - 01:01:05', $segment->time_range);
     }
-
-    #[Test]
-    public function it_provides_segments_summary(): void
-    {
-        $log = MediaProcessingLog::factory()->create();
-        LivestreamSegment::factory()->create([
-            'media_processing_log_id' => $log->id,
-            'segment_index' => 1,
-            'classification' => 'speech',
-            'duration' => 100,
-        ]);
-        LivestreamSegment::factory()->create([
-            'media_processing_log_id' => $log->id,
-            'segment_index' => 2,
-            'classification' => 'song',
-            'duration' => 50,
-        ]);
-
-        $summary = LivestreamSegment::getSegmentsSummary($log->id);
-
-        $this->assertEquals(2, $summary['total_segments']);
-        $this->assertEquals(1, $summary['speech_segments']);
-        $this->assertEquals(150, $summary['total_duration']);
-        $this->assertEquals(100, $summary['longest_speech_duration']);
-    }
 }

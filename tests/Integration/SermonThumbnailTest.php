@@ -325,7 +325,7 @@ class SermonThumbnailTest extends TestCase
         config(['thumbnail-generation.storage.disk' => 'custom_disk']);
         // Refresh the internal cache of the singleton or instance if it exists
         // SermonViewPresenter uses SermonStorageService
-        app(SermonStorageService::class)->clearInternalCaches();
+        $this->app->forgetInstance(SermonStorageService::class);
 
         $thumbnailPath = 'sermons/thumbnails/custom-test.jpg';
         $sermon = Sermon::factory()->create(['thumbnail_file_path' => $thumbnailPath]);

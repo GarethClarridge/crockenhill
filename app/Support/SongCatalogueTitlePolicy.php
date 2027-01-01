@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Support;
 
-use App\Enums\ServiceSectionSongMatchType;
 use App\Jobs\MatchSongsFromTranscript;
 use App\Services\ChurchService\SectionReviewFlagRecalculator;
 use App\Services\ChurchService\Structure\ServiceStructureValidator;
@@ -106,17 +105,6 @@ class SongCatalogueTitlePolicy
     public static function performanceExplainsOrder(array $sources): bool
     {
         return array_intersect(['sung', 'projected'], $sources) !== [];
-    }
-
-    /**
-     * @param  array<int, string>  $reviewFlags
-     * @param  array<int, mixed>  $sources
-     */
-    public static function matchTypeFor(?float $confidence, array $reviewFlags, array $sources = []): ServiceSectionSongMatchType
-    {
-        return self::writesCatalogueTitle($confidence, $reviewFlags, $sources)
-            ? ServiceSectionSongMatchType::Confirmed
-            : ServiceSectionSongMatchType::Inferred;
     }
 
     public static function writebackThreshold(): float

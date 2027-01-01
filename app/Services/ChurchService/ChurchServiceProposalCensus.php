@@ -62,18 +62,6 @@ class ChurchServiceProposalCensus
         return $this->finish($classes);
     }
 
-    /**
-     * @param  Collection<int, ChurchServiceMergeProposal>  $proposals
-     * @return list<CensusClass>
-     */
-    public function fromProposals(Collection $proposals): array
-    {
-        $classes = [];
-        $this->accumulate($proposals, $classes);
-
-        return $this->finish($classes);
-    }
-
     public function classKey(ChurchServiceMergeProposal $proposal): string
     {
         return CanonicalJson::hash([
