@@ -60,7 +60,7 @@ class TranscribeFullService extends ProcessingJob implements ShouldQueue
         private MediaProcessingLog $processingLog,
         private bool $mayReuseStoredTranscript = false,
     ) {
-        $this->onQueue((string) config('media-processing.queues.audio', 'audio-processing'));
+        $this->onQueue(config()->string('media-processing.queues.audio', 'audio-processing'));
     }
 
     /**
@@ -320,7 +320,7 @@ class TranscribeFullService extends ProcessingJob implements ShouldQueue
             throw new \RuntimeException('No source video path found in processing log');
         }
 
-        $tempDisk = (string) config('media-processing.storage.temp_disk', 'local');
+        $tempDisk = config()->string('media-processing.storage.temp_disk', 'local');
 
         if ($this->isS3Disk($tempDisk)) {
             if (! Storage::disk($tempDisk)->exists($sourceFilePath)) {

@@ -83,7 +83,7 @@ class SubmitToProcessing extends ProcessingJob implements ShouldQueue
             }
 
             // Get sermon disk configuration
-            $sermonDisk = config('media-processing.storage.sermon_disk', 'public');
+            $sermonDisk = config()->string('media-processing.storage.sermon_disk', 'public');
             $diskInstance = Storage::disk($sermonDisk);
 
             Log::info('Checking for audio file', [

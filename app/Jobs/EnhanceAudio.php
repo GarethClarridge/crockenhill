@@ -41,7 +41,7 @@ class EnhanceAudio extends ProcessingJob implements ShouldQueue
     public function __construct(
         private MediaProcessingLog $processingLog
     ) {
-        $this->onQueue((string) config('media-processing.queues.audio', 'audio-processing'));
+        $this->onQueue(config()->string('media-processing.queues.audio', 'audio-processing'));
     }
 
     public function handle(AudioEnhancementService $enhancer, StorageAdapterHelper $storageHelper): void
@@ -71,7 +71,7 @@ class EnhanceAudio extends ProcessingJob implements ShouldQueue
                 return;
             }
 
-            $sermonDisk = (string) config('media-processing.storage.sermon_disk', 'public');
+            $sermonDisk = config()->string('media-processing.storage.sermon_disk', 'public');
 
             $localInputPath = $storageHelper->downloadToTemp(
                 $relativePath,

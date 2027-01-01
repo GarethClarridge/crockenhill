@@ -42,7 +42,7 @@ class StoreSermonVideo extends ProcessingJob implements ShouldQueue
     public function __construct(
         private MediaProcessingLog $processingLog,
     ) {
-        $this->onQueue((string) config('media-processing.queues.video', 'video-processing'));
+        $this->onQueue(config()->string('media-processing.queues.video', 'video-processing'));
     }
 
     public function handle(

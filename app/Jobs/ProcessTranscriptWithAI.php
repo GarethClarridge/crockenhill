@@ -164,9 +164,12 @@ class ProcessTranscriptWithAI extends ProcessingJob implements ShouldQueue
                 }
             }
 
+            $analysisReference = null;
+
             // Only update reference if not already set on the sermon or in ID3 tags
             if ($sermon->referenceMayBeFilledByAnalysis() && blank($id3Metadata?->reference)) {
-                $updateData['reference'] = $analysis->reference;
+                $analysisReference = $analysis->reference;
+                $updateData['reference'] = $analysisReference;
                 $updateData['reference_provenance'] = SermonReferenceProvenance::AiAnalysis;
                 // Clear any stale passage link so the old text is not shown while re-enrichment runs
                 $updateData['scripture_passage_id'] = null;
@@ -177,7 +180,7 @@ class ProcessTranscriptWithAI extends ProcessingJob implements ShouldQueue
                 $this->applyAnalysisSeries(
                     $sermon,
                     $analysis->series,
-                    $updateData['reference'] ?? $sermon->reference,
+                    $analysisReference ?? $sermon->reference,
                     $updateData,
                     $sermonSeriesCorroboration,
                 );

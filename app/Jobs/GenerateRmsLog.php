@@ -111,13 +111,13 @@ class GenerateRmsLog extends ProcessingJob implements ShouldQueue
                 return;
             }
 
-            $tempDisk = (string) config('media-processing.storage.temp_disk', 'local');
+            $tempDisk = config()->string('media-processing.storage.temp_disk', 'local');
             $videoPath = Storage::disk($tempDisk)
                 ->path($this->requireSourceFilePath());
 
             // Wait for file to be available (handles async upload/storage delays)
             $maxAttempts = 5;
-            $retryDelay = (int) config('media-processing.file_wait_retry_delay_seconds', 2);
+            $retryDelay = config()->integer('media-processing.file_wait_retry_delay_seconds', 2);
             $attempt = 0;
             while (! file_exists($videoPath) && $attempt < $maxAttempts) {
                 $attempt++;
@@ -230,12 +230,12 @@ class GenerateRmsLog extends ProcessingJob implements ShouldQueue
     private function maxFileSize(): int
     {
         if ($this->processingLog->isAutoTrimVideoRun()) {
-            return (int) config(
+            return config()->integer(
                 'media-processing.video_auto_trim.max_file_size',
-                config('media-processing.types.video.max_file_size', 1073741824)
+                config()->integer('media-processing.types.video.max_file_size', 1073741824)
             );
         }
 
-        return (int) config('media-processing.types.livestream.max_file_size', 2147483648);
+        return config()->integer('media-processing.types.livestream.max_file_size', 2147483648);
     }
 }

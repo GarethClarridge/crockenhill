@@ -258,7 +258,8 @@ class GenerateThumbnail extends ProcessingJob implements ShouldQueue
             // Fallback to processing metadata if video_file_path still not set
             if (! $this->videoPath) {
                 $processingMetadata = $this->processingLog->processing_metadata?->toArray() ?? [];
-                $this->videoPath = $processingMetadata['final_video_path'] ?? null;
+                $finalVideoPath = $processingMetadata['final_video_path'] ?? null;
+                $this->videoPath = is_string($finalVideoPath) ? $finalVideoPath : null;
 
                 Log::debug('Attempted to resolve video path from processing metadata', [
                     'processing_id' => $this->processingLog->processing_id,
@@ -267,7 +268,7 @@ class GenerateThumbnail extends ProcessingJob implements ShouldQueue
                 ]);
             }
 
-            $this->disk = config('media-processing.storage.sermon_disk', 'public');
+            $this->disk = config()->string('media-processing.storage.sermon_disk', 'public');
 
             Log::info('Resolved video path for livestream thumbnail generation', [
                 'processing_id' => $this->processingLog->processing_id,
@@ -288,7 +289,7 @@ class GenerateThumbnail extends ProcessingJob implements ShouldQueue
                 $this->videoPath = $this->processingLog->video_file_path;
             }
 
-            $this->disk = config('media-processing.storage.sermon_disk', 'public');
+            $this->disk = config()->string('media-processing.storage.sermon_disk', 'public');
         }
     }
 

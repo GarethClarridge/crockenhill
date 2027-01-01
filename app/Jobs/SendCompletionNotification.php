@@ -20,6 +20,13 @@ use Illuminate\Queue\SerializesModels;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 
+/**
+ * @phpstan-type NotificationData array{
+ *     sermon: array{id: int, title: string, date: string, service: string, preacher: string|null, series: string, reference: string, points_count: int, has_transcript: bool, url: string|null, admin_url: string},
+ *     processing: array{id: string, status: string, duration: string, original_filename: string|null, has_errors: bool, error_message: string|null, requires_review: bool},
+ *     review_items: array<int, string>
+ * }
+ */
 class SendCompletionNotification extends ProcessingJob implements ShouldQueue
 {
     use InteractsWithQueue, Queueable, SerializesModels;
@@ -194,44 +201,41 @@ class SendCompletionNotification extends ProcessingJob implements ShouldQueue
     /**
      * Prepare notification data
      *
-     * @return array<string, mixed>
+     * @return NotificationData
      */
     private function prepareNotificationData(
-        ?Sermon $sermon,
+        Sermon $sermon,
         MediaProcessingLog $processingLog,
         WeeklyPublicationGate $weeklyPublicationGate,
     ): array {
-        $sermonUrl = $sermon?->publication_state === SermonPublicationState::Published
+        $sermonUrl = $sermon->publication_state === SermonPublicationState::Published
             ? route('sermons.show', ['sermon' => $sermon->slug])
             : null;
-        $adminUrl = $sermon ? route('admin.sermons.edit', ['sermon' => $sermon->slug]) : null;
+        $adminUrl = route('admin.sermons.edit', ['sermon' => $sermon->slug]);
 
         $endTime = $processingLog->updated_at ?? now();
         $startTime = $processingLog->created_at ?? now();
         $processingDuration = $startTime->diffForHumans($endTime);
 
         $hasErrors = ! empty($processingLog->error_message);
-        $requiresReview = $hasErrors || ($sermon !== null && $sermonUrl === null) ||
-          ($sermon && (empty($sermon->series) ||
+        $requiresReview = $hasErrors || $sermonUrl === null ||
+          empty($sermon->series) ||
           empty($sermon->reference) ||
-          str_contains(strtolower($sermon->title), 'untitled')));
+          str_contains(strtolower($sermon->title), 'untitled');
 
-        $sermonData = null;
-        if ($sermon) {
-            $sermonData = [
-                'id' => $sermon->id,
-                'title' => $sermon->title,
-                'date' => $sermon->date->format('F j, Y'),
-                'service' => $sermon->service?->label() ?? 'Unknown',
-                'preacher' => $sermon->preacher,
-                'series' => $sermon->series ?? 'None',
-                'reference' => $sermon->reference ?? 'None',
-                'points_count' => count($sermon->points ?? []),
-                'has_transcript' => $sermon->hasTranscript(),
-                'url' => $sermonUrl,
-                'admin_url' => $adminUrl,
-            ];
-        }
+        $sermonData = [
+            'id' => $sermon->id,
+            'title' => $sermon->title,
+            'date' => $sermon->date->format('F j, Y'),
+            'service' => $sermon->service?->label() ?? 'Unknown',
+            'preacher' => $sermon->preacher,
+            'series' => $sermon->series ?? 'None',
+            'reference' => $sermon->reference ?? 'None',
+            'points_count' => count($sermon->points ?? []),
+            'has_transcript' => $sermon->hasTranscript(),
+            'url' => $sermonUrl,
+            'admin_url' => $adminUrl,
+        ];
 
         return [
             'sermon' => $sermonData,
@@ -244,7 +248,7 @@ class SendCompletionNotification extends ProcessingJob implements ShouldQueue
                 'error_message' => $processingLog->error_message,
                 'requires_review' => $requiresReview,
             ],
-            'review_items' => $sermon ? $this->getReviewItems($sermon, $processingLog, $weeklyPublicationGate) : [],
+            'review_items' => $this->getReviewItems($sermon, $processingLog, $weeklyPublicationGate),
         ];
     }
 
@@ -297,7 +301,7 @@ class SendCompletionNotification extends ProcessingJob implements ShouldQueue
     /**
      * Send notification to the given admin email.
      *
-     * @param  array<string, mixed>  $data
+     * @param  NotificationData  $data
      */
     private function sendNotifications(array $data, string $adminEmail): void
     {
@@ -316,17 +320,13 @@ class SendCompletionNotification extends ProcessingJob implements ShouldQueue
     {
         $email = config('media-processing.email.admin_email');
 
-        if (empty($email)) {
-            return null;
-        }
-
-        return $email;
+        return is_string($email) && ! empty($email) ? $email : null;
     }
 
     /**
      * Send email notification to admin
      *
-     * @param  array<string, mixed>  $data
+     * @param  NotificationData  $data
      */
     private function sendEmailNotification(string $adminEmail, array $data): void
     {
@@ -354,7 +354,7 @@ class SendCompletionNotification extends ProcessingJob implements ShouldQueue
     /**
      * Build email message content
      *
-     * @param  array<string, mixed>  $data
+     * @param  NotificationData  $data
      */
     private function buildEmailMessage(array $data): string
     {

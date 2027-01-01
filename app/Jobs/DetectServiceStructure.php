@@ -40,6 +40,7 @@ use App\Services\Sermon\SermonCandidateConfidenceService;
 use App\Support\ChurchServiceProcessingTimeline;
 use App\Support\SermonAutoExtractionPolicy;
 use App\Support\ServiceSectionConfidence;
+use App\Support\StringKeyedArray;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Queue\InteractsWithQueue;
@@ -396,16 +397,7 @@ class DetectServiceStructure extends ProcessingJob implements ShouldQueue
 
         if ($answers !== []) {
             $replayed = $serviceStructureEnsembleReplay->replay($run['evidence'], $answers, $this->processingLog, gatherEvidence: true);
-            $composition = new EnsembleComposition(
-                ServiceStructure::fromArray($replayed['structure']),
-                $replayed['disputes'],
-                $replayed['provenance'],
-                $replayed['degraded'],
-                $composition->refused,
-                $composition->validVotes,
-                $replayed['degraded_reviewed'],
-                $replayed['majority_decisions'],
-            );
+            $composition = $this->replayedComposition($replayed, $composition->refused, $composition->validVotes);
         }
 
         $result = $composition->refused
@@ -415,7 +407,7 @@ class DetectServiceStructure extends ProcessingJob implements ShouldQueue
             )
             : $validator->validate($splitSermonParts->join($composition->structure), $context);
 
-        $runner->recordComposition($this->processingLog, $run['evidence']['attempt_id'], [
+        $runner->recordComposition($this->processingLog, $this->attemptId($run['evidence']['attempt_id'] ?? null), [
             'structure' => $composition->structure->toArray(),
             'validation_passed' => $result->passed(),
             'failure_codes' => $result->failureCodes(),
@@ -469,22 +461,13 @@ class DetectServiceStructure extends ProcessingJob implements ShouldQueue
         }
 
         $replayed = $replay->replay($evidence, $this->ensembleRulings(), $this->processingLog, gatherEvidence: true);
-        $composition = new EnsembleComposition(
-            ServiceStructure::fromArray($replayed['structure']),
-            $replayed['disputes'],
-            $replayed['provenance'],
-            $replayed['degraded'],
-            $replayed['refused'],
-            $replayed['valid_votes'],
-            $replayed['degraded_reviewed'],
-            $replayed['majority_decisions'],
-        );
+        $composition = $this->replayedComposition($replayed, $replayed['refused'] ?? null, $replayed['valid_votes'] ?? null);
         $result = $composition->refused
             ? new ValidationResult(
                 $composition->structure,
                 [['code' => 'insufficient_ensemble_votes', 'message' => 'Fewer than two validated ensemble draws.']],
             )
-            : $validator->validate($composition->structure, ServiceStructureDrawExecutor::contextFromSnapshot($context));
+            : $validator->validate($composition->structure, ServiceStructureDrawExecutor::contextFromSnapshot(StringKeyedArray::from($context)));
 
         $runner->recordComposition($this->processingLog, $request['attempt_id'], [
             'structure' => $composition->structure->toArray(),
@@ -541,6 +524,55 @@ class DetectServiceStructure extends ProcessingJob implements ShouldQueue
         $this->processingLog->refresh();
     }
 
+    private function attemptId(mixed $attemptId): string
+    {
+        if (! is_string($attemptId)) {
+            throw new \RuntimeException('Service structure ensemble attempt has no identifier.');
+        }
+
+        return $attemptId;
+    }
+
+    /** @param  array<string, mixed>  $replayed */
+    private function replayedComposition(array $replayed, mixed $refused, mixed $validVotes): EnsembleComposition
+    {
+        $structure = $replayed['structure'] ?? null;
+        $degraded = $replayed['degraded'] ?? null;
+        $degradedReviewed = $replayed['degraded_reviewed'] ?? null;
+
+        if (! is_array($structure) || ! is_bool($degraded) || ! is_bool($degradedReviewed)
+            || ! is_bool($refused) || ! is_int($validVotes)) {
+            throw new \RuntimeException('Service structure ensemble replay is malformed.');
+        }
+
+        return new EnsembleComposition(
+            ServiceStructure::fromArray(StringKeyedArray::from($structure)),
+            $this->replayedRows($replayed['disputes'] ?? null),
+            $this->replayedRows($replayed['provenance'] ?? null),
+            $degraded,
+            $refused,
+            $validVotes,
+            $degradedReviewed,
+            $this->replayedRows($replayed['majority_decisions'] ?? null),
+        );
+    }
+
+    /** @return list<array<string, mixed>> */
+    private function replayedRows(mixed $rows): array
+    {
+        if (! is_array($rows)) {
+            throw new \RuntimeException('Service structure ensemble replay is malformed.');
+        }
+
+        return array_values(array_map(static function (mixed $row): array {
+            if (! is_array($row)) {
+                throw new \RuntimeException('Service structure ensemble replay is malformed.');
+            }
+
+            return StringKeyedArray::from($row);
+        }, $rows));
+    }
+
     /** @return list<array<string, mixed>> */
     private function ensembleRulings(): array
     {
@@ -557,7 +589,7 @@ class DetectServiceStructure extends ProcessingJob implements ShouldQueue
                 throw new \RuntimeException('Service structure ensemble ruling history is malformed.');
             }
 
-            $answers[] = $ruling;
+            $answers[] = StringKeyedArray::from($ruling);
         }
 
         return $answers;
@@ -733,11 +765,16 @@ class DetectServiceStructure extends ProcessingJob implements ShouldQueue
             return false;
         }
 
-        if ((float) ($sermon['confidence'] ?? 0.0) < ServiceSectionConfidence::HIGH_THRESHOLD) {
+        if ($this->number($sermon['confidence'] ?? null) < ServiceSectionConfidence::HIGH_THRESHOLD) {
             return false;
         }
 
-        return (float) ($sermon['end_time'] ?? 0.0) > (float) ($sermon['start_time'] ?? 0.0);
+        return $this->number($sermon['end_time'] ?? null) > $this->number($sermon['start_time'] ?? null);
+    }
+
+    private function number(mixed $value): float
+    {
+        return is_numeric($value) ? (float) $value : 0.0;
     }
 
     /**

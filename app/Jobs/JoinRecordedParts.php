@@ -120,7 +120,7 @@ class JoinRecordedParts extends ProcessingJob implements ShouldQueue
         VideoSegmentationService $segmentation,
         VideoStorageService $storage,
     ): void {
-        $disk = Storage::disk((string) config('media-processing.storage.temp_disk', 'local'));
+        $disk = Storage::disk(config()->string('media-processing.storage.temp_disk', 'local'));
 
         foreach ($parts->parts as $part) {
             if (! $disk->exists($part->path) || $disk->size($part->path) !== $part->bytes) {

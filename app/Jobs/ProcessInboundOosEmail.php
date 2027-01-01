@@ -130,7 +130,7 @@ class ProcessInboundOosEmail implements ShouldBeUnique, ShouldQueue
     public function uniqueId(): string
     {
         return $this->deferredInboundEmailId === null
-            ? (string) $this->inboundEmail->getKey()
+            ? (string) $this->inboundEmail->id
             : "deferred:{$this->deferredInboundEmailId}";
     }
 
@@ -139,7 +139,7 @@ class ProcessInboundOosEmail implements ShouldBeUnique, ShouldQueue
      */
     public function tags(): array
     {
-        return ['inbound_email:'.$this->inboundEmail->getKey()];
+        return ['inbound_email:'.$this->inboundEmail->id];
     }
 
     public function failed(\Throwable $exception): void

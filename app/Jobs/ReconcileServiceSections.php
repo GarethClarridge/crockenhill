@@ -68,7 +68,7 @@ class ReconcileServiceSections extends ProcessingJob implements ShouldBeUnique, 
             DetectServiceStructure::dispatch($processingLog, true)
                 ->onQueue(
                     $historicProcessingThroughput->historicQueueFor(DetectServiceStructure::class)
-                        ?? (string) config('media-processing.queues.livestream', 'livestream-processing')
+                        ?? config()->string('media-processing.queues.livestream', 'livestream-processing')
                 );
 
             Log::info('Service section reconciliation delegated to structure re-detection', [
@@ -87,16 +87,16 @@ class ReconcileServiceSections extends ProcessingJob implements ShouldBeUnique, 
 
     public function uniqueId(): string
     {
-        return $this->processingLog->getKey().'-'.$this->churchService->getKey();
+        return $this->processingLog->id.'-'.$this->churchService->id;
     }
 
     public function processingLogId(): int
     {
-        return $this->processingLog->getKey();
+        return $this->processingLog->id;
     }
 
     public function churchServiceId(): int
     {
-        return $this->churchService->getKey();
+        return $this->churchService->id;
     }
 }

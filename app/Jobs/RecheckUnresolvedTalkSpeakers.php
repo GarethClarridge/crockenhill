@@ -30,7 +30,7 @@ class RecheckUnresolvedTalkSpeakers implements ShouldBeUnique, ShouldQueue
 
     public function __construct()
     {
-        $this->onQueue(config('media-processing.speaker_identification.queue', 'speaker-identification'));
+        $this->onQueue(config()->string('media-processing.speaker_identification.queue', 'speaker-identification'));
     }
 
     public function handle(
@@ -49,7 +49,7 @@ class RecheckUnresolvedTalkSpeakers implements ShouldBeUnique, ShouldQueue
         $subjects = SpeakerEmbedding::query()
             ->where('status', SpeakerEmbedding::STATUS_EMBEDDED)
             ->where('model_version', EcapaSpeakerIdentificationService::MODEL_VERSION)
-            ->where('audible_share', '>=', (float) config('media-processing.speaker_identification.naming.subject_min_audible_share', 0.70))
+            ->where('audible_share', '>=', config()->float('media-processing.speaker_identification.naming.subject_min_audible_share', 0.70))
             ->whereHas('serviceSection', fn ($query) => $query
                 ->notSuperseded()->notExcluded()
                 ->where('section_type', ServiceSectionType::ShortTalk->value)

@@ -37,7 +37,7 @@ class AssessSermonVideoQuality extends ProcessingJob implements ShouldBeUnique, 
         private ?MediaProcessingLog $processingLog = null,
         private ?int $sermonId = null,
     ) {
-        $this->timeout = max(1, (int) config('media-processing.video_quality.probe.timeout_seconds', 900)) + 300;
+        $this->timeout = max(1, config()->integer('media-processing.video_quality.probe.timeout_seconds', 900)) + 300;
         $this->uniqueFor = max($this->uniqueFor, $this->timeout + 120);
     }
 
