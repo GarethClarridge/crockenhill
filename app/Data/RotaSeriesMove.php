@@ -274,7 +274,12 @@ final readonly class RotaSeriesMove
             $date = RotaMoveServices::dateOf($plan);
             $later = array_filter($seats, static fn (?int $itemId, int $planId): bool => $itemId !== null && self::dateOn($services, $planId) > $date, ARRAY_FILTER_USE_BOTH);
             $next = $later === [] ? null : $series->items->find(reset($later));
-            $reached = $series->items->filter(static fn (RotaSeriesItem $item): bool => ! in_array($item->id, $later, true) && self::placedOn($item, $seats, $services) !== null)->max('position') ?? 0;
+            // Only what comes before this Sunday counts: one held later, say on a switched-off slot, passes nothing over.
+            $reached = $series->items->filter(static function (RotaSeriesItem $item) use ($date, $seats, $services): bool {
+                $on = self::placedOn($item, $seats, $services);
+
+                return $on !== null && $on < $date;
+            })->max('position') ?? 0;
             $due = $series->items->first(static fn (RotaSeriesItem $item): bool => $item->rota_service_plan_id === null
                 && ! in_array($item->id, $seats, true) && $item->position > $reached && ($next === null || $item->position < $next->position));
 

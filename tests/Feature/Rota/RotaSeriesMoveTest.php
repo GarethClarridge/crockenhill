@@ -422,6 +422,23 @@ class RotaSeriesMoveTest extends TestCase
         $this->assertSame(['Books', $this->morning('2027-01-03')->id], [$this->morning('2027-01-03')->childrens_talk_series, $waiting->refresh()->rota_service_plan_id]);
     }
 
+    /** A slot switched off before moving was offered can still hold an item of a later Sunday. */
+    #[Test]
+    public function an_item_that_waits_is_not_passed_over_for_a_later_one_on_a_switched_off_slot(): void
+    {
+        $series = $this->series('2026-12-20', titles: ['Genesis', null, null, 'Leviticus', 'Numbers']);
+        $this->item('Numbers')->update(['position' => 40]);
+        $this->item('Leviticus')->update(['position' => 30]);
+        $waiting = $series->items()->create(['material' => RotaMaterial::ChildrensTalk, 'position' => 20, 'title' => 'Exodus']);
+        $this->morning('2027-01-10')->update(['has_childrens_talk' => false]);
+        $this->save('2026-12-27', ['childrens_talk_subject' => 'Mission special']);
+
+        $this->mover($this->edit('2026-12-27', ['childrensTalkTitle' => ''])->call('saveService'))->call('save')->assertDispatched('rota-moved');
+
+        $this->assertSame($this->morning('2026-12-27')->id, $waiting->refresh()->rota_service_plan_id);
+        $this->assertSame('Numbers', $this->morning('2027-01-17')->childrens_talk_subject);
+    }
+
     #[Test]
     public function an_edit_to_a_service_in_the_preview_blocks_the_save_and_shows_a_new_preview(): void
     {
