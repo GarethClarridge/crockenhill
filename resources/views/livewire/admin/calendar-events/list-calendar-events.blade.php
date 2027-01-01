@@ -10,6 +10,42 @@
     </x-slot:actions>
 
     <x-slot:filters>
+        <details class="mb-4 rounded-lg border border-gray-200 bg-white" data-calendar-guide>
+            <summary class="min-h-11 cursor-pointer px-4 py-3 text-sm font-semibold text-gray-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cbc-teal">
+                How to tell visitors that Sunday’s evening service is off or has changed
+            </summary>
+            <div class="prose prose-sm max-w-none border-t border-gray-200 p-4">
+                <p>
+                    Change that Sunday’s own event in the weekly “Sunday evening service” series in Google Calendar,
+                    choosing “This event” when asked. The website then shows a notice from 8pm the Sunday before
+                    until 8pm on the day.
+                </p>
+                <ul>
+                    <li><strong>No service:</strong> delete that Sunday’s event, or rename it “No evening service”.</li>
+                    <li><strong>Different time:</strong> change that event’s start and end times.</li>
+                    <li>
+                        <strong>Joint service at another church:</strong> put the other church’s name and address in that
+                        event’s location, and change the time if it differs. You can rename it too. Or delete it, then add
+                        a separate event called “Joint service” that starts at 5pm or later and has the location filled in.
+                    </li>
+                    <li>
+                        <strong>Special service here at the usual time:</strong> rename the event. No notice is shown.
+                        Leave the location empty, or as Crockenhill Baptist Church.
+                    </li>
+                </ul>
+                <p>
+                    Don’t add a “No evening service” or “Joint service” event and leave the weekly one as it was: the
+                    calendar then says both, so the website shows no notice.
+                </p>
+                <p>
+                    There is also no notice if anything that Sunday is private, all-day or titled “Busy”, if the service is
+                    tentative, or if the calendar has not synced for a day. The website cannot tell what is happening then.
+                    For a deleted event, that Sunday’s morning service and a later evening service must be in the calendar too.
+                </p>
+                <p>The calendar syncs every four hours. Press “Sync now” to show a late change sooner.</p>
+            </div>
+        </details>
+
         <x-admin.filter-bar loading-target="search, meetingFilter, uncategorizedOnly, upcomingOnly, resetFilters">
             <x-input placeholder="Search events..." wire:model.live.debounce="search"
                 icon="magnifying-glass" clearable class="w-64" shortcut="slash" />

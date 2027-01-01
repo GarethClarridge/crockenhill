@@ -23,6 +23,7 @@ use App\Presenters\PageImagePresenter;
 use App\Presenters\RelatedPagePresenter;
 use App\Seo\SermonArchiveSeoPresenter;
 use App\Seo\SermonItemListPresenter;
+use App\Services\Calendar\MeetingChangeNotices;
 use App\Services\ChurchService\OutputEdges\SongEnds\SpokenOutroRemoval;
 use App\Services\ChurchService\OutputEdges\SongEnds\SpokenOutroSearch;
 use App\Services\ChurchService\OutputEdges\SongEnds\VoiceLeftAtEnd;
@@ -125,6 +126,7 @@ class AppServiceProvider extends ServiceProvider
         $this->app->scoped(PageListCache::class);
         $this->app->scoped(PreacherListCache::class);
         $this->app->scoped(MeetingListCache::class);
+        $this->app->scoped(MeetingChangeNotices::class);
         $this->app->scoped(SermonExposurePolicy::class);
         $this->app->scoped(SermonStorageService::class);
         $this->app->scoped(SermonTranscriptReader::class);

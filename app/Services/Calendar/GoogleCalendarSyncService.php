@@ -6,11 +6,13 @@ namespace App\Services\Calendar;
 
 use App\Exceptions\CalendarSyncAlreadyRunning;
 use App\Models\CalendarEvent;
+use App\Models\CalendarSync;
 use App\Models\Meeting;
 use App\Models\ProjectorCalendarSlot;
 use App\Services\Public\PublicMeetingReadModelCache;
 use App\Traits\SanitizesLogData;
 use Carbon\Carbon;
+use Carbon\CarbonImmutable;
 use Google\Service\Calendar\EventDateTime;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
@@ -65,6 +67,7 @@ class GoogleCalendarSyncService
      */
     private function performSync(): array
     {
+        $syncedAt = now();
         $startDate = now()->subMonths(config('calendar.sync_window.past_months', 3));
         $endDate = now()->addYears(config('calendar.sync_window.future_years', 2));
 
@@ -88,6 +91,7 @@ class GoogleCalendarSyncService
         $nonPublicIds = [];
         $projectorSlots = [];
         $unusableProjectorSlots = 0;
+        $skippedEvents = [];
 
         foreach ($googleEvents as $googleEvent) {
             $title = trim((string) $googleEvent->googleEvent->getSummary());
@@ -108,6 +112,7 @@ class GoogleCalendarSyncService
                         if (! $rawStart || ! $rawEnd) {
                             $unusableProjectorSlots++;
                             $this->logUnusableProjectorSlot($googleEvent, 'it has no start or end time');
+                            $skippedEvents[] = $googleEvent;
 
                             continue;
                         }
@@ -120,16 +125,20 @@ class GoogleCalendarSyncService
                                 'start_datetime' => $start->copy()->setTimezone('Europe/London')->toDateTimeString(),
                                 'end_datetime' => $end->copy()->setTimezone('Europe/London')->toDateTimeString(),
                             ];
-                        } else {
-                            $unusableProjectorSlots++;
-                            $this->logUnusableProjectorSlot($googleEvent, 'it does not end after it starts');
+
+                            continue;
                         }
+
+                        $unusableProjectorSlots++;
+                        $this->logUnusableProjectorSlot($googleEvent, 'it does not end after it starts');
                     } catch (\Exception) {
                         // Never let one invalid projector time block the visibility cleanup.
                         $unusableProjectorSlots++;
                         $this->logUnusableProjectorSlot($googleEvent, 'its times could not be read');
                     }
                 }
+
+                $skippedEvents[] = $googleEvent;
 
                 continue;
             }
@@ -141,6 +150,7 @@ class GoogleCalendarSyncService
                 /** @phpstan-ignore property.notFound (read through Event::__get) */
                 $processedEventIds[] = $googleEvent->id;
             } catch (\Throwable $e) {
+                $skippedEvents[] = $googleEvent;
                 Log::warning('Failed to sync single event', $this->sanitizeArrayForLog([
                     /** @phpstan-ignore property.notFound (read through Event::__get) */
                     'event_id' => (string) $googleEvent->id,
@@ -165,7 +175,9 @@ class GoogleCalendarSyncService
             ->distinct()
             ->pluck('meeting_slug');
 
-        $deletedCount = DB::transaction(function () use ($deletedEventIds, $projectorSlots): int {
+        $skippedDates = $this->skippedDates($skippedEvents, $startDate, $endDate);
+
+        $deletedCount = DB::transaction(function () use ($deletedEventIds, $projectorSlots, $skippedDates, $syncedAt): int {
             $deleted = CalendarEvent::query()->whereIn('google_event_id', $deletedEventIds)->delete();
 
             // Store only the fields the public projector feed needs. No event
@@ -173,6 +185,11 @@ class GoogleCalendarSyncService
             ProjectorCalendarSlot::query()->delete();
             foreach (array_chunk($projectorSlots, 250) as $batch) {
                 ProjectorCalendarSlot::query()->insert($batch);
+            }
+
+            CalendarSync::query()->delete();
+            if ($skippedDates !== null) {
+                CalendarSync::query()->create(['synced_at' => $syncedAt, 'skipped_dates' => $skippedDates]);
             }
 
             return $deleted;
@@ -204,6 +221,54 @@ class GoogleCalendarSyncService
             'start_date' => $startDate->format('Y-m-d'),
             'end_date' => $endDate->format('Y-m-d'),
         ];
+    }
+
+    /**
+     * The UK days on which this sync left out an event, so that nothing is concluded from a gap in
+     * the copied calendar on those days. A projector-only notice that was understood is no gap.
+     *
+     * @param  list<Event>  $events
+     * @return list<string>|null Null when an event's day cannot be read, as it could be any day
+     */
+    private function skippedDates(array $events, Carbon $windowStart, Carbon $windowEnd): ?array
+    {
+        $dates = [];
+
+        try {
+            foreach ($events as $event) {
+                $start = $this->ukTime($event->googleEvent->getStart());
+                $end = $this->ukTime($event->googleEvent->getEnd());
+                if ($start === null || $end === null) {
+                    return null;
+                }
+
+                // An event ends as its last moment passes, so one ending at midnight is not on the next day.
+                $lastDay = $end->subSecond()->min($windowEnd)->toDateString();
+                for ($day = $start->max($windowStart)->startOfDay(); $day->toDateString() <= $lastDay; $day = $day->addDay()) {
+                    $dates[] = $day->toDateString();
+                }
+
+                $dates[] = $start->toDateString();
+            }
+        } catch (\Exception) {
+            return null;
+        }
+
+        // An event that failed keeps its earlier copy, which may be on a different day.
+        $copies = CalendarEvent::query()
+            ->whereIn('google_event_id', array_map(fn (Event $event): string => (string) $event->googleEvent->getId(), $events))
+            ->get(['start_datetime'])
+            ->map(fn (CalendarEvent $event): string => $event->start_datetime->toDateString())
+            ->all();
+
+        return array_values(array_unique([...$dates, ...$copies]));
+    }
+
+    private function ukTime(?EventDateTime $value): ?CarbonImmutable
+    {
+        $time = $value?->getDateTime() ?: $value?->getDate();
+
+        return blank($time) ? null : CarbonImmutable::parse($time, 'Europe/London')->setTimezone('Europe/London');
     }
 
     private function logUnusableProjectorSlot(Event $googleEvent, string $reason): void

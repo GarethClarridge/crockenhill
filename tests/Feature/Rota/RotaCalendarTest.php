@@ -8,6 +8,7 @@ use App\Enums\CalendarEventStatus;
 use App\Enums\CalendarServiceStatus;
 use App\Livewire\Admin\Rota\ManageRota;
 use App\Models\CalendarEvent;
+use App\Models\CalendarSync;
 use App\Models\Meeting;
 use App\Models\RotaServicePlan;
 use App\Models\RotaSunday;
@@ -86,6 +87,10 @@ class RotaCalendarTest extends TestCase
 
         $this->event('2027-03-21', 'evening');
         $this->assertSame(CalendarServiceStatus::NotHeld, $this->read()[1]);
+
+        // The event the sync left out that day may be the service.
+        CalendarSync::factory()->create(['skipped_dates' => [self::SUNDAY]]);
+        $this->assertSame([CalendarServiceStatus::AtChurch, CalendarServiceStatus::Unknown], $this->read());
     }
 
     #[Test]
