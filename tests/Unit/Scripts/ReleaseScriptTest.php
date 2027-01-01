@@ -140,6 +140,17 @@ class ReleaseScriptTest extends TestCase
     }
 
     #[Test]
+    public function a_release_refused_before_any_change_still_names_the_recovery_target(): void
+    {
+        $this->writeKnownGood(self::RUNNING_SHA, $this->digest('a'), '', '');
+
+        $process = $this->deploy(environment: ['APPROVED_COMPOSE_SHA256' => str_repeat('0', 64)]);
+
+        $this->assertFalse($process->isSuccessful());
+        $this->assertStringContainsString('Recovery target:     last known good '.self::RUNNING_SHA, $process->getErrorOutput());
+    }
+
+    #[Test]
     public function a_failed_backup_runs_no_migration_and_keeps_the_known_good_release(): void
     {
         $process = $this->deploy(environment: ['FAKE_FAIL' => 'backup']);
