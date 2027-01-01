@@ -60,9 +60,6 @@ class SongPublicationReviewPolicy
 
     public const string LOUDNESS_MISSED = 'song_loudness_missed';
 
-    /** Reasons about the clip's sound rather than its content (§6.3). */
-    public const array SOUND_REASON_KINDS = [self::SOUND_UNTREATED, self::LOUDNESS_MISSED];
-
     public function __construct(
         private readonly SongPublicationBoundaryEvidenceService $boundaryEvidence,
     ) {}

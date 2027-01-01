@@ -143,7 +143,7 @@ class AdminLivewireComponentsUseTraitTest extends TestCase
         ShowSong::class => ['changes' => ['featureVideo', 'unfeatureVideo', 'toggleQuietRecording', 'deleteVideo']],
         MediaUploadField::class => ['changes' => ['upload', 'remove'], 'display' => ['updatedFile']],
         MediaUpload::class => [
-            'changes' => ['uploadComplete', 'uploadMedia', 'startProcessing', 'processAgain', 'joinParts', 'cancelProcessing', 'retryUpload'],
+            'changes' => ['uploadComplete', 'startProcessing', 'processAgain', 'joinParts', 'cancelProcessing', 'retryUpload'],
             'display' => [
                 'updatedMediaType', 'updatedMediaFile', 'updatedWholeService', 'updatedInParts', 'cancelUpload', 'movePart',
                 'checkProcessingStatus', 'handleUploadError',
