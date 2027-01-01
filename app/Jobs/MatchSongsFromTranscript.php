@@ -63,7 +63,7 @@ class MatchSongsFromTranscript extends ProcessingJob implements ShouldQueue
         private MediaProcessingLog $processingLog,
         public readonly bool $reconcile = false,
     ) {
-        $this->onQueue((string) config('media-processing.queues.audio', 'audio-processing'));
+        $this->onQueue(config()->string('media-processing.queues.audio', 'audio-processing'));
     }
 
     /**
@@ -195,7 +195,7 @@ class MatchSongsFromTranscript extends ProcessingJob implements ShouldQueue
         // nothing, or retype a speech-classified one away from being a song.
         $matchedSectionIds = $sections
             ->reject(fn (ServiceSection $section): bool => $this->hasNoCatalogueMatch($section))
-            ->pluck('id')
+            ->map(static fn (ServiceSection $section): int => $section->id)
             ->all();
 
         foreach ($unmatchedSongReviewApplicator->apply($sections, $matchedSectionIds) as $section) {
@@ -543,8 +543,9 @@ class MatchSongsFromTranscript extends ProcessingJob implements ShouldQueue
                 'match_source' => $matchSource,
             ];
 
+            $recordedFlags = $metadataArray['review_flags'] ?? [];
             $reviewFlags = array_values(array_filter(
-                $metadataArray['review_flags'] ?? [],
+                is_array($recordedFlags) ? $recordedFlags : [],
                 static fn (mixed $flag): bool => is_string($flag)
                     && $flag !== 'unmatched_song_section'
                     && $flag !== SongCatalogueTitlePolicy::FLAG_IDENTITY_UNVERIFIED_FROM_SUSPECT_TRANSCRIPT
@@ -657,7 +658,7 @@ class MatchSongsFromTranscript extends ProcessingJob implements ShouldQueue
      * such an item. A livestream item is written from this very match, so it never counts:
      * it would let the match vouch for itself.
      *
-     * @param  array<string, mixed>|null  $lyricCheck
+     * @param  array{verdict: string, bound_score?: array{coverage: float, word_pairs: int}}|null  $lyricCheck
      * @return list<'heard'|'sung'|'projected'|'planned'>
      */
     private function independentSources(ServiceSection $section, int $songId, string $matchSource, ?array $lyricCheck): array
@@ -704,7 +705,7 @@ class MatchSongsFromTranscript extends ProcessingJob implements ShouldQueue
      * A run whose transcript cannot be read is recorded as `unavailable` and
      * left to the other gates: the check vetoes on evidence, never on its absence.
      *
-     * @return array<string, mixed>
+     * @return array{verdict: string, bound_song_id: int, bound_score?: array{coverage: float, word_pairs: int}}
      */
     private function lyricIdentityCheck(ServiceSection $section, int $songId): array
     {
@@ -753,7 +754,7 @@ class MatchSongsFromTranscript extends ProcessingJob implements ShouldQueue
     private function resolveLocalSourceVideoPath(StorageAdapterHelper $storageHelper): array
     {
         $sourceFilePath = $this->requireSourceFilePath();
-        $tempDisk = (string) config('media-processing.storage.temp_disk', 'local');
+        $tempDisk = config()->string('media-processing.storage.temp_disk', 'local');
 
         if ($this->isS3Disk($tempDisk)) {
             if (! Storage::disk($tempDisk)->exists($sourceFilePath)) {

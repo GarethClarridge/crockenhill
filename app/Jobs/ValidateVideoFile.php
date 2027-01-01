@@ -53,7 +53,7 @@ class ValidateVideoFile implements ShouldQueue
             }
 
             // Convert relative storage path to absolute filesystem path
-            $disk = config('filesystems.default', 'local');
+            $disk = config()->string('filesystems.default', 'local');
             $filePath = Storage::disk($disk)->path($storedFilePath);
 
             Log::info('ValidateVideoFile path resolution', [
