@@ -204,6 +204,75 @@ class SundayRotaTest extends DuskTestCase
         });
     }
 
+    public function test_a_phone_shows_who_does_a_duty_as_usual_and_names_somebody_else(): void
+    {
+        $coming = CarbonImmutable::now('Europe/London')->next(CarbonImmutable::SUNDAY);
+        $listed = Preacher::factory()->create(['name' => 'Pru Listed']);
+        $plan = RotaServicePlan::factory()->evening()->on($coming->toDateString())->create(['leader' => 'Lee Leader']);
+
+        $this->browse(function (Browser $browser) use ($listed, $plan): void {
+            $edit = "[data-rota-cards] button[wire\\:click='editService({$plan->id})']";
+            $reader = '[data-rota-usual="reader"]';
+            $prayer = '[data-rota-usual="communion_prayer"]';
+            $browser->loginAs(User::factory()->crockenhillAdmin()->create())
+                ->resize(390, 844)
+                ->visit('/admin/rota')
+                ->waitFor($edit)
+                ->click($edit)
+                ->waitForTextIn($reader, 'Lee Leader (leading the service)')
+                ->assertMissing('#serviceForm-reader')
+                ->select('#serviceForm-leaderId', (string) $listed->id)
+                ->waitForTextIn($reader, 'Pru Listed (leading the service)')
+                ->check('#needs-cover-leader')
+                ->waitForTextIn($reader, 'Whoever is leading the service (needs cover)')
+                ->uncheck('#needs-cover-leader')
+                ->waitForTextIn($reader, 'Pru Listed (leading the service)')
+                ->check('#serviceForm-communion')
+                ->waitForTextIn($prayer, 'Whoever is leading communion (nobody yet)')
+                ->type('#serviceForm-communionLeader', 'Lou Table')
+                ->keys('#serviceForm-communionLeader', WebDriverKeys::TAB)
+                ->waitForTextIn($prayer, 'Lou Table (leading communion)')
+                ->waitForTextIn('[data-rota-usual="communion_distribution"]', 'Lou Table (leading communion)')
+                // By keyboard: name somebody else, go back, then name somebody again.
+                ->keys("{$reader} button[x-ref=choose]", WebDriverKeys::ENTER)
+                ->waitUntil("document.activeElement.id === 'serviceForm-reader'")
+                ->keys('#serviceForm-reader', 'Rae')
+                ->clear('#serviceForm-reader')
+                ->assertVisible('#serviceForm-reader')
+                ->keys('#serviceForm-reader', 'Rae Reader', WebDriverKeys::TAB)
+                ->waitForTextIn($reader, 'Usually: Pru Listed (leading the service)')
+                ->assertScript('return document.querySelector("[data-rota-editor] form").scrollWidth <= window.innerWidth')
+                ->click("{$prayer} button[x-ref=choose]")
+                ->waitFor('#serviceForm-communionPrayer')
+                ->type('#serviceForm-communionPrayer', 'Perry Prayer')
+                ->press('Save')
+                ->waitUntilMissing('[data-rota-editor]')
+                ->waitForText('Rae Reader');
+        });
+        $this->assertSame(['Rae Reader', 'Perry Prayer', null], [$plan->refresh()->reader, $plan->communion_prayer, $plan->communion_distribution]);
+
+        $this->browse(function (Browser $browser) use ($plan): void {
+            $browser->resize(1366, 900)
+                ->click("[data-rota-table] button[wire\\:click='editService({$plan->id})']")
+                ->waitFor('#serviceForm-reader')
+                ->assertInputValue('#serviceForm-reader', 'Rae Reader')
+                ->click('[data-rota-usual="reader"] button:not([x-ref=choose])')
+                ->waitUntilMissing('#serviceForm-reader')
+                ->waitUntil("document.activeElement.getAttribute('x-ref') === 'choose'")
+                ->assertSeeIn('[data-rota-usual="reader"]', 'Pru Listed (leading the service)')
+                ->press('Save')
+                ->waitUntilMissing('[data-rota-editor]')
+                ->waitUntilMissingText('Rae Reader')
+                ->tap(fn (Browser $browser) => $this->emulateMedia($browser, 'print'))
+                ->assertSee('Where nobody else is named, the leader also reads the Bible')
+                ->assertDontSee('Only show gaps')
+                ->tap(fn (Browser $browser) => $this->emulateMedia($browser, ''))
+                ->resize(1920, 1080);
+        });
+        $this->assertNull($plan->refresh()->reader);
+        $this->assertSame(3, $plan->version);
+    }
+
     public function test_following_the_link_opens_the_rota_at_its_heading(): void
     {
         $admin = User::factory()->crockenhillAdmin()->create();
@@ -225,5 +294,12 @@ class SundayRotaTest extends DuskTestCase
 
             $browser->resize(1920, 1080);
         });
+    }
+
+    private function emulateMedia(Browser $browser, string $media): void
+    {
+        $browser->driver->executeCustomCommand('/session/:sessionId/goog/cdp/execute', 'POST', [
+            'cmd' => 'Emulation.setEmulatedMedia', 'params' => ['media' => $media],
+        ]);
     }
 }

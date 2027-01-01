@@ -154,8 +154,14 @@ class RotaServiceFormData extends Form
         ];
     }
 
+    /** The service as typed so far and never saved, to show who does what as usual. */
+    public function draft(): RotaServicePlan
+    {
+        return new RotaServicePlan(['service' => $this->service, ...$this->planAttributes()]);
+    }
+
     /**
-     * The checked values, as the plan stores them. A slot this service doesn't have is left blank.
+     * The checked values, as the plan stores them.
      *
      * @return array<string, mixed>
      */
@@ -163,6 +169,17 @@ class RotaServiceFormData extends Form
     {
         $this->validate();
 
+        return $this->planAttributes();
+    }
+
+    /**
+     * What was typed, as the plan stores it. A slot this service doesn't have is left blank, and so is a
+     * role left to whoever usually does it.
+     *
+     * @return array<string, mixed>
+     */
+    private function planAttributes(): array
+    {
         $service = SermonService::from($this->service);
         $isMorning = $service === SermonService::Morning;
         $preachers = Preacher::query()->findMany(array_filter([$this->leaderId, $this->preacherId, $this->childrensTalkSpeakerId]));
@@ -191,7 +208,7 @@ class RotaServiceFormData extends Form
             'communion_prayer' => $this->communion ? $this->text($this->communionPrayer) : null,
             'communion_distribution' => $this->communion ? $this->text($this->communionDistribution) : null,
             // In the enum's order, so ticking the same boxes in another order is no change.
-            'needs_cover' => array_values(array_intersect(array_column(RotaRole::at($service, $this->communion), 'value'), $this->needsCover)),
+            'needs_cover' => array_values(array_intersect(array_column(RotaRole::at($service, $this->communion), 'value'), array_filter($this->needsCover, is_string(...)))),
             'not_held_here' => $this->notHeldHere,
             'not_held_reason' => $this->notHeldHere ? $this->text($this->notHeldReason) : null,
         ];
