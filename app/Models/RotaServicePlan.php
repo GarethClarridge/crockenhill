@@ -228,16 +228,57 @@ class RotaServicePlan extends Model implements RotaEntry
         return $this->not_held_here ? implode(' · ', array_filter(['No service at Crockenhill', $this->not_held_reason])) : null;
     }
 
-    public function needsCover(RotaRole $role): bool
+    /** Who is named for a role, without what a talk is about. They may still need cover. */
+    public function namedPerson(RotaRole $role): ?string
     {
-        return in_array($role->value, $this->needs_cover, true);
+        return match ($role) {
+            RotaRole::ChildrensTalk => $this->plannedChildrensTalkSpeaker(),
+            RotaRole::Mission => $this->mission_speaker,
+            default => $this->planned($role),
+        };
     }
 
-    /** Whether somebody still has to be found: a role marked as needing cover, or no leader or preacher. */
+    /** Whether somebody else is needed for a role this service has. */
+    public function needsCover(RotaRole $role): bool
+    {
+        return in_array($role->value, $this->needs_cover, true) && in_array($role, $this->roles(), true);
+    }
+
+    /**
+     * Who can be relied on to do a role: nobody when it needs cover, or when the service is not held
+     * here. Compare with a recording, or name a speaker, only by this.
+     */
+    public function settledPerson(RotaRole $role): ?string
+    {
+        return $this->not_held_here || $this->needsCover($role) ? null : $this->namedPerson($role);
+    }
+
+    /**
+     * What still needs arranging: each role marked as needing cover, and the leader and preacher when
+     * nobody is named. Any other blank role is optional.
+     *
+     * @return list<RotaRole>
+     */
+    public function rolesToFill(): array
+    {
+        if ($this->not_held_here) {
+            return [];
+        }
+
+        return array_values(array_filter($this->roles(), fn (RotaRole $role): bool => $this->needsCover($role)
+            || (in_array($role, RotaRole::required(), true) && blank($this->namedPerson($role)))));
+    }
+
+    /** Whether somebody still has to be found. */
     public function hasGap(): bool
     {
-        return ! $this->not_held_here
-            && ($this->needs_cover !== [] || blank($this->plannedLeader()) || blank($this->plannedPreacher()));
+        return $this->rolesToFill() !== [];
+    }
+
+    /** @return list<RotaRole> */
+    private function roles(): array
+    {
+        return RotaRole::at($this->service, $this->communion);
     }
 
     /** Adding a year makes an empty plan for every service, which says nothing about any of them. */

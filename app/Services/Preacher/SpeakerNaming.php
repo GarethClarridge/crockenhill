@@ -138,23 +138,25 @@ class SpeakerNaming
     {
         $plan = RotaServicePlan::forService($date, SermonService::tryFrom((string) $service));
 
-        if ($plan === null || $plan->not_held_here) {
+        if ($plan === null) {
             return [];
         }
 
         $written = [];
-        if (in_array('preaching', $roles, true) && ! $plan->needsCover(RotaRole::Preacher) && filled($plan->plannedPreacher())) {
+        $preacher = in_array('preaching', $roles, true) ? $plan->settledPerson(RotaRole::Preacher) : null;
+        if (filled($preacher)) {
             $written[] = [
-                'preacher_ids' => $plan->preacher_id === null ? $this->candidateIds($plan->plannedPreacher()) : [$plan->preacher_id],
+                'preacher_ids' => $plan->preacher_id === null ? $this->candidateIds($preacher) : [$plan->preacher_id],
                 'exact_service' => true,
-                'spoken_name' => $plan->plannedPreacher(),
+                'spoken_name' => $preacher,
             ];
         }
-        if (in_array('childrens_talk', $roles, true) && ! $plan->needsCover(RotaRole::ChildrensTalk) && filled($plan->plannedChildrensTalkSpeaker())) {
+        $talkSpeaker = in_array('childrens_talk', $roles, true) ? $plan->settledPerson(RotaRole::ChildrensTalk) : null;
+        if (filled($talkSpeaker)) {
             $written[] = [
-                'preacher_ids' => $plan->childrens_talk_preacher_id === null ? $this->candidateIds($plan->plannedChildrensTalkSpeaker()) : [$plan->childrens_talk_preacher_id],
+                'preacher_ids' => $plan->childrens_talk_preacher_id === null ? $this->candidateIds($talkSpeaker) : [$plan->childrens_talk_preacher_id],
                 'exact_service' => true,
-                'spoken_name' => $plan->plannedChildrensTalkSpeaker(),
+                'spoken_name' => $talkSpeaker,
             ];
         }
 

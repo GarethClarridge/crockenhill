@@ -160,7 +160,7 @@ class AdminLivewireComponentsUseTraitTest extends TestCase
         ListPreachers::class => ['changes' => ['delete']],
         ManageRota::class => [
             'changes' => ['saveService', 'saveSunday', 'addYear'],
-            'display' => ['editService', 'editSunday', 'closeEditor', 'reopen'],
+            'display' => ['editService', 'editSunday', 'closeEditor', 'reopen', 'revealSunday', 'updatedGaps', 'updatedYear'],
         ],
         SermonSegmentReview::class => ['changes' => ['confirmSegment', 'replaceSermon', 'keepSermon']],
         EditSermon::class => [

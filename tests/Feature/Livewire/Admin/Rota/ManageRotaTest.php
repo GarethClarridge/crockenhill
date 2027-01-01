@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Livewire\Admin\Rota;
 
+use App\Actions\AddRotaYear;
 use App\Enums\PageArea;
+use App\Enums\RotaRole;
 use App\Livewire\Admin\Rota\ManageRota;
 use App\Livewire\SearchSite;
 use App\Models\ChurchService;
@@ -388,6 +390,133 @@ class ManageRotaTest extends TestCase
             ->assertSee('28 February 2027')
             ->assertSee('Needs cover')
             ->assertDontSee('7 March 2027');
+    }
+
+    #[Test]
+    public function a_year_with_nothing_on_the_rota_is_never_called_covered(): void
+    {
+        foreach ([false, true] as $gaps) {
+            Livewire::test(ManageRota::class)
+                ->set('gaps', $gaps)
+                ->assertSee('No Sundays in 2027 yet')
+                ->assertDontSee('No gaps');
+        }
+    }
+
+    #[Test]
+    #[DataProvider('yearsWithNothingToCheck')]
+    public function a_year_with_no_coming_services_held_here_is_never_called_covered(string $date, bool $notHeldHere): void
+    {
+        $this->travelTo('2027-12-20 12:00:00');
+        $sunday = RotaServicePlan::factory()->on($date)->create(['not_held_here' => $notHeldHere])->sunday;
+        RotaServicePlan::factory()->evening()->create(['rota_sunday_id' => $sunday->id, 'not_held_here' => $notHeldHere]);
+
+        Livewire::test(ManageRota::class, ['year' => '2027'])
+            ->assertSee($sunday->date->format('j F Y'))
+            ->set('gaps', true)
+            ->assertSee('No coming services to check in 2027')
+            ->assertDontSee('No gaps')
+            ->assertDontSee('has a leader and a preacher');
+    }
+
+    /** @return array<string, array{string, bool}> */
+    public static function yearsWithNothingToCheck(): array
+    {
+        return ['all past' => ['2027-12-05', false], 'the only one to come is not held here' => ['2027-12-26', true]];
+    }
+
+    #[Test]
+    public function services_missing_from_the_rota_are_counted_and_never_called_covered(): void
+    {
+        $this->travelTo('2027-12-15 12:00:00');
+        $filled = ['leader' => 'L', 'preacher_name' => 'P'];
+        // The evening of the 19th and all of the 26th are missing.
+        $sunday = RotaServicePlan::factory()->on('2027-12-19')->create($filled)->sunday;
+
+        $page = Livewire::test(ManageRota::class)
+            ->assertSee('Not on the rota yet')
+            ->assertDontSee('3 coming services')
+            ->set('gaps', true)
+            ->assertSee('3 coming services in 2027 are not on the rota yet')
+            ->assertSee('No gaps in the services added so far')
+            ->assertDontSee('No gaps in 2027');
+
+        RotaServicePlan::factory()->on('2027-12-26')->create(['leader' => 'L']);
+        $page->call('$refresh')
+            ->assertSee('2 coming services in 2027 are not on the rota yet')
+            ->assertSee('26 December 2027')
+            ->assertDontSee('No gaps');
+
+        // Once every Sunday is there, what is offered is the services they lack.
+        foreach (array_slice(AddRotaYear::sundaysIn(2027), 0, -2) as $date) {
+            RotaSunday::factory()->create(['date' => $date]);
+        }
+        $page->call('$refresh')->assertSee('Add the missing services in 2027')->call('addYear')
+            ->assertDontSee('not on the rota yet')
+            ->assertDontSee('missing services');
+        $this->assertCount(2, $sunday->refresh()->servicePlans);
+    }
+
+    #[Test]
+    public function no_gaps_is_said_only_once_every_coming_service_is_covered(): void
+    {
+        $this->travelTo('2027-12-22 12:00:00');
+        $filled = ['leader' => 'L', 'preacher_name' => 'P'];
+        RotaServicePlan::factory()->on('2027-12-19')->create();
+        $morning = RotaServicePlan::factory()->on('2027-12-26')->create($filled);
+        $evening = RotaServicePlan::factory()->on('2027-12-26')->evening()->create(['leader' => 'Eve Leader']);
+
+        // One service with a gap keeps the whole Sunday on the page.
+        $page = Livewire::test(ManageRota::class)->set('gaps', true)->assertDontSee('No gaps');
+        $this->assertSame([$morning->rota_sunday_id], array_values($page->viewData('sundays')->modelKeys()));
+        $page->assertSeeHtml("editService({$morning->id})")->assertSeeHtml("editService({$evening->id})");
+
+        $evening->update(['preacher_name' => 'P']);
+        $page->call('$refresh')
+            ->assertSee('No gaps in 2027')
+            ->assertSee('Every coming service at Crockenhill has a leader and a preacher, and nobody needs cover.')
+            ->assertDontSee('26 December 2027');
+
+        // The service that is not held here is left out, and the other still counts.
+        $evening->update(['not_held_here' => true, 'preacher_name' => null]);
+        $page->call('$refresh')->assertSee('No gaps in 2027');
+
+        $page->set('gaps', false)->assertDontSee('No gaps')->assertSee('26 December 2027');
+    }
+
+    #[Test]
+    #[DataProvider('coverRoles')]
+    public function every_role_marked_as_needing_cover_is_a_gap_and_is_nobody_settled(RotaRole $role, array $named): void
+    {
+        $people = ['leader' => 'L', 'preacher_name' => 'P', 'communion' => true];
+        $plan = RotaServicePlan::factory()->create([...$people, ...$named]);
+        $this->assertSame([], $plan->rolesToFill());
+        $this->assertSame(array_values($named)[0], $plan->settledPerson($role));
+
+        foreach ([$named, array_fill_keys(array_keys($named), null)] as $names) {
+            $plan->update([...$people, ...$names, 'needs_cover' => [$role->value]]);
+            $this->assertSame([$role], $plan->rolesToFill());
+            $this->assertNull($plan->settledPerson($role));
+        }
+
+        $plan->update(['not_held_here' => true, 'needs_cover' => []]);
+        $this->assertSame([], $plan->rolesToFill());
+        $this->assertNull($plan->settledPerson(RotaRole::Reader));
+    }
+
+    /** @return array<string, array{RotaRole, array<string, string>}> */
+    public static function coverRoles(): array
+    {
+        return [
+            'leader' => [RotaRole::Leader, ['leader' => 'Nam Ed']],
+            'preacher' => [RotaRole::Preacher, ['preacher_name' => 'Nam Ed']],
+            'reader' => [RotaRole::Reader, ['reader' => 'Nam Ed']],
+            'children’s talk' => [RotaRole::ChildrensTalk, ['childrens_talk_speaker' => 'Nam Ed']],
+            'mission' => [RotaRole::Mission, ['mission_speaker' => 'Nam Ed']],
+            'leading communion' => [RotaRole::CommunionLeader, ['communion_leader' => 'Nam Ed']],
+            'praying at communion' => [RotaRole::CommunionPrayer, ['communion_prayer' => 'Nam Ed']],
+            'distributing communion' => [RotaRole::CommunionDistribution, ['communion_distribution' => 'Nam Ed']],
+        ];
     }
 
     #[Test]

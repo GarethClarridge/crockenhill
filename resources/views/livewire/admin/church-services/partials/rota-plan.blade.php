@@ -17,7 +17,12 @@
                 @foreach($plannedRows as $row)
                     <tr class="align-top">
                         <th scope="row" class="py-2 pr-3 font-medium text-gray-600">{{ $row['label'] }}</th>
-                        <td class="py-2 pr-3">{{ $row['planned'] ?? '—' }}</td>
+                        <td class="py-2 pr-3">
+                            {{ $row['planned'] ?? ($row['needs_cover'] ? '' : '—') }}
+                            @if($row['needs_cover'])
+                                <x-badge variant="amber" size="xs">Needs cover</x-badge>
+                            @endif
+                        </td>
                         <td class="py-2">
                             {{ $row['recorded'] ?? '—' }}
                             @if($row['differs'])

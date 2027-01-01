@@ -21,9 +21,9 @@
 
     <x-slot:actions>
         <div class="flex flex-wrap gap-2" data-print-hide>
-            @if($canAddYear)
+            @if($missingServices)
                 <x-form-button type="button" variant="primary" icon="plus" wire:click="addYear" loading-label="Adding...">
-                    Add the Sundays in {{ $year }}
+                    Add the {{ $missingSundays ? 'Sundays' : 'missing services' }} in {{ $year }}
                 </x-form-button>
             @endif
             <x-form-button type="button" variant="outline" icon="printer" x-on:click="window.print()">Print</x-form-button>
@@ -43,10 +43,17 @@
     @if($calendarWarnings !== [])
         <x-alert type="warning" title="The rota and the church calendar disagree" data-print-hide>
             <ul class="mt-1 list-disc space-y-1 pl-5">
-                @foreach($sundays as $sunday)
+                @foreach($comingSundays as $sunday)
                     @foreach($sunday->servicePlans as $plan)
                         @isset($calendarWarnings[$plan->id])
-                            <li>{{ $plan->service->label() }}, {{ $sunday->date->format('j F') }}: {{ $calendarWarnings[$plan->id] }}</li>
+                            <li wire:key="rota-warning-{{ $plan->id }}">
+                                {{ $plan->service->label() }}, {{ $sunday->date->format('j F') }}: {{ $calendarWarnings[$plan->id] }}
+                                @unless($sundays->contains($sunday))
+                                    <x-form-button type="button" variant="ghost" size="sm" class="min-h-11 underline lg:min-h-0" wire:click="revealSunday({{ $sunday->id }})">
+                                        Show this Sunday<span class="sr-only">, {{ $sunday->date->format('j F Y') }}</span>
+                                    </x-form-button>
+                                @endunless
+                            </li>
                         @endisset
                     @endforeach
                 @endforeach
@@ -57,13 +64,14 @@
     <div data-rota-print>
         <h2 class="hidden font-display text-2xl print:block">Sunday rota {{ $year }}</h2>
 
-        @if($sundays->isEmpty())
-            <x-empty-state
-                :title="$gaps ? 'No gaps in '.$year : 'No Sundays in '.$year.' yet'"
-                :description="$gaps ? 'Every coming service has a leader and a preacher, and nobody needs cover.' : 'Add the year’s Sundays, then fill in each service.'"
-            />
-        @else
-            {{-- Only one of the two layouts is on screen. --}}
+        @if(! $hasSundays)
+            <x-empty-state :title="'No Sundays in '.$year.' yet'" description="Add the year’s Sundays, then fill in each service." />
+        @elseif($gaps)
+            @include('livewire.admin.rota.partials.coverage')
+        @endif
+
+        @if($sundays->isNotEmpty())
+            {{-- Only one of the two layouts is on screen. A Sunday opened from a calendar warning takes the focus. --}}
             <div>
                 @if($earlierCount > 0)
                     <div class="mb-3" data-print-hide>
@@ -107,6 +115,7 @@
                             @foreach($sundays as $sunday)
                                 <tr
                                     wire:key="rota-row-{{ $sunday->id }}"
+                                    @if($sunday->id === end($revealedSundays)) tabindex="-1" x-init="$nextTick(() => $el.offsetParent && ($el.scrollIntoView({ block: 'center' }), $el.focus({ preventScroll: true })))" @endif
                                     @class(['break-inside-avoid border-t border-gray-300 align-top', 'bg-cbc-teal/5' => $sunday->id === $comingId])
                                 >
                                     <th scope="row" class="px-3 py-1.5 font-normal print:px-1 print:py-0.5">
@@ -117,11 +126,11 @@
                                     @foreach(RotaServicePlan::SERVICES as $service)
                                         @php($plan = $sunday->planFor($service))
                                         @if($plan === null)
-                                            <td colspan="3" class="border-l border-gray-300"></td>
+                                            <td colspan="3" class="border-l border-gray-300 px-3 py-1.5 text-gray-600 print:px-1 print:py-0.5">Not on the rota yet</td>
                                             @continue
                                         @endif
                                         @unless($plan->not_held_here)
-                                            @foreach([RotaRole::Leader, RotaRole::Preacher] as $role)
+                                            @foreach(RotaRole::required() as $role)
                                                 <td @class(['px-3 py-1.5 print:px-1 print:py-0.5', 'border-l border-gray-300' => $loop->first])>
                                                     @include('livewire.admin.rota.partials.role')
                                                 </td>
@@ -139,7 +148,7 @@
                                             @else
                                                 {{-- The details run on, so a full service takes as few lines as it can. --}}
                                                 <dl class="text-[0.8125rem]/4.5 print:text-[7.5pt]/[1.3] [&>div]:mr-2 [&>div]:inline">
-                                                    @include('livewire.admin.rota.partials.service-details', ['without' => [RotaRole::Leader, RotaRole::Preacher]])
+                                                    @include('livewire.admin.rota.partials.service-details', ['without' => RotaRole::required()])
                                                 </dl>
                                             @endif
                                             @include('livewire.admin.rota.partials.calendar-warning')
@@ -156,6 +165,7 @@
                     @foreach($sundays as $sunday)
                         <li
                             wire:key="rota-card-{{ $sunday->id }}"
+                            @if($sunday->id === end($revealedSundays)) tabindex="-1" x-init="$nextTick(() => $el.offsetParent && ($el.scrollIntoView({ block: 'center' }), $el.focus({ preventScroll: true })))" @endif
                             @class([
                                 'grid gap-x-6 px-4 py-1 md:grid-cols-[9rem_1fr_1fr]',
                                 'bg-cbc-teal/5' => $sunday->id === $comingId,
@@ -184,6 +194,8 @@
                                             @endif
                                         </div>
                                     </section>
+                                @else
+                                    <p class="py-2 text-gray-600">{{ $service->label() }}: not on the rota yet</p>
                                 @endif
                             @endforeach
                         </li>

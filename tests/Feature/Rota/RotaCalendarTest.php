@@ -307,6 +307,37 @@ class RotaCalendarTest extends TestCase
     }
 
     #[Test]
+    public function a_disagreement_stays_visible_when_the_gaps_filter_hides_its_sunday(): void
+    {
+        $this->actingAs(User::factory()->crockenhillAdmin()->create());
+        $gap = RotaServicePlan::factory()->on(self::SUNDAY)->create(['leader' => 'Lee Leader']);
+        $event = $this->event(self::SUNDAY, 'morning', ['location' => 'Another Church']);
+        $warning = 'Morning, 14 March: The calendar has this service at Another Church.';
+
+        // Closing the last gap takes the Sunday off the page, but not what still needs sorting out.
+        $page = Livewire::test(ManageRota::class)->set('gaps', true)
+            ->assertSee($warning)
+            ->assertDontSeeHtml('wire:click="revealSunday')
+            ->call('editService', $gap->id)
+            ->set('serviceForm.visitingPreacher', 'Vic Visitor')
+            ->call('saveService')
+            ->assertDontSee('14 March 2027</p>', false)
+            ->assertSee($warning)
+            ->assertSeeHtml("wire:click=\"revealSunday({$gap->rota_sunday_id})\"");
+
+        $page->call('revealSunday', $gap->rota_sunday_id)
+            ->assertSee('Vic Visitor')
+            ->assertSee('No gaps in the services added so far')
+            ->assertDontSeeHtml('wire:click="revealSunday');
+
+        $event->delete();
+        $page->call('$refresh')->assertDontSee('The rota and the church calendar disagree')->assertSee('Vic Visitor');
+
+        // Asking for the gaps again starts from the gaps alone.
+        $page->set('gaps', false)->set('gaps', true)->assertDontSee('Vic Visitor');
+    }
+
+    #[Test]
     public function a_past_sunday_gives_no_warning(): void
     {
         $this->actingAs(User::factory()->crockenhillAdmin()->create());

@@ -21,6 +21,12 @@ enum RotaRole: string
     case CommunionPrayer = 'communion_prayer';
     case CommunionDistribution = 'communion_distribution';
 
+    /** @return list<self> The roles every service must have somebody for */
+    public static function required(): array
+    {
+        return [self::Leader, self::Preacher];
+    }
+
     /** @return list<self> The roles at communion, in the order they are listed */
     public static function communion(): array
     {

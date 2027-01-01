@@ -6,6 +6,7 @@ namespace App\Livewire\Admin\Rota;
 
 use App\Actions\AddRotaYear;
 use App\Actions\SaveRotaEntry;
+use App\Data\RotaCoverage;
 use App\Enums\TalkType;
 use App\Exceptions\RotaEntryChangedElsewhere;
 use App\Livewire\Forms\RotaServiceFormData;
@@ -40,6 +41,14 @@ class ManageRota extends Component
     #[Url(except: false)]
     public bool $gaps = false;
 
+    /**
+     * Sundays without a gap that were asked for from a calendar warning while only gaps are shown.
+     *
+     * @var list<int>
+     */
+    #[Locked]
+    public array $revealedSundays = [];
+
     /** Show the Sundays before last Sunday too. */
     public bool $showEarlier = false;
 
@@ -60,6 +69,21 @@ class ManageRota extends Component
     /** Someone else saved a change while the form was open, so it can no longer be saved. */
     #[Locked]
     public bool $changedElsewhere = false;
+
+    public function updatedGaps(): void
+    {
+        $this->revealedSundays = [];
+    }
+
+    public function updatedYear(): void
+    {
+        $this->revealedSundays = [];
+    }
+
+    public function revealSunday(int $id): void
+    {
+        $this->revealedSundays = [...array_diff($this->revealedSundays, [$id]), $id];
+    }
 
     public function editService(int $id): void
     {
@@ -140,7 +164,7 @@ class ManageRota extends Component
         $year = $this->selectedYear();
         $added = $add->execute($year);
 
-        $this->success($added === 0 ? "Every Sunday in {$year} is already there" : "Added {$added} Sundays in {$year}");
+        $this->success($added === 0 ? "Every service in {$year} is on the rota" : "Added {$added} Sundays in {$year}");
     }
 
     public function render(): View
@@ -155,8 +179,10 @@ class ManageRota extends Component
             ->orderBy('date')
             ->get();
         $recent = $this->sinceLastSunday($all);
+        $coming = $all->filter(fn (RotaSunday $sunday): bool => $sunday->date->toDateString() >= $today);
+        $dates = AddRotaYear::sundaysIn($year);
         $sundays = match (true) {
-            $this->gaps => $all->filter(fn (RotaSunday $sunday): bool => $this->hasGap($sunday, $today)),
+            $this->gaps => $coming->filter(fn (RotaSunday $sunday): bool => $sunday->hasGap() || in_array($sunday->id, $this->revealedSundays, true)),
             $this->showEarlier => $all,
             default => $recent,
         };
@@ -166,13 +192,17 @@ class ManageRota extends Component
 
         return view('livewire.admin.rota.manage-rota', [
             'sundays' => $sundays,
+            'hasSundays' => $all->isNotEmpty(),
+            'coverage' => RotaCoverage::of($all, $dates, $today),
             'today' => $today,
             'earlierCount' => $this->gaps ? 0 : $all->count() - $recent->count(),
-            'comingId' => $all->first(fn (RotaSunday $sunday): bool => $sunday->date->toDateString() >= $today)?->id,
+            'comingId' => $coming->first()?->id,
             'yearOptions' => array_map(static fn (int $year): array => ['id' => $year, 'name' => (string) $year], $this->years()),
-            'canAddYear' => $all->count() < count(AddRotaYear::sundaysIn($year)),
-            'calendarWarnings' => app(RotaCalendarDisagreements::class)
-                ->for($sundays->filter(fn (RotaSunday $sunday): bool => $sunday->date->toDateString() >= $today)),
+            'missingSundays' => $all->count() < count($dates),
+            'missingServices' => RotaCoverage::of($all, $dates, '')->missing > 0,
+            // Every coming Sunday, as the gaps filter must not hide a disagreement.
+            'comingSundays' => $coming,
+            'calendarWarnings' => app(RotaCalendarDisagreements::class)->for($coming),
             'editingService' => $service,
             'editingSunday' => $sunday,
             'history' => $this->history($service ?? $sunday),
@@ -196,12 +226,6 @@ class ManageRota extends Component
         $recent = $sundays->filter(fn (RotaSunday $sunday): bool => $sunday->date->toDateString() >= $lastSunday);
 
         return $recent->isEmpty() ? $sundays : $recent;
-    }
-
-    private function hasGap(RotaSunday $sunday, string $today): bool
-    {
-        return $sunday->date->toDateString() >= $today
-            && $sunday->servicePlans->contains(fn (RotaServicePlan $plan): bool => $plan->hasGap());
     }
 
     /** The year asked for, or the coming Sunday's: on 30 December that is already next year. */
