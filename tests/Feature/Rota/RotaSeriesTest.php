@@ -14,6 +14,7 @@ use App\Enums\SermonService;
 use App\Exceptions\RotaEntryChangedElsewhere;
 use App\Exceptions\RotaOperationAlreadySaved;
 use App\Livewire\Admin\Rota\ManageRota;
+use App\Livewire\Admin\Rota\MoveSeries;
 use App\Livewire\Admin\Rota\PlanSeries;
 use App\Models\Preacher;
 use App\Models\RotaChange;
@@ -389,8 +390,8 @@ class RotaSeriesTest extends TestCase
     #[TestWith([['childrensTalkTitle' => 'King Saul'], 'King Saul', true], 'reworded')]
     #[TestWith([['childrensTalkSeries' => 'Kings of Judah'], 'Saul', true], 'another name for the series')]
     #[TestWith([['childrensTalkSpeaker' => 'Tam Talker', 'leader' => 'Lee Leader'], 'Saul', true], 'other details')]
-    #[TestWith([['hasChildrensTalk' => false], 'Saul', true], 'the talk switched off')]
-    #[TestWith([['notHeldHere' => true], 'Saul', true], 'no service')]
+    #[TestWith([['hasChildrensTalk' => false], 'Saul', false], 'the talk switched off')]
+    #[TestWith([['notHeldHere' => true], 'Saul', false], 'no service')]
     #[TestWith([['childrensTalkTitle' => 'Harvest', 'childrensTalkSeries' => ''], 'Saul', false], 'something else instead')]
     #[TestWith([['childrensTalkTitle' => ''], 'Saul', false], 'taken away')]
     public function editing_one_service_by_hand_keeps_the_series_whole_and_moves_nothing_else(array $typed, string $label, bool $stays): void
@@ -405,12 +406,20 @@ class RotaSeriesTest extends TestCase
         }
         $page->call('saveService')->assertHasNoErrors();
 
+        // Where the talk can't stay, the page first asks (#1604).
+        $this->assertSame($stays, $page->get('pendingEdit') === null);
+        if (! $stays) {
+            $this->assertSame('Saul', $this->morning('2027-01-03')->childrens_talk_subject);
+            Livewire::test(MoveSeries::class, $page->get('pendingEdit'))->set('choices.childrens_talk', 'hold')->call('save');
+            $page->dispatch('rota-moved');
+        }
+
         $item = RotaSeriesItem::query()->orderBy('position')->firstOrFail();
         $this->assertSame([$stays ? $saul->id : null, $label], [$item->rota_service_plan_id, $item->label()]);
         $this->assertSame($david, $this->morning('2027-01-10')->getAttributes());
         $stays ? $page->assertDontSee('In a series, with no date yet') : $page->assertSee('In a series, with no date yet');
         if (array_key_exists('notHeldHere', $typed)) {
-            $page->call('showSeries', $item->rota_series_id)->tap($this->showsInOrder(['Saul', '3 January 2027', 'No service at Crockenhill', 'David']));
+            $page->call('showSeries', $item->rota_series_id)->tap($this->showsInOrder(['Saul', 'No date yet', 'David', '10 January 2027']));
         }
     }
 

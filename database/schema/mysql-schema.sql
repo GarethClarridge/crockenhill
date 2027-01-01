@@ -1163,16 +1163,20 @@ DROP TABLE IF EXISTS `rota_operations`;
 CREATE TABLE `rota_operations` (
   `id` bigint unsigned NOT NULL AUTO_INCREMENT,
   `token` char(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `kind` varchar(10) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'plan',
   `rota_series_id` bigint unsigned NOT NULL,
+  `undoes_id` bigint unsigned DEFAULT NULL,
   `description` varchar(500) COLLATE utf8mb4_unicode_ci NOT NULL,
   `user_id` int unsigned DEFAULT NULL,
   `user_name` varchar(255) COLLATE utf8mb4_unicode_ci NOT NULL,
   `created_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   UNIQUE KEY `rota_operations_token_unique` (`token`),
+  UNIQUE KEY `rota_operations_undoes_id_unique` (`undoes_id`),
   KEY `rota_operations_rota_series_id_foreign` (`rota_series_id`),
   KEY `rota_operations_user_id_foreign` (`user_id`),
   CONSTRAINT `rota_operations_rota_series_id_foreign` FOREIGN KEY (`rota_series_id`) REFERENCES `rota_series` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `rota_operations_undoes_id_foreign` FOREIGN KEY (`undoes_id`) REFERENCES `rota_operations` (`id`) ON DELETE CASCADE,
   CONSTRAINT `rota_operations_user_id_foreign` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
@@ -1199,9 +1203,11 @@ CREATE TABLE `rota_series_items` (
   `rota_series_id` bigint unsigned NOT NULL,
   `material` varchar(20) COLLATE utf8mb4_unicode_ci NOT NULL,
   `position` int unsigned NOT NULL,
+  `series_name` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `rota_service_plan_id` bigint unsigned DEFAULT NULL,
   `title` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `passage` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `removed_at` timestamp NULL DEFAULT NULL,
   `created_at` timestamp NULL DEFAULT NULL,
   `updated_at` timestamp NULL DEFAULT NULL,
   PRIMARY KEY (`id`),
@@ -1210,6 +1216,7 @@ CREATE TABLE `rota_series_items` (
   KEY `rota_series_items_rota_series_id_material_foreign` (`rota_series_id`,`material`),
   CONSTRAINT `rota_series_items_rota_series_id_material_foreign` FOREIGN KEY (`rota_series_id`, `material`) REFERENCES `rota_series` (`id`, `material`) ON DELETE CASCADE,
   CONSTRAINT `rota_series_items_rota_service_plan_id_foreign` FOREIGN KEY (`rota_service_plan_id`) REFERENCES `rota_service_plans` (`id`) ON DELETE RESTRICT,
+  CONSTRAINT `rota_series_items_nothing_kept_with_a_service_check` CHECK (((`rota_service_plan_id` is null) or ((`series_name` is null) and (`removed_at` is null)))),
   CONSTRAINT `rota_series_items_words_in_one_place_check` CHECK (((`rota_service_plan_id` is null) = ((`title` is not null) or (`passage` is not null))))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
@@ -2249,5 +2256,6 @@ INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_12_31_120000_add_m
 INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_12_31_160000_add_notices_to_the_rota',130);
 INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_12_31_160000_create_rota_series_tables',130);
 INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_12_31_170000_create_rota_service_orders_table',131);
+INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_12_31_180000_let_series_items_be_removed_and_operations_be_undone',132);
 INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_12_31_100000_create_song_scripture_tables',128);
 INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_12_31_100000_add_chain_attempt_to_media_processing_logs_table',128);

@@ -12,6 +12,8 @@
         </div>
     </x-slot:actions>
 
+    @include('livewire.admin.rota.partials.last-move')
+
     <div class="space-y-6 print:space-y-3 print:text-sm" data-rota-print>
         <h2 class="hidden font-display text-2xl print:block">{{ $day->format('l j F Y') }}</h2>
 

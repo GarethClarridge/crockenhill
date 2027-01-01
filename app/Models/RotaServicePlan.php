@@ -228,6 +228,15 @@ class RotaServicePlan extends Model implements RotaEntry
         return $this->childrensTalkProfile->name ?? $this->childrens_talk_speaker;
     }
 
+    /** Whoever is down to give the children's talk or sermon, whether or not there is one. */
+    public function speaker(RotaMaterial $material): ?string
+    {
+        return match ($material) {
+            RotaMaterial::ChildrensTalk => $this->plannedChildrensTalkSpeaker(),
+            RotaMaterial::Sermon => $this->plannedPreacher(),
+        };
+    }
+
     /** The sermon's series and title on one line. */
     public function sermon(): ?string
     {

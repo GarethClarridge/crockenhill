@@ -48,6 +48,7 @@
         </x-alert>
     @endif
 
+    @include('livewire.admin.rota.partials.last-move')
     @include('livewire.admin.rota.partials.waiting-series')
 
     <div data-rota-print>

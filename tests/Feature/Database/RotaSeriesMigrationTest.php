@@ -20,6 +20,9 @@ class RotaSeriesMigrationTest extends TestCase
 
     private const string MIGRATION = 'migrations/2026_12_31_160000_create_rota_series_tables.php';
 
+    /** Changes the same tables, so it runs again after them. */
+    private const string NEXT_MIGRATION = 'migrations/2026_12_31_180000_let_series_items_be_removed_and_operations_be_undone.php';
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -30,6 +33,9 @@ class RotaSeriesMigrationTest extends TestCase
     {
         if (! Schema::hasTable('rota_series')) {
             (require database_path(self::MIGRATION))->up();
+        }
+        if (! Schema::hasColumn('rota_operations', 'undoes_id')) {
+            (require database_path(self::NEXT_MIGRATION))->up();
         }
         DB::table('rota_sundays')->delete();
 

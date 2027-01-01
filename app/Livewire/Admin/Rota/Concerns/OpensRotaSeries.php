@@ -7,7 +7,6 @@ namespace App\Livewire\Admin\Rota\Concerns;
 use App\Livewire\Admin\Rota\PlanSeries;
 use App\Models\RotaSeries;
 use App\Models\RotaServicePlan;
-use Illuminate\Database\Eloquent\Collection;
 use Livewire\Attributes\Locked;
 use Livewire\Attributes\On;
 
@@ -16,7 +15,7 @@ use Livewire\Attributes\On;
  */
 trait OpensRotaSeries
 {
-    use EditsRotaEntries;
+    use EditsRotaEntries, MovesRotaSeries;
 
     /** The service a new series is being planned from, and whether for its talk or its sermon. */
     #[Locked]
@@ -71,10 +70,11 @@ trait OpensRotaSeries
         return true;
     }
 
-    /** @return array{planningPlan: RotaServicePlan|null, openSeries: RotaSeries|null, waitingSeries: Collection<int, RotaSeries>} */
+    /** @return array<string, mixed> */
     private function seriesViewData(): array
     {
         return [
+            ...$this->moveViewData(),
             'planningPlan' => $this->planningPlanId === null ? null : RotaServicePlan::query()->with('sunday')->find($this->planningPlanId),
             'openSeries' => $this->openSeriesId === null ? null : RotaSeries::query()->with('items.plan.sunday')->find($this->openSeriesId),
             // Whatever dates are shown, so that nothing planned is out of sight.
