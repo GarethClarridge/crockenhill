@@ -13,10 +13,13 @@ use App\Jobs\CleanupTemporaryFiles;
 use App\Jobs\CreateSermonRecord;
 use App\Jobs\CreateSermonTranscriptFromService;
 use App\Jobs\DetectServiceStructure;
+use App\Jobs\EnhanceAudio;
 use App\Jobs\ExtractAudioFromVideo;
 use App\Jobs\ExtractSermon;
 use App\Jobs\GenerateRmsLog;
 use App\Jobs\GenerateThumbnail;
+use App\Jobs\IdentifySpeaker;
+use App\Jobs\JoinRecordedParts;
 use App\Jobs\MatchSongsFromTranscript;
 use App\Jobs\PrepareSectionPublicationCandidates;
 use App\Jobs\ProcessTranscriptWithAI;
@@ -43,10 +46,46 @@ use App\Models\MediaProcessingLog;
  * @phpstan-type ProcessingPhase array<string, mixed>
  * @phpstan-type RetryPlan array<string, mixed>
  * @phpstan-type ChainRetryPlan array<string, mixed>
- * @phpstan-type ManualReviewPlan array<string, mixed>
  */
 class ProcessingPhaseRegistry
 {
+    /**
+     * Where a run resumes from a step no phase names: the ones a job writes as it finishes, or as
+     * its last attempt fails. Without an entry here the retry had nowhere to go (#1506).
+     *
+     * @var array<string, array<string, class-string>>
+     */
+    private const array RESUME_AT = [
+        'audio' => [
+            'audio_validation_complete' => EnhanceAudio::class,
+            'audio_enhancement_complete' => CreateSermonRecord::class,
+            'audio_enhancement_skipped' => CreateSermonRecord::class,
+            'creating_sermon_record_failed' => CreateSermonRecord::class,
+        ],
+        'video' => [
+            'video_validation_complete' => ExtractAudioFromVideo::class,
+            'audio_extraction_complete' => EnhanceAudio::class,
+            'audio_enhancement_complete' => CreateSermonRecord::class,
+            'audio_enhancement_skipped' => CreateSermonRecord::class,
+            'creating_sermon_record_failed' => CreateSermonRecord::class,
+        ],
+        'video_auto_trim' => [
+            'video_validation_complete' => GenerateRmsLog::class,
+            'segmenting' => TranscribeFullService::class,
+            // The cut is recorded before its last checks, so a run stopped here is cut again.
+            'extraction_complete' => ExtractSermon::class,
+            'creating_sermon_record_failed' => CreateSermonRecord::class,
+            'creating_sermon_transcript' => CreateSermonTranscriptFromService::class,
+        ],
+        'livestream' => [
+            'segmenting' => TranscribeFullService::class,
+            'extraction_complete' => ExtractSermon::class,
+            // Written once the sermon is made and its video stored: naming the speaker is next.
+            'transcription' => IdentifySpeaker::class,
+            'creating_sermon_transcript' => CreateSermonTranscriptFromService::class,
+        ],
+    ];
+
     /** @var array<string, list<class-string>> */
     private array $jobClassCache = [];
 
@@ -107,24 +146,6 @@ class ProcessingPhaseRegistry
     {
         $step = $this->canonicalStep($processingLog->current_step);
 
-        if ($step === 'preparing') {
-            return $this->manualReviewPlan(
-                'early_processing_failure',
-                sprintf(
-                    'Early processing failure detected. Source type: %s. File may need to be re-uploaded. Original filename: %s.',
-                    $processingLog->processing_type->value,
-                    $processingLog->original_filename,
-                ),
-            );
-        }
-
-        if ($step === 'sermon_creation_failed') {
-            return $this->manualReviewPlan(
-                'sermon_record_creation_failed',
-                'Failed during sermon record creation — requires manual intervention.',
-            );
-        }
-
         $pipeline = $processingLog->processingPipelineProfile();
 
         if ($step === 'detect_service_structure'
@@ -158,7 +179,23 @@ class ProcessingPhaseRegistry
             }
         }
 
-        $phase = $this->phaseForProcessingLogStep($processingLog, $step);
+        $isService = in_array($pipeline, ['livestream', 'service_audio'], true);
+        $resumeAt = self::RESUME_AT[$isService ? 'livestream' : $pipeline][$processingLog->current_step ?? ''] ?? null;
+        $offset = $resumeAt === null ? false : array_search($resumeAt, $this->jobClassesForProcessingLog($processingLog), true);
+
+        if ($offset !== false) {
+            return [
+                'action' => $isService ? 'dispatch_livestream_chain' : 'dispatch_chain',
+                'pipeline' => $pipeline,
+                'job_offset' => $offset,
+                'rerun_strategy' => 'safe_to_rerun',
+                'reset_scope' => 'none',
+            ];
+        }
+
+        // On a service this step is written by the job that makes the sermon record, which
+        // `sermon_submitted` already names.
+        $phase = $this->phaseForProcessingLogStep($processingLog, $isService && $step === 'sermon_creation' ? 'sermon_submitted' : $step);
 
         if ($phase !== null && $phase['job_offset'] !== null) {
             return [
@@ -170,20 +207,9 @@ class ProcessingPhaseRegistry
             ];
         }
 
-        if (in_array($pipeline, ['livestream', 'service_audio'], true)) {
-            return ['action' => 'restart_livestream'];
-        }
-
-        return $this->manualReviewPlan(
-            'unknown_processing_step',
-            sprintf('Unknown processing step: %s.', $processingLog->current_step ?? 'unknown'),
-        );
-    }
-
-    /** @return array{action: 'manual_review', reason_code: string, reason_message: string} */
-    private function manualReviewPlan(string $reasonCode, string $reasonMessage): array
-    {
-        return ['action' => 'manual_review', 'reason_code' => $reasonCode, 'reason_message' => $reasonMessage];
+        // Nothing says where a cancelled run had got to, or one at a step no job writes any more, so
+        // it starts again from its recording.
+        return ['action' => $isService ? 'restart_livestream' : 'restart'];
     }
 
     private function canonicalStep(?string $step): ?string
@@ -480,6 +506,8 @@ class ProcessingPhaseRegistry
     private function livestreamPhases(): array
     {
         return [
+            // Before the chain, so it anchors to no job in it: a retry starts the run again, which joins first.
+            $this->phase('join_recorded_parts', JoinRecordedParts::class, 'joining_recorded_parts', progress: 8, retryAction: 'restart_livestream', rerunStrategy: 'full_restart'),
             $this->phase('parallel_start', GenerateRmsLog::class, 'livestream_processing_initiated', progress: 10, retryAction: 'restart_livestream', rerunStrategy: 'full_restart'),
             $this->phase('rms_generation', GenerateRmsLog::class, 'rms_generation', progress: 20, retryAction: 'restart_livestream', rerunStrategy: 'full_restart'),
             $this->phase('analyze_segments', AnalyzeSegments::class, 'segmentation', progress: 30, retryAction: 'dispatch_livestream_chain', resetScope: 'analyze_segments', rerunStrategy: 'targeted_reset'),

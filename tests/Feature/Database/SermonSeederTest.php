@@ -12,6 +12,7 @@ use App\Support\SeedSignature;
 use Database\Seeders\PreacherSeeder;
 use Database\Seeders\SermonSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Storage;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
 
@@ -29,6 +30,18 @@ class SermonSeederTest extends TestCase
             ->assertOk()
             ->assertSee('The Prodigal Son')
             ->assertDontSee('<audio', false);
+    }
+
+    #[Test]
+    public function a_sermon_with_a_recording_still_offers_playback(): void
+    {
+        Storage::fake('public');
+        $sermon = Sermon::factory()->withAudio()->create();
+        Storage::disk('public')->put($sermon->audio_file_path, 'audio');
+
+        $this->get(app(SermonUrlBuilder::class)->canonicalUrl($sermon))
+            ->assertOk()
+            ->assertSee('<audio', false);
     }
 
     #[Test]

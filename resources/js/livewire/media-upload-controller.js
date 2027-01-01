@@ -228,28 +228,44 @@ export const mediaUploadController = (config = {}) => {
          * an element around the input and runs first, in the capture phase. Stopping the event there means
          * that Livewire never learns of the file. Dropped files come this way too.
          */
-        refuseOversizedFile(event) {
-            const file = event.target.files?.[0];
+        refuseUnusableChoice(event) {
+            const files = this.chosenFiles(event.target);
+            const bytes = files.reduce((total, file) => total + file.size, 0);
+            const isOversized = this.maxFileSizeBytes > 0 && bytes > this.maxFileSizeBytes;
+            const isOnlyPart = event.target.multiple && files.length === 1;
 
-            if (! file || this.maxFileSizeBytes <= 0 || file.size <= this.maxFileSizeBytes) {
+            if (files.length === 0 || (! isOversized && ! isOnlyPart)) {
                 return;
             }
 
+            this.currentFileName = this.describeFiles(files);
+            this.uploadProblem = isOversized ? 'oversized' : 'one-part';
             event.stopPropagation();
             event.target.value = '';
-            this.currentFileName = file.name;
-            this.uploadProblem = 'oversized';
+        },
+
+        /**
+         * A service recorded in parts is chosen together and sent as one upload. Otherwise only the first counts.
+         */
+        chosenFiles(input) {
+            const files = Array.from(input?.files ?? []);
+
+            return input?.multiple ? files : files.slice(0, 1);
+        },
+
+        describeFiles(files) {
+            return files.length === 1 ? files[0].name : `${files.length} files`;
         },
 
         handleFileInputChange(event) {
-            const file = event.target?.files?.[0];
+            const files = this.chosenFiles(event.target);
 
-            if (! file) {
+            if (files.length === 0) {
                 return;
             }
 
-            const modifiedDate = new Date(file.lastModified);
-            this.currentFileName = file.name;
+            const modifiedDate = new Date(Math.min(...files.map((file) => file.lastModified)));
+            this.currentFileName = this.describeFiles(files);
             this.fileModifiedDate = modifiedDate.toISOString().split('T')[0];
             this.$wire.set('fileModifiedDate', this.fileModifiedDate);
         },

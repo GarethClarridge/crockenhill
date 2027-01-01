@@ -15,9 +15,9 @@ class SongItemListPresenter
      */
     public function toItemList(Collection $songs): array
     {
-        $orgName = (string) config('church.name');
+        $orgName = config()->string('church.name');
         $logoUrl = asset('images/Primary.png');
-        $appUrl = (string) config('app.url');
+        $appUrl = config()->string('app.url');
         $orgId = $appUrl.'/#organization';
 
         $publisher = [

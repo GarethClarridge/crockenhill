@@ -8,6 +8,7 @@ use App\Data\ProcessingManualReviewMetadata;
 use App\Enums\ProcessingStatus;
 use App\Enums\ProcessingStep;
 use App\Models\MediaProcessingLog;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Service for managing state transitions of media processing runs.
@@ -28,12 +29,19 @@ class MediaProcessingRunTransitionService
      *
      * @param  MediaProcessingLog  $processingLog  The log record to update
      * @param  array<string, mixed>  $attributes  Key-value pairs to update
+     * @param  (callable(array<string, mixed>): array<string, mixed>)|null  $metadata  Changes the run's metadata in the same write
      * @return bool True if the update was successful
      */
-    public function updateRunFields(MediaProcessingLog $processingLog, array $attributes): bool
+    public function updateRunFields(MediaProcessingLog $processingLog, array $attributes, ?callable $metadata = null): bool
     {
         if ($this->isCancelled($processingLog)) {
             return false;
+        }
+
+        if ($metadata !== null) {
+            $processingLog->writeProcessingMetadata($metadata, $attributes);
+
+            return true;
         }
 
         return $processingLog->update($attributes);
@@ -107,13 +115,9 @@ class MediaProcessingRunTransitionService
             'dedup_key' => $processingLog->historicImportJobKey(),
         ];
 
-        $metadata = $processingLog->processing_metadata?->toArray() ?? [];
+        $closesReview = ($processingLog->fresh()?->manualReviewMetadata()['status'] ?? null) === 'required';
 
-        if (data_get($metadata, 'manual_review.status') === 'required') {
-            $attributes['processing_metadata'] = $this->closeOpenReview($metadata);
-        }
-
-        return $this->updateRunFields($processingLog, $attributes);
+        return $this->updateRunFields($processingLog, $attributes, $closesReview ? $this->closeOpenReview(...) : null);
     }
 
     /**
@@ -207,8 +211,7 @@ class MediaProcessingRunTransitionService
             return false;
         }
 
-        $metadata = $processingLog->processing_metadata?->toArray() ?? [];
-        $metadata['manual_review'] = (new ProcessingManualReviewMetadata(
+        $review = (new ProcessingManualReviewMetadata(
             status: 'required',
             reasonCode: $reasonCode,
             reasonMessage: $reasonMessage,
@@ -217,13 +220,14 @@ class MediaProcessingRunTransitionService
             raw: $blockers === [] ? [] : ['blockers' => $blockers],
         ))->toArray();
 
-        return $processingLog->update([
+        $processingLog->writeProcessingMetadata(static fn (array $metadata): array => [...$metadata, 'manual_review' => $review], [
             'status' => ProcessingStatus::Failed,
             'current_step' => 'manual_review_required',
             'error_message' => $reasonMessage,
-            'processing_metadata' => $metadata,
             'dedup_key' => $processingLog->historicImportJobKey(),
         ]);
+
+        return true;
     }
 
     /**
@@ -263,13 +267,12 @@ class MediaProcessingRunTransitionService
      */
     public function confirmSermonSegment(MediaProcessingLog $processingLog, int $segmentId, ?int $userId): bool
     {
-        $metadata = $processingLog->processing_metadata?->toArray() ?? [];
         $manualReview = $processingLog->processing_metadata->manualReview
             ?? ProcessingManualReviewMetadata::fromArray($processingLog->manualReviewMetadata());
         $speechSegments = $manualReview instanceof ProcessingManualReviewMetadata
             ? $manualReview->speechSegments
             : [];
-        $metadata['manual_review'] = (new ProcessingManualReviewMetadata(
+        $review = (new ProcessingManualReviewMetadata(
             status: 'confirmed',
             reasonCode: $manualReview?->reasonCode,
             reasonMessage: $manualReview?->reasonMessage,
@@ -280,7 +283,7 @@ class MediaProcessingRunTransitionService
             confirmedAt: now()->toIso8601String(),
         ))->toArray();
 
-        return $this->releaseHold($processingLog, $metadata);
+        return $this->releaseHold($processingLog, $review);
     }
 
     /**
@@ -304,8 +307,7 @@ class MediaProcessingRunTransitionService
             ? $manualReview->speechSegments
             : [];
 
-        $metadata = $processingLog->processing_metadata?->toArray() ?? [];
-        $metadata['manual_review'] = (new ProcessingManualReviewMetadata(
+        $review = (new ProcessingManualReviewMetadata(
             status: 'auto_resolved',
             reasonCode: $manualReview?->reasonCode,
             reasonMessage: $manualReview?->reasonMessage,
@@ -316,7 +318,7 @@ class MediaProcessingRunTransitionService
             confirmedAt: now()->toIso8601String(),
         ))->toArray();
 
-        return $this->releaseHold($processingLog, $metadata);
+        return $this->releaseHold($processingLog, $review);
     }
 
     /**
@@ -330,8 +332,7 @@ class MediaProcessingRunTransitionService
         $manualReview = $processingLog->processing_metadata->manualReview
             ?? ProcessingManualReviewMetadata::fromArray($processingLog->manualReviewMetadata());
 
-        $metadata = $processingLog->processing_metadata?->toArray() ?? [];
-        $metadata['manual_review'] = (new ProcessingManualReviewMetadata(
+        $review = (new ProcessingManualReviewMetadata(
             status: 'confirmed',
             reasonCode: $manualReview?->reasonCode,
             reasonMessage: $manualReview?->reasonMessage,
@@ -342,7 +343,7 @@ class MediaProcessingRunTransitionService
             confirmedAt: now()->toIso8601String(),
         ))->toArray();
 
-        return $this->releaseHold($processingLog, $metadata);
+        return $this->releaseHold($processingLog, $review);
     }
 
     /**
@@ -353,22 +354,19 @@ class MediaProcessingRunTransitionService
     public function reinstateManualReview(MediaProcessingLog $processingLog): bool
     {
         $manualReview = ProcessingManualReviewMetadata::fromArray($processingLog->refresh()->manualReviewMetadata());
-        $metadata = $processingLog->processing_metadata?->toArray() ?? [];
-        $metadata['manual_review'] = (new ProcessingManualReviewMetadata(
+        $review = (new ProcessingManualReviewMetadata(
             status: 'required',
             reasonCode: $manualReview?->reasonCode,
             reasonMessage: $manualReview?->reasonMessage,
             flaggedAt: $manualReview?->flaggedAt,
             speechSegments: $manualReview instanceof ProcessingManualReviewMetadata ? $manualReview->speechSegments : [],
         ))->toArray();
-        $processingLog->fill([
+
+        return $this->writeIfStill($processingLog, ProcessingStatus::Pending, 'manual_review_confirmed', $review, [
             'status' => ProcessingStatus::Failed,
             'current_step' => 'manual_review_required',
             'error_message' => $manualReview?->reasonMessage,
-            'processing_metadata' => $metadata,
         ]);
-
-        return $this->writeIfStill($processingLog, ProcessingStatus::Pending, 'manual_review_confirmed');
     }
 
     /**
@@ -376,33 +374,38 @@ class MediaProcessingRunTransitionService
      * held, so of two answers that both saw the hold only the first releases it, and only a released
      * run may be resumed: the loser's caller must not queue a second extraction.
      *
-     * @param  array<string, mixed>  $metadata
+     * @param  array<string, mixed>  $review
      */
-    private function releaseHold(MediaProcessingLog $processingLog, array $metadata): bool
+    private function releaseHold(MediaProcessingLog $processingLog, array $review): bool
     {
-        $processingLog->fill([
+        return $this->writeIfStill($processingLog, ProcessingStatus::Failed, 'manual_review_required', $review, [
             'status' => ProcessingStatus::Pending,
             'current_step' => 'manual_review_confirmed',
             'error_message' => null,
-            'processing_metadata' => $metadata,
         ]);
-
-        return $this->writeIfStill($processingLog, ProcessingStatus::Failed, 'manual_review_required');
     }
 
     /**
-     * Write the model's pending changes only if the row is still in the expected state, then bring
-     * the model in line with the row whichever way it went.
+     * Write the review and columns only if the row is still in the expected state, then bring the
+     * model in line with the row whichever way it went.
+     *
+     * @param  array<string, mixed>  $review
+     * @param  array<string, mixed>  $attributes
      */
-    private function writeIfStill(MediaProcessingLog $processingLog, ProcessingStatus $status, string $step): bool
+    private function writeIfStill(MediaProcessingLog $processingLog, ProcessingStatus $status, string $step, array $review, array $attributes): bool
     {
-        $changes = $processingLog->getDirty();
-        $written = MediaProcessingLog::query()
-            ->whereKey($processingLog->getKey())
-            ->where('status', $status->value)
-            ->where('current_step', $step)
-            ->toBase()
-            ->update([...$changes, 'updated_at' => $processingLog->freshTimestampString()]) === 1;
+        $written = DB::transaction(static function () use ($processingLog, $status, $step, $review, $attributes): bool {
+            $stored = MediaProcessingLog::query()
+                ->whereKey($processingLog->getKey())
+                ->where('status', $status->value)
+                ->where('current_step', $step)
+                ->lockForUpdate()
+                ->first();
+
+            $stored?->writeProcessingMetadata(static fn (array $metadata): array => [...$metadata, 'manual_review' => $review], $attributes);
+
+            return $stored !== null;
+        });
         $processingLog->refresh();
 
         return $written;

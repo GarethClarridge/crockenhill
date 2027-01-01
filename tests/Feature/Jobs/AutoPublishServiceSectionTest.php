@@ -236,7 +236,7 @@ class AutoPublishServiceSectionTest extends TestCase
         [$section, $log] = $this->publishableSongSection();
         $section->update(['publication_status' => ServiceSectionPublicationStatus::PendingApproval]);
 
-        $job = new AutoPublishServiceSection($section->id, publishWithinChain: true);
+        $job = new AutoPublishServiceSection($section->id);
         $job->chained = [serialize(new PromoteHistoricAssets($log))];
         $job->handle(app(SectionPublicationHandlerFactory::class));
 
@@ -245,6 +245,19 @@ class AutoPublishServiceSectionTest extends TestCase
         $this->assertCount(2, $job->chained);
         $this->assertInstanceOf(PublishApprovedServiceSection::class, unserialize($job->chained[0]));
         $this->assertInstanceOf(PromoteHistoricAssets::class, unserialize($job->chained[1]));
+    }
+
+    /** An operator's answer queues one on its own, with no chain to publish in. */
+    #[Test]
+    public function an_approval_queued_on_its_own_still_publishes(): void
+    {
+        [$section] = $this->publishableSongSection();
+        $section->update(['publication_status' => ServiceSectionPublicationStatus::PendingApproval]);
+        config(['queue.default' => 'sync']);
+
+        AutoPublishServiceSection::dispatch($section->id);
+
+        $this->assertSame(ServiceSectionPublicationStatus::Published, $section->fresh()->publication_status);
     }
 
     #[Test]
