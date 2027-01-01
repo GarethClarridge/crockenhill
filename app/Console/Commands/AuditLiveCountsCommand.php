@@ -12,6 +12,7 @@ use App\Enums\TalkType;
 use App\Models\ChurchService;
 use App\Models\MediaProcessingLog;
 use App\Models\Sermon;
+use App\Services\Sermon\SermonExposurePolicy;
 use Illuminate\Console\Command;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
@@ -33,9 +34,9 @@ class AuditLiveCountsCommand extends Command
 
     protected $description = 'Print the read-only totals that open issues wait for; totals only, nothing is written';
 
-    public function handle(): int
+    public function handle(SermonExposurePolicy $exposure): int
     {
-        $public = $this->completedWithoutAudio()->where('publication_state', SermonPublicationState::Published)->count();
+        $public = $this->publiclyVisible($this->completedWithoutAudio(), $exposure)->count();
 
         $this->table(['Total', 'Value'], [
             ['#1511 emails stored as one flat list', (string) $this->flatEmails()],
@@ -94,6 +95,19 @@ class AuditLiveCountsCommand extends Command
             ->where(fn (Builder $query): Builder => $query
                 ->whereHas('processingLogs', $completed)
                 ->orWhereHas('livestreamProcessing', $completed));
+    }
+
+    /**
+     * Published, and of a talk type the public may see: a published members-only talk is not public.
+     *
+     * @param  Builder<Sermon>  $query
+     * @return Builder<Sermon>
+     */
+    private function publiclyVisible(Builder $query, SermonExposurePolicy $exposure): Builder
+    {
+        return $query
+            ->where('publication_state', SermonPublicationState::Published)
+            ->whereIn('content_type', array_filter(TalkType::cases(), $exposure->isTypePublic(...)));
     }
 
     private function servicesWithSeveralSermons(): int

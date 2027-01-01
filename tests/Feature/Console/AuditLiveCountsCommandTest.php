@@ -91,10 +91,18 @@ class AuditLiveCountsCommandTest extends TestCase
             'livestream_processing_id' => $run->processing_id,
         ]);
 
+        // Published, but children's talks are members-only unless configured otherwise.
+        config(['church.talks.public_types' => []]);
+        $this->sermonWithRun([
+            'audio_file_path' => null,
+            'publication_state' => SermonPublicationState::Published,
+            'content_type' => TalkType::ChildrensTalk,
+        ]);
+
         $totals = $this->totals();
 
         $this->assertSame('2', $totals['#1405 public sermons, completed run and no audio']);
-        $this->assertSame('2', $totals['#1405 not public sermons, completed run and no audio']);
+        $this->assertSame('3', $totals['#1405 not public sermons, completed run and no audio']);
     }
 
     #[Test]
