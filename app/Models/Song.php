@@ -39,6 +39,7 @@ use Illuminate\Validation\Rule;
  * @property-read Collection<int, SongAuthor> $authors
  * @property-read Collection<int, SongBook> $books
  * @property-read Collection<int, ChurchServiceItem> $churchServiceItems
+ * @property-read Collection<int, SongScriptureReference> $scriptureReferences
  * @property-read Collection<int, SongUsageReport> $usageReports
  * @property-read Collection<int, SongVideo> $videos
  * @property-read SongVideo|null $featuredVideo
@@ -379,6 +380,12 @@ class Song extends Model
     public function churchServiceItems(): HasMany
     {
         return $this->hasMany(ChurchServiceItem::class);
+    }
+
+    /** @return HasMany<SongScriptureReference, $this> */
+    public function scriptureReferences(): HasMany
+    {
+        return $this->hasMany(SongScriptureReference::class);
     }
 
     /** @return HasMany<SongUsageReport, $this> */

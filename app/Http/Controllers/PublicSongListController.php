@@ -7,6 +7,7 @@ namespace App\Http\Controllers;
 use App\Data\SongUsageOccurrence;
 use App\Enums\MediaOutputKind;
 use App\Models\Song;
+use App\Models\SongScriptureReference;
 use App\Seo\SongArchiveSeoPresenter;
 use App\Services\Public\PublicChurchServiceArchiveService;
 use App\Services\Public\PublicSongCatalogService;
@@ -73,6 +74,9 @@ class PublicSongListController extends Controller
             'usageHistory' => $usageHistory,
             'videoUrl' => $videoUrl,
             'displayVideo' => $displayVideo,
+            'passages' => config('songs.scripture.enabled')
+                ? SongScriptureReference::uniquePassages($song->scriptureReferences()->shownToMembers()->get())
+                : collect(),
             'clipIsAudio' => $displayVideo?->media_kind === MediaOutputKind::Audio,
         ]);
     }
