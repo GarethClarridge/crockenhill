@@ -39,6 +39,7 @@ use App\Livewire\Forms\SermonFormData;
 use App\Livewire\Traits\WithAdminAuthorization;
 use App\Livewire\Traits\WithFilterableListing;
 use App\Livewire\Traits\WithNotifications;
+use App\Livewire\Traits\WithSchoolTerms;
 use App\Livewire\Traits\WithSortableListing;
 use App\Models\MediaProcessingLog;
 use App\Models\User;
@@ -185,6 +186,7 @@ class AdminLivewireComponentsUseTraitTest extends TestCase
         WithAdminAuthorization::class => ['display' => ['callWithAdminAuthorization']],
         WithFilterableListing::class => ['display' => ['updated', 'updatedSearch', 'resetFilters']],
         WithNotifications::class => ['display' => ['success', 'error', 'warning']],
+        WithSchoolTerms::class => ['display' => ['updatedChosenTerm', 'thisTerm', 'nextTerm']],
         WithSortableListing::class => ['display' => ['sort']],
         HandlesPagination::class => [
             'display' => [

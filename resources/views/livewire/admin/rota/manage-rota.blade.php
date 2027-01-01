@@ -54,7 +54,7 @@
     @endif
 
     <div data-rota-print>
-        <h2 class="hidden font-display text-2xl print:block">Sunday rota, {{ $datesInWords }}</h2>
+        <h2 class="hidden font-display text-2xl print:block">Sunday rota, {{ $datesTitle }}</h2>
         <p class="hidden text-[8pt] print:block">
             @if($gaps) Only coming Sundays with a gap. @endif
             {{-- The page may have been open since yesterday, so the date is set again as it prints. --}}
@@ -74,6 +74,7 @@
             {{-- Said once, so the rows need not repeat the leader's name for each of these. --}}
             <p class="mb-3 text-sm text-gray-600 print:mb-1 print:text-[8pt]">
                 Where nobody else is named, the leader also reads the Bible, and whoever leads communion also prays. In the evening they distribute it too.
+                @if($dateLabelLimits) {{ $dateLabelLimits }} @endif
             </p>
             {{-- Only one of the two layouts is on screen. A Sunday opened from a calendar warning takes the focus. --}}
             <div>
@@ -112,6 +113,7 @@
                                         <span class="mr-2 whitespace-nowrap font-semibold text-gray-900">{{ $sunday->date->format($loop->first || $sunday->date->isSameYear($shownBefore) ? 'j M' : 'j M Y') }}</span>
                                         @php($shownBefore = $sunday->date)
                                         @include('livewire.admin.rota.partials.note-button')
+                                        @include('livewire.admin.rota.partials.date-label')
                                         @if($sunday->notes)<p class="text-gray-700">{{ $sunday->notes }}</p>@endif
                                     </th>
                                     @foreach(RotaServicePlan::SERVICES as $service)
