@@ -5,15 +5,20 @@ declare(strict_types=1);
 namespace Tests\Integration\Services;
 
 use App\Contracts\TranscriptionServiceInterface;
+use App\Enums\ProcessingStatus;
 use App\Exceptions\NonRetryableTranscriptionException;
 use App\Exceptions\TranscriptionException;
 use App\Jobs\TranscribeAudio;
+use App\Mail\LivestreamProcessingFailed;
 use App\Models\MediaProcessingLog;
 use App\Models\Sermon;
 use App\Services\Media\Audio\AudioTranscriptionService;
+use App\Services\Processing\ProcessingRunOrchestrator;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Queue\Middleware\WithoutOverlapping;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Mail;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
 
@@ -111,42 +116,46 @@ class TranscriptionRetryOwnershipTest extends TestCase
 
         // Must complete without throwing — no queue retry will be triggered.
         $job->handle($mockService);
-
-        $log->refresh();
-        $this->assertSame('failed', $log->status->value);
     }
 
+    /** The job gives up by failing itself, without throwing, so only its chain can fail the run. */
     #[Test]
-    public function job_marks_processing_log_failed_on_non_retryable_error(): void
+    public function a_non_retryable_error_fails_the_run_after_one_attempt(): void
     {
-        $sermon = Sermon::factory()->create();
-        $log = MediaProcessingLog::factory()->audio()->processing()->create([
+        config(['queue.default' => 'database']);
+        Mail::fake();
+        $log = MediaProcessingLog::factory()->audio()->failed()->create([
             'source_file_path' => 'sermons/audio/test.mp3',
-            'sermon_id' => $sermon->id,
+            'current_step' => 'transcribing_audio',
+            'sermon_id' => null,
+        ]);
+        $service = $this->createMock(TranscriptionServiceInterface::class);
+        $service->expects($this->once())
+            ->method('transcribe')
+            ->willThrowException(new NonRetryableTranscriptionException('Payload too large'));
+        $this->app->instance(TranscriptionServiceInterface::class, $service);
+
+        $this->assertTrue(app(ProcessingRunOrchestrator::class)->retry($log)->success);
+        $this->assertSame(ProcessingStatus::Pending, $log->refresh()->status);
+        $this->artisan('queue:work', [
+            'connection' => 'database',
+            '--queue' => implode(',', DB::table('jobs')->distinct()->pluck('queue')->all()),
+            '--sleep' => 0,
+            '--memory' => 0,
+            '--stop-when-empty' => true,
         ]);
 
-        $mockService = $this->createStub(TranscriptionServiceInterface::class);
-        $mockService->method('transcribe')
-            ->willThrowException(new NonRetryableTranscriptionException('Payload too large'));
-        $mockService->method('cleanupOnFailure');
-
-        Log::shouldReceive('info')->zeroOrMoreTimes();
-        Log::shouldReceive('error')->atLeast()->once();
-        Log::shouldReceive('warning')->zeroOrMoreTimes();
-
-        $job = new TranscribeAudio($log);
-        $job->handle($mockService);
-
-        $log->refresh();
-        $this->assertSame('failed', $log->status->value);
+        $this->assertSame(ProcessingStatus::Failed, $log->refresh()->status);
+        $this->assertSame('transcribing_audio', $log->current_step);
+        $this->assertStringContainsString('Payload too large', (string) $log->operatorFailureMessage());
+        $this->assertSame(0, DB::table('jobs')->count());
+        Mail::assertQueued(LivestreamProcessingFailed::class, 1);
     }
 
     #[Test]
-    public function job_marks_processing_log_failed_on_retryable_error(): void
+    public function a_retryable_error_leaves_the_run_in_progress(): void
     {
-        // The job marks the log as failed on each attempt so failed state is always
-        // persisted. The queue will retry and the job will update the step back to
-        // processing on the next attempt. This ensures no attempt is silently lost.
+        // The next attempt may succeed; ProcessingRunFailureHandler fails the run once none is left.
         $log = MediaProcessingLog::factory()->audio()->processing()->create([
             'source_file_path' => 'sermons/audio/test.mp3',
         ]);
@@ -167,7 +176,7 @@ class TranscriptionRetryOwnershipTest extends TestCase
         }
 
         $log->refresh();
-        $this->assertSame('failed', $log->status->value);
+        $this->assertSame(ProcessingStatus::Processing, $log->status);
     }
 
     #[Test]

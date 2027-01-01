@@ -225,10 +225,6 @@ class SubmitToProcessing implements ShouldQueue
                 'trace' => $e->getTraceAsString(),
             ]);
 
-            $processingRunTransitions->markAsFailed($this->processingLog, 'Sermon creation from livestream failed: '.$e->getMessage());
-
-            // Cleanup will be handled by the chain failure handler
-
             throw $e;
         }
     }
@@ -240,13 +236,6 @@ class SubmitToProcessing implements ShouldQueue
             'error' => $exception->getMessage(),
             'attempts' => $this->attempts(),
         ]);
-
-        app(MediaProcessingRunTransitionService::class)->markAsFailed(
-            $this->processingLog,
-            'Sermon creation from livestream failed after '.$this->tries.' attempts: '.$exception->getMessage()
-        );
-
-        // Cleanup will be handled by the chain failure handler
     }
 
     /**

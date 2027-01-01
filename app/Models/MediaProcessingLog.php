@@ -2388,6 +2388,21 @@ class MediaProcessingLog extends Model
         );
     }
 
+    /**
+     * Why this run failed, for the operator's own pages: the message that is safe to send anywhere,
+     * then what actually went wrong, which can name files and services.
+     */
+    public function operatorFailureMessage(): ?string
+    {
+        $cause = $this->status === ProcessingStatus::Failed
+            ? data_get($this->processing_metadata?->toArray(), 'failure.message')
+            : null;
+
+        return ! is_string($cause) || $cause === '' || $this->requiresManualSermonReview() || str_contains((string) $this->error_message, $cause)
+            ? $this->error_message
+            : trim("{$this->error_message} Cause: {$cause}");
+    }
+
     public function processingPipelineProfile(): string
     {
         return match (true) {

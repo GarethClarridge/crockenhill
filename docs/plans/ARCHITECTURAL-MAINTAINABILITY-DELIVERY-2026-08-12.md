@@ -56,7 +56,7 @@ listed have not started.
 | AM5 | **Both deliveries built 2026-12-23** ([#1410](https://github.com/GarethClarridge/crockenhill/issues/1410)). Every title reaches the main layout raw, through `@push('title', $title)`, and is escaped there once. `App\Seo\DocumentHead` names the one event, `resources/js/document-head.js` is the one updater, and each listing sends its whole head once from `render()`. Site Search will use the same event. |
 | AM6 | **Built 2026-12-24** ([#1430](https://github.com/GarethClarridge/crockenhill/issues/1430)). `AdminLivewireComponentsUseTraitTest` records every action a browser can call as changing something or display only. It fails on an unrecorded action, on one that changes something without checking first, and if a non-admin can run one. |
 | AM7 | **Built 2026-12-25** ([#1425](https://github.com/GarethClarridge/crockenhill/issues/1425)). `media-upload-controller.js` is the one owner of the progress bar, cancelling and the processing stream. Moving the bar sends nothing to the server, and leaving the page during an upload asks first, then stops the transfer. |
-| AM8–AM10 | **Not started; reviewed 2026-12-24.** [AM8](#findings-of-the-24-december-review) lists what was found. The faults in retries and overlapping jobs are [#1506](https://github.com/GarethClarridge/crockenhill/issues/1506), and the tidying is [#1507](https://github.com/GarethClarridge/crockenhill/issues/1507). |
+| AM8–AM10 | **AM8's single owner and AM10.1 done 2027-01-01; AM9 and AM10.2 not started.** [AM8](#findings-of-the-24-december-review) lists what was found. The faults in retries and overlapping jobs are [#1506](https://github.com/GarethClarridge/crockenhill/issues/1506), and the tidying is [#1507](https://github.com/GarethClarridge/crockenhill/issues/1507). |
 | AM11 | **Built ([#1415](https://github.com/GarethClarridge/crockenhill/issues/1415)).** A skipped event fails the run and one sync runs at a time. The observation of a real scheduled run is owed after deployment. |
 | AM12 | **Partly done.** Playwright's package and image match, and production PHP is pinned. The image and CI share PHP 8.5 and Node 26, and `VersionMatrixTest` reports drift from the table in `docs/operations/production.md`. Still open: Caddy, MySQL and Redis float on major tags. |
 | AM14 | **Closed 2026-12-23.** The owner approved removing AM14d's two unused packages the same day. See [the decisions](#am14-decisions-2026-12-23-1435). |
@@ -672,6 +672,14 @@ server round trips.
 - production frontend build, PHPStan, Pint, full suite and Dusk.
 
 ## AM8 — One terminal media-processing failure owner
+
+**Ownership done 1 January 2027, before the five-service test** (the maintainer's decision; the gate below no longer applies to it).
+`ProcessingRunFailureHandler` alone decides that a started run has failed, for every kind of run. A job records its own step and
+throws. The run keeps the message that is safe to send in `error_message` and the real cause in the `failure` block of its
+metadata, which the admin pages show. Each attempt at a run is reported once. `RunFailureHasOneOwnerTest` covers
+recovery, exhaustion, a stopped worker, cancellation, review holds and a repeated callback, and refuses a job that fails its run itself.
+Two callers outside the jobs still fail a run that never started: the upload page, and the orchestrator when nothing was queued.
+The G12 follow-up below is [#1631](https://github.com/GarethClarridge/crockenhill/issues/1631).
 
 ### Processing regression checks for [#1431](https://github.com/GarethClarridge/crockenhill/issues/1431), [#1506](https://github.com/GarethClarridge/crockenhill/issues/1506) and [#1514](https://github.com/GarethClarridge/crockenhill/issues/1514)
 

@@ -236,7 +236,7 @@ class ProcessingRunOrchestrator
             $this->pipelineBuilder->buildServiceWithoutOwnSermonChainJobs($processingLog),
             $this->queueForPipeline($processingLog->processingPipelineProfile()),
             $processingLog,
-            $this->failureProfileForPipeline($processingLog->processingPipelineProfile()),
+            ProcessingRunFailureHandler::profileForPipeline($processingLog->processingPipelineProfile()),
         );
     }
 
@@ -394,7 +394,7 @@ class ProcessingRunOrchestrator
                     ],
                     $this->queueForPipeline($pipeline),
                     $lockedLog,
-                    $this->failureProfileForPipeline($pipeline),
+                    ProcessingRunFailureHandler::profileForPipeline($pipeline),
                 );
 
                 return ProcessingResult::success(
@@ -995,16 +995,6 @@ class ProcessingRunOrchestrator
         };
     }
 
-    private function failureProfileForPipeline(string $pipeline): string
-    {
-        return match ($pipeline) {
-            'video' => ProcessingRunFailureHandler::PROFILE_VIDEO,
-            'video_auto_trim' => ProcessingRunFailureHandler::PROFILE_VIDEO_AUTO_TRIM,
-            'livestream', 'service_audio' => ProcessingRunFailureHandler::PROFILE_LIVESTREAM,
-            default => ProcessingRunFailureHandler::PROFILE_AUDIO,
-        };
-    }
-
     /**
      * Terminate an active processing run.
      *
@@ -1156,7 +1146,7 @@ class ProcessingRunOrchestrator
             $jobs,
             $this->queueForPipeline($pipeline),
             $processingLog,
-            $this->failureProfileForPipeline($pipeline),
+            ProcessingRunFailureHandler::profileForPipeline($pipeline),
         ));
     }
 

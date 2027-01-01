@@ -4,8 +4,6 @@ declare(strict_types=1);
 
 namespace App\Services\Processing;
 
-use App\Enums\MediaType;
-use App\Enums\ProcessingIntent;
 use App\Jobs\AnalyzeSegments;
 use App\Jobs\AssessSermonVideoQuality;
 use App\Jobs\ClassifyServiceAudio;
@@ -20,6 +18,7 @@ use App\Jobs\ExtractSermon;
 use App\Jobs\GenerateRmsLog;
 use App\Jobs\GenerateThumbnail;
 use App\Jobs\IdentifySpeaker;
+use App\Jobs\JoinRecordedParts;
 use App\Jobs\MarkPlayedRecordings;
 use App\Jobs\MatchSongsFromTranscript;
 use App\Jobs\MergeSongContinuations;
@@ -46,7 +45,10 @@ use App\Services\ChurchService\OutputEdges\SpokenEnds\SermonBesideSong;
 use App\Services\Sermon\BetterSermonRecording;
 
 /**
- * ProcessingPipelineBuilder - Unified job chains for all media processing types
+ * The one list of steps for each kind of run, and the job chains made from it.
+ *
+ * {@see ProcessingPhaseRegistry} reads the progress of a run and the place to retry it from in the same
+ * lists, so a job added here is complete: nothing else describes it (#1507).
  *
  * The livestream and auto-trim pipelines use the shared
  * full-service transcription and structure-detection seam.
@@ -54,78 +56,106 @@ use App\Services\Sermon\BetterSermonRecording;
 class ProcessingPipelineBuilder
 {
     /**
+     * Every job of a run in the order it works through them, whatever it does not need included.
+     *
+     * @param  string|null  $pipeline  The {@see MediaProcessingLog::processingPipelineProfile()} to list, when it is not the run's own
+     * @return list<ProcessingPipelineStep>
+     */
+    public function stepsFor(MediaProcessingLog $log, ?string $pipeline = null): array
+    {
+        return match ($pipeline ?? $log->processingPipelineProfile()) {
+            'audio' => $this->audioSteps($log),
+            'video' => $this->directVideoSteps($log),
+            'video_auto_trim' => $this->autoTrimVideoSteps($log),
+            // A recording without sound cannot be cut, and building its chain says so; its progress is still shown.
+            'livestream', 'service_audio' => $this->serviceSteps($log, hasVideo: $log->sourceCapabilities()?->hasAudio === false ? true : null),
+            default => [],
+        };
+    }
+
+    /**
      * Build job pipeline for audio processing
      *
-     * @return array<int, object>
+     * @return list<object>
      */
     public function buildAudioPipeline(MediaProcessingLog $log): array
     {
-        return [
-            new ValidateAudioFile($log),
-            new EnhanceAudio($log),
-            new CreateSermonRecord($log),
-            new IdentifySpeaker($log),
-            new TranscribeAudio($log),
-            new ProcessTranscriptWithAI($log),
-            ...$this->weeklyPublicationGate($log),
-            new SendCompletionNotification($log),
-            new PromoteHistoricAssets($log),
-            new CleanupTemporaryFiles($log),
-        ];
+        return self::jobsOf($this->audioSteps($log));
     }
 
     /**
      * Build job pipeline for direct video processing
      *
-     * @return array<int, object>
+     * @return list<object>
      */
     public function buildDirectVideoPipeline(MediaProcessingLog $log): array
     {
-        return [
-            new ValidateVideoFile($log),
-            new ExtractAudioFromVideo($log),
-            new EnhanceAudio($log),
-            new CreateSermonRecord($log),
-            new IdentifySpeaker($log),
-            new TranscribeAudio($log),
-            new ProcessTranscriptWithAI($log),
-            new AssessSermonVideoQuality($log),
-            new GenerateThumbnail($log),
-            ...$this->weeklyPublicationGate($log),
-            new SendCompletionNotification($log),
-            new PromoteHistoricAssets($log),
-            new CleanupTemporaryFiles($log),
-        ];
+        return self::jobsOf($this->directVideoSteps($log));
     }
 
     /**
      * Build job pipeline for sermon video uploads that should be auto-trimmed
      * before entering the standard sermon-processing flow.
      *
-     * @return array<int, object>
+     * @return list<object>
      */
     public function buildAutoTrimVideoPipeline(MediaProcessingLog $log): array
     {
+        return self::jobsOf($this->autoTrimVideoSteps($log));
+    }
+
+    /** @return list<ProcessingPipelineStep> */
+    private function audioSteps(MediaProcessingLog $log): array
+    {
         return [
-            new ValidateVideoFile($log),
-            new GenerateRmsLog($log),
-            new AnalyzeSegments($log),
-            new TranscribeFullService($log),
-            new ClassifyServiceAudio($log),
-            new DetectServiceStructure($log),
-            new ProposeSectionTalkTypes($log),
-            new TranscribeOutputEdges($log),
-            new ExtractSermon($log),
-            new CreateSermonRecord($log),
-            new IdentifySpeaker($log),
-            new CreateSermonTranscriptFromService($log),
-            new ProcessTranscriptWithAI($log),
-            new AssessSermonVideoQuality($log),
-            new GenerateThumbnail($log),
-            ...$this->weeklyPublicationGate($log),
-            new SendCompletionNotification($log),
-            new PromoteHistoricAssets($log),
-            new CleanupTemporaryFiles($log),
+            new ProcessingPipelineStep(new ValidateAudioFile($log), [
+                'initiated_from_livestream' => 10,
+                'audio_processing_initiated' => 10,
+                'validating' => 15,
+            ]),
+            new ProcessingPipelineStep(new EnhanceAudio($log), resumesAfter: ['audio_validation_complete']),
+            $this->sermonRecordStep($log),
+            new ProcessingPipelineStep(new IdentifySpeaker($log)),
+            new ProcessingPipelineStep(new TranscribeAudio($log), ['transcribing_audio' => 70]),
+            new ProcessingPipelineStep(new ProcessTranscriptWithAI($log), ['analyzing_transcript' => 85]),
+            ...$this->finishingSteps($log),
+        ];
+    }
+
+    /** @return list<ProcessingPipelineStep> */
+    private function directVideoSteps(MediaProcessingLog $log): array
+    {
+        return [
+            $this->validateVideoStep($log),
+            new ProcessingPipelineStep(new ExtractAudioFromVideo($log), ['extracting_audio' => 25], ['video_validation_complete']),
+            new ProcessingPipelineStep(new EnhanceAudio($log), resumesAfter: ['audio_extraction_complete']),
+            $this->sermonRecordStep($log),
+            new ProcessingPipelineStep(new IdentifySpeaker($log)),
+            new ProcessingPipelineStep(new TranscribeAudio($log), ['transcribing_audio' => 70]),
+            new ProcessingPipelineStep(new ProcessTranscriptWithAI($log), ['analyzing_transcript' => 85]),
+            ...$this->sermonVideoSteps($log),
+            ...$this->finishingSteps($log),
+        ];
+    }
+
+    /** @return list<ProcessingPipelineStep> */
+    private function autoTrimVideoSteps(MediaProcessingLog $log): array
+    {
+        return [
+            $this->validateVideoStep($log),
+            new ProcessingPipelineStep(new GenerateRmsLog($log), ['rms_generation' => 20], ['video_validation_complete']),
+            $this->analyzeSegmentsStep($log),
+            new ProcessingPipelineStep(new TranscribeFullService($log), ['transcribe_full_service' => null], ['segmenting']),
+            new ProcessingPipelineStep(new ClassifyServiceAudio($log), ['classify_service_audio' => null]),
+            new ProcessingPipelineStep(new DetectServiceStructure($log), ['detect_service_structure' => null]),
+            ...$this->cuttingSteps($log),
+            // This chain does not enhance audio; a run an older release left at that step resumes here.
+            $this->sermonRecordStep($log, ['audio_enhancement' => null]),
+            new ProcessingPipelineStep(new IdentifySpeaker($log)),
+            $this->sermonTranscriptStep($log),
+            new ProcessingPipelineStep(new ProcessTranscriptWithAI($log), ['analyzing_transcript' => 85]),
+            ...$this->sermonVideoSteps($log),
+            ...$this->finishingSteps($log),
         ];
     }
 
@@ -136,11 +166,21 @@ class ProcessingPipelineBuilder
      */
     public function buildLivestreamParallelJobs(MediaProcessingLog $log, bool $resuming = false): array
     {
-        return [new GenerateRmsLog($log, $resuming)];
+        return [$this->serviceSoundLevelsStep($log, $resuming)->job];
     }
 
     /**
-     * Sequential jobs that run after the parallel phase completes.
+     * Sequential jobs that run after the parallel phase completes, as {@see self::serviceSteps()} lists them.
+     *
+     * @return non-empty-list<object>
+     */
+    public function buildLivestreamChainJobs(MediaProcessingLog $log, bool $resuming = false): array
+    {
+        return self::jobsOf($this->serviceSteps($log, $resuming));
+    }
+
+    /**
+     * A whole service, recorded as video or as sound only.
      *
      * **Which step owns a song's bounds.** Three layers in turn, each reading evidence the one before did not have:
      *
@@ -161,46 +201,49 @@ class ProcessingPipelineBuilder
      * sermon's trailing part when the sermon is found to end before it. The rows keep detection's bounds in both.
      * Whether either belongs in an earlier layer has not been decided.
      *
-     * @return non-empty-list<object>
+     * @return non-empty-list<ProcessingPipelineStep>
      */
-    public function buildLivestreamChainJobs(MediaProcessingLog $log, bool $resuming = false): array
+    private function serviceSteps(MediaProcessingLog $log, bool $resuming = false, ?bool $hasVideo = null): array
     {
+        $hasVideo ??= app(RequiredMediaOutputs::class)->requiresMainVideo($log);
+
         return [
-            new AnalyzeSegments($log),
-            new TranscribeFullService($log, $resuming),
-            new ClassifyServiceAudio($log, $resuming),
-            new DetectServiceStructure($log),
+            // Both run before the chain. A run stopped at either starts again, which joins first.
+            new ProcessingPipelineStep(new JoinRecordedParts($log), ['joining_recorded_parts' => 8], inChain: false),
+            $this->serviceSoundLevelsStep($log, $resuming),
+            $this->analyzeSegmentsStep($log),
+            new ProcessingPipelineStep(new TranscribeFullService($log, $resuming), ['transcribe_full_service' => null], ['segmenting']),
+            new ProcessingPipelineStep(new ClassifyServiceAudio($log, $resuming), ['classify_service_audio' => null]),
+            new ProcessingPipelineStep(new DetectServiceStructure($log), ['detect_service_structure' => null]),
             // Provisional: song matching has not run, so this pass can only anchor
             // on automated title text and its merge findings are working guesses.
             // It has to run here because SongContinuationMerger reads
             // church_service_item_id to decide what it may absorb.
-            new ProjectLivestreamServiceStructure($log, refining: false),
-            new MatchSongsFromTranscript($log),
-            new MergeSongContinuations($log),
+            new ProcessingPipelineStep(new ProjectLivestreamServiceStructure($log, refining: false), ['project_livestream_service_structure' => null]),
+            new ProcessingPipelineStep(new MatchSongsFromTranscript($log), ['match_songs_from_transcript' => null]),
+            new ProcessingPipelineStep(new MergeSongContinuations($log)),
             // Needs both songs' identities settled, and runs before any clip is cut.
-            new ExtendSongsOverOwnLyrics($log),
+            new ProcessingPipelineStep(new ExtendSongsOverOwnLyrics($log)),
             // Refining: catalogue songs are resolved and continuations have
             // settled, so this pass can anchor on song identity — and it is the
             // one that reports on the quality of the merge.
-            new ProjectLivestreamServiceStructure($log, refining: true),
+            new ProcessingPipelineStep(new ProjectLivestreamServiceStructure($log, refining: true)),
             // Song edges have settled; a played recording is marked before any clip is cut (S18).
-            new MarkPlayedRecordings($log),
-            new ProposeSectionTalkTypes($log),
-            new TranscribeOutputEdges($log),
-            new ExtractSermon($log),
-            new SubmitToProcessing($log),
-            ...$this->sermonVideoStorage($log),
+            new ProcessingPipelineStep(new MarkPlayedRecordings($log)),
+            ...$this->cuttingSteps($log),
+            new ProcessingPipelineStep(new SubmitToProcessing($log), ['sermon_submitted' => null, 'sermon_creation' => 60], resetScope: 'submit_to_processing'),
+            // The sermon's video goes to permanent storage before anything reads, publishes or deletes it, and a run
+            // that cannot store it stops there. A sermon cut as audio has none to store.
+            new ProcessingPipelineStep(new StoreSermonVideo($log), inChain: $hasVideo),
             // No EnhanceAudio: only TranscribeAudio reads its output, and the sermon's transcript
-            // comes from the service transcript here.
-            new IdentifySpeaker($log),
-            new CreateSermonTranscriptFromService($log),
-            new ProcessTranscriptWithAI($log),
-            ...$this->sermonVideoJobs($log),
-            new PrepareSectionPublicationCandidates($log),
-            ...$this->weeklyPublicationGate($log),
-            new SendCompletionNotification($log),
-            new PromoteHistoricAssets($log),
-            new CleanupTemporaryFiles($log),
+            // comes from the service transcript here. `transcription` is written once the sermon is made
+            // and its video stored.
+            new ProcessingPipelineStep(new IdentifySpeaker($log), resumesAfter: ['transcription']),
+            $this->sermonTranscriptStep($log),
+            new ProcessingPipelineStep(new ProcessTranscriptWithAI($log), ['analyzing_transcript' => 85]),
+            ...$this->sermonVideoSteps($log, $hasVideo),
+            new ProcessingPipelineStep(new PrepareSectionPublicationCandidates($log), ['preparing_section_publication_candidates' => 84]),
+            ...$this->finishingSteps($log),
         ];
     }
 
@@ -229,14 +272,9 @@ class ProcessingPipelineBuilder
     public function buildLivestreamDetectionOnlyChainJobs(MediaProcessingLog $log, bool $resuming = false): array
     {
         $jobs = $this->buildLivestreamChainJobs($log, $resuming);
-        $firstMediaJob = array_search(ExtractSermon::class, array_map(static fn (object $job): string => $job::class, $jobs), true);
-
-        if (! is_int($firstMediaJob)) {
-            throw new \LogicException('The livestream chain has no extraction step to stop before.');
-        }
 
         return [
-            ...array_slice($jobs, 0, $firstMediaJob - 1),
+            ...array_slice($jobs, 0, self::offsetOf(TranscribeOutputEdges::class, $jobs)),
             new RecordDeferredCorpusRerunMedia($log),
             new CleanupTemporaryFiles($log),
         ];
@@ -277,62 +315,14 @@ class ProcessingPipelineBuilder
     }
 
     /**
-     * The job classes of the current mode's livestream chain, in order.
-     *
-     * ProcessingPhaseRegistry resolves its retry offsets from this list, so a
-     * mode change can never leave the retry table pointing at the wrong job.
-     *
-     * @return non-empty-list<class-string>
-     */
-    public function livestreamChainJobClasses(): array
-    {
-        return array_map(
-            static fn (object $job): string => $job::class,
-            $this->buildLivestreamChainJobs(new MediaProcessingLog)
-        );
-    }
-
-    /**
-     * The job classes of the service chain for a service recorded as sound only, in order.
-     *
-     * @return non-empty-list<class-string>
-     */
-    public function serviceAudioChainJobClasses(): array
-    {
-        $log = new MediaProcessingLog;
-        $log->processing_type = MediaType::Audio;
-        $log->processing_intent = ProcessingIntent::WholeService;
-
-        return array_map(
-            static fn (object $job): string => $job::class,
-            $this->buildLivestreamChainJobs($log)
-        );
-    }
-
-    /**
      * Resume chain for livestream runs after manual sermon segment confirmation.
-     * Starts at ExtractSermon, skipping all upstream segmentation and analysis steps.
+     * The whole chain from naming the kinds of talk on; everything before it has been done.
      *
      * @return non-empty-list<object>
      */
     public function buildLivestreamPostReviewChainJobs(MediaProcessingLog $log): array
     {
-        return [
-            new ProposeSectionTalkTypes($log),
-            new TranscribeOutputEdges($log),
-            new ExtractSermon($log),
-            new SubmitToProcessing($log),
-            ...$this->sermonVideoStorage($log),
-            new IdentifySpeaker($log),
-            new CreateSermonTranscriptFromService($log),
-            new ProcessTranscriptWithAI($log),
-            ...$this->sermonVideoJobs($log),
-            new PrepareSectionPublicationCandidates($log),
-            ...$this->weeklyPublicationGate($log),
-            new SendCompletionNotification($log),
-            new PromoteHistoricAssets($log),
-            new CleanupTemporaryFiles($log),
-        ];
+        return self::jobsFrom(ProposeSectionTalkTypes::class, $this->buildLivestreamChainJobs($log));
     }
 
     /**
@@ -342,21 +332,7 @@ class ProcessingPipelineBuilder
      */
     public function buildAutoTrimVideoPostReviewChainJobs(MediaProcessingLog $log): array
     {
-        return [
-            new ProposeSectionTalkTypes($log),
-            new TranscribeOutputEdges($log),
-            new ExtractSermon($log),
-            new CreateSermonRecord($log),
-            new IdentifySpeaker($log),
-            new CreateSermonTranscriptFromService($log),
-            new ProcessTranscriptWithAI($log),
-            new AssessSermonVideoQuality($log),
-            new GenerateThumbnail($log),
-            ...$this->weeklyPublicationGate($log),
-            new SendCompletionNotification($log),
-            new PromoteHistoricAssets($log),
-            new CleanupTemporaryFiles($log),
-        ];
+        return self::jobsFrom(ProposeSectionTalkTypes::class, $this->buildAutoTrimVideoPipeline($log));
     }
 
     /**
@@ -377,52 +353,136 @@ class ProcessingPipelineBuilder
      */
     public function buildServiceWithoutOwnSermonChainJobs(MediaProcessingLog $log): array
     {
+        $steps = array_filter(
+            $this->serviceSteps($log),
+            static fn (ProcessingPipelineStep $step): bool => ! $step->job instanceof PublishWeeklySermon,
+        );
+
+        return self::jobsFrom(PrepareSectionPublicationCandidates::class, self::jobsOf(array_values($steps)));
+    }
+
+    /** The sound levels of a whole service are measured before its chain starts. */
+    private function serviceSoundLevelsStep(MediaProcessingLog $log, bool $resuming): ProcessingPipelineStep
+    {
+        return new ProcessingPipelineStep(
+            new GenerateRmsLog($log, $resuming),
+            ['livestream_processing_initiated' => 10, 'rms_generation' => 20],
+            inChain: false,
+        );
+    }
+
+    private function validateVideoStep(MediaProcessingLog $log): ProcessingPipelineStep
+    {
+        return new ProcessingPipelineStep(new ValidateVideoFile($log), ['video_processing_initiated' => 10, 'validating' => 15]);
+    }
+
+    private function analyzeSegmentsStep(MediaProcessingLog $log): ProcessingPipelineStep
+    {
+        return new ProcessingPipelineStep(
+            new AnalyzeSegments($log),
+            ['segmentation' => 30, 'analyzing_segments' => 40],
+            resetScope: 'analyze_segments',
+        );
+    }
+
+    /**
+     * From the kinds of talk to the sermon's own file.
+     *
+     * @return list<ProcessingPipelineStep>
+     */
+    private function cuttingSteps(MediaProcessingLog $log): array
+    {
         return [
-            new PrepareSectionPublicationCandidates($log),
-            new SendCompletionNotification($log),
-            new PromoteHistoricAssets($log),
-            new CleanupTemporaryFiles($log),
+            new ProcessingPipelineStep(new ProposeSectionTalkTypes($log), ['propose_section_talk_types' => null]),
+            new ProcessingPipelineStep(new TranscribeOutputEdges($log), ['transcribe_output_edges' => null]),
+            // The cut is recorded before its last checks, so a run stopped once it is complete is cut again.
+            new ProcessingPipelineStep(new ExtractSermon($log), ['manual_review_required' => null, 'extraction' => 57], ['extraction_complete']),
         ];
+    }
+
+    /** @param array<string, int|null> $alsoUnder */
+    private function sermonRecordStep(MediaProcessingLog $log, array $alsoUnder = []): ProcessingPipelineStep
+    {
+        return new ProcessingPipelineStep(
+            new CreateSermonRecord($log),
+            [...$alsoUnder, 'sermon_creation' => 60],
+            ['audio_enhancement_complete', 'audio_enhancement_skipped', 'creating_sermon_record_failed'],
+        );
+    }
+
+    private function sermonTranscriptStep(MediaProcessingLog $log): ProcessingPipelineStep
+    {
+        return new ProcessingPipelineStep(new CreateSermonTranscriptFromService($log), ['transcribing_audio' => 70], ['creating_sermon_transcript']);
     }
 
     /**
      * The jobs that read the sermon's picture: quality assessment and the frame thumbnail.
      * A sermon cut as audio has neither to read; it takes the presentation fallback.
      *
-     * @return list<object>
+     * @return list<ProcessingPipelineStep>
      */
-    private function sermonVideoJobs(MediaProcessingLog $log): array
+    private function sermonVideoSteps(MediaProcessingLog $log, bool $hasVideo = true): array
     {
-        if (! app(RequiredMediaOutputs::class)->requiresMainVideo($log)) {
-            return [];
-        }
-
         return [
-            new AssessSermonVideoQuality($log),
-            new GenerateThumbnail($log),
+            new ProcessingPipelineStep(new AssessSermonVideoQuality($log), ['assessing_video_quality' => 87], inChain: $hasVideo),
+            new ProcessingPipelineStep(new GenerateThumbnail($log), ['generating_thumbnail' => 89], inChain: $hasVideo),
         ];
     }
 
     /**
-     * G18: a weekly chain ends by publishing its sermon unless a check holds it
-     * ({@see PublishWeeklySermon}). A historic chain omits the step, so its jobs and the offsets
-     * counted over them are unchanged; historic sermons are released by the release path.
+     * G18: a weekly run ends by publishing its sermon unless a check holds it
+     * ({@see PublishWeeklySermon}). A historic run omits that job; its sermon is released by the
+     * release path.
      *
-     * @return list<object>
+     * @return list<ProcessingPipelineStep>
      */
-    private function weeklyPublicationGate(MediaProcessingLog $log): array
+    private function finishingSteps(MediaProcessingLog $log): array
     {
-        return $log->historic_import_operation_id === null ? [new PublishWeeklySermon($log)] : [];
+        return [
+            new ProcessingPipelineStep(new PublishWeeklySermon($log), [PublishWeeklySermon::STEP => 91], inChain: $log->historic_import_operation_id === null),
+            new ProcessingPipelineStep(new SendCompletionNotification($log), ['sending_notification' => 92, 'notification_sent' => 92]),
+            new ProcessingPipelineStep(new PromoteHistoricAssets($log), ['promoting_historic_assets' => 94]),
+            new ProcessingPipelineStep(new CleanupTemporaryFiles($log), ['cleanup' => 95]),
+        ];
     }
 
     /**
-     * The sermon's video goes to permanent storage before anything reads, publishes or deletes it,
-     * and a run that cannot store it stops there. A sermon cut as audio has none to store.
-     *
-     * @return list<object>
+     * @param  list<ProcessingPipelineStep>  $steps
+     * @return non-empty-list<object>
      */
-    private function sermonVideoStorage(MediaProcessingLog $log): array
+    private static function jobsOf(array $steps): array
     {
-        return app(RequiredMediaOutputs::class)->requiresMainVideo($log) ? [new StoreSermonVideo($log)] : [];
+        $jobs = [];
+
+        foreach ($steps as $step) {
+            if ($step->inChain) {
+                $jobs[] = $step->job;
+            }
+        }
+
+        return $jobs === [] ? throw new \LogicException('A run must have at least one job.') : $jobs;
+    }
+
+    /**
+     * @param  class-string  $first
+     * @param  list<object>  $jobs
+     * @return non-empty-list<object>
+     */
+    private static function jobsFrom(string $first, array $jobs): array
+    {
+        $rest = array_slice($jobs, self::offsetOf($first, $jobs));
+
+        return $rest === [] ? throw new \LogicException("Nothing follows {$first}.") : $rest;
+    }
+
+    /**
+     * @param  class-string  $class
+     * @param  list<object>  $jobs
+     */
+    private static function offsetOf(string $class, array $jobs): int
+    {
+        $offset = array_search($class, array_map(static fn (object $job): string => $job::class, $jobs), true);
+
+        return is_int($offset) ? $offset : throw new \LogicException("The chain has no {$class}.");
     }
 }

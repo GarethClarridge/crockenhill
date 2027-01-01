@@ -17,6 +17,16 @@ class ProcessingRunStepPipeline extends ProcessingPipelineBuilder
         return self::steps($log, self::$start.' 1', self::$start.' 2', self::$start.' 3');
     }
 
+    public function buildDirectVideoPipeline(MediaProcessingLog $log): array
+    {
+        return $this->buildAudioPipeline($log);
+    }
+
+    public function buildAutoTrimVideoPipeline(MediaProcessingLog $log): array
+    {
+        return $this->buildAudioPipeline($log);
+    }
+
     public function buildLivestreamParallelJobs(MediaProcessingLog $log, bool $resuming = false): array
     {
         return self::steps($log, self::$start.' parallel');

@@ -88,6 +88,8 @@ class HistoricProcessingMetadataSerializer
         'date_extraction_method',
         'embedded_id3_metadata',
         'exclusion',
+        // Why the last attempt failed, in the exception's own words; `error_message` carries the text that is safe to send.
+        'failure',
         'file_format',
         'final_video_path',
         'format_details',
@@ -128,6 +130,8 @@ class HistoricProcessingMetadataSerializer
         'service_structure_reading_recheck',
         'service_transcript_content',
         'service_transcript_suspect_blocks',
+        // What the silent-audio check measured.
+        'silent_source',
         'speaker_identification',
         'stored_video',
         'superseded_transcript_recovery_replays',

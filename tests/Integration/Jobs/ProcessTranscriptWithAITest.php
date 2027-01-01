@@ -9,6 +9,7 @@ use App\Actions\HoldSermonsSharingAudio;
 use App\Contracts\SermonAnalysisInterface;
 use App\Data\SermonAnalysis;
 use App\Enums\ProcessingIntent;
+use App\Enums\ProcessingStatus;
 use App\Enums\SermonTitleProvenance;
 use App\Enums\ServiceSectionType;
 use App\Jobs\ProcessTranscriptWithAI;
@@ -1342,7 +1343,7 @@ class ProcessTranscriptWithAITest extends TestCase
     }
 
     #[Test]
-    public function failed_method_marks_processing_log_as_failed(): void
+    public function failed_method_leaves_the_run_to_the_failure_handler(): void
     {
         $log = MediaProcessingLog::factory()->audio()->processing()->create();
 
@@ -1352,7 +1353,7 @@ class ProcessTranscriptWithAITest extends TestCase
         $job->failed(new \Exception('Permanent AI failure'));
 
         $log->refresh();
-        $this->assertEquals('failed', $log->status->value);
+        $this->assertNotSame(ProcessingStatus::Failed, $log->status, 'The failure handler decides that, once no attempt is left.');
     }
 
     #[Test]

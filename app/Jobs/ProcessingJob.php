@@ -245,14 +245,6 @@ abstract class ProcessingJob
         return $this->processingRunTransitions()->markAsCompleted($processingLog, $step, $errorMessage);
     }
 
-    protected function markProcessingRunAsFailed(
-        MediaProcessingLog $processingLog,
-        string $errorMessage,
-        ?string $step = null
-    ): bool {
-        return $this->processingRunTransitions()->markAsFailed($processingLog, $errorMessage, $step);
-    }
-
     /**
      * @param  array<int, array{segment_id: int, start_time: float, end_time: float, duration: float}>  $speechSegments
      */

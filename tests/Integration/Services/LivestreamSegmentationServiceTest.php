@@ -54,11 +54,10 @@ class LivestreamSegmentationServiceTest extends TestCase
         $this->storageService = Mockery::mock(VideoStorageService::class);
         $this->segmentationService = Mockery::mock(VideoSegmentationService::class);
         $this->pipelineBuilder = Mockery::mock(ProcessingPipelineBuilder::class);
-        // ProcessingPhaseRegistry resolves its livestream retry offsets from
-        // the builder, which this suite replaces in the container — answer
-        // with the real chain's classes so retry plans stay realistic.
-        $this->pipelineBuilder->shouldReceive('livestreamChainJobClasses')
-            ->andReturn((new ProcessingPipelineBuilder)->livestreamChainJobClasses())
+        // ProcessingPhaseRegistry reads progress and retry offsets from the builder's list of steps,
+        // which this suite replaces in the container — answer with the real one.
+        $this->pipelineBuilder->shouldReceive('stepsFor')
+            ->andReturnUsing((new ProcessingPipelineBuilder)->stepsFor(...))
             ->byDefault();
         $this->processingInitiator = Mockery::mock(ProcessingInitiator::class);
         $this->app->instance(VideoStorageService::class, $this->storageService);
@@ -254,8 +253,6 @@ class LivestreamSegmentationServiceTest extends TestCase
             'current_step' => 'transcribing_audio_failed',
         ]);
 
-        $this->pipelineBuilder->shouldReceive('serviceAudioChainJobClasses')
-            ->andReturn((new ProcessingPipelineBuilder)->serviceAudioChainJobClasses());
         $dummyLog = MediaProcessingLog::factory()->audio()->pending()->make();
         $this->pipelineBuilder->shouldReceive('buildLivestreamParallelJobs')->andReturn([new CleanupTemporaryFiles($dummyLog)]);
         // The whole chain: a retry resumes partway along it, so a shorter one leaves nothing to dispatch.

@@ -51,7 +51,7 @@ class LivestreamProcessingFailed extends Mailable
     public function envelope(): Envelope
     {
         return new Envelope(
-            subject: ($this->unpublishedSectionId === null ? 'Livestream Processing Failed - ' : 'Song or Talk Not Published - ').$this->processingId,
+            subject: ($this->unpublishedSectionId === null ? 'Recording Processing Failed - ' : 'Song or Talk Not Published - ').$this->processingId,
         );
     }
 

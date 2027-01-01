@@ -6,6 +6,7 @@ namespace Tests\Integration\Jobs;
 
 use App\Data\SermonCreationOptions;
 use App\Enums\ProcessingIntent;
+use App\Enums\ProcessingStatus;
 use App\Enums\SermonPublicationState;
 use App\Enums\SermonSourceType;
 use App\Enums\TalkType;
@@ -362,7 +363,7 @@ class SubmitToProcessingTest extends TestCase
     }
 
     #[Test]
-    public function failed_method_marks_processing_log_as_failed(): void
+    public function failed_method_leaves_the_run_to_the_failure_handler(): void
     {
         $log = MediaProcessingLog::factory()->livestream()->processing()->create();
 
@@ -372,7 +373,7 @@ class SubmitToProcessingTest extends TestCase
         $job->failed(new \Exception('Permanent creation failure'));
 
         $log->refresh();
-        $this->assertEquals('failed', $log->status->value);
+        $this->assertNotSame(ProcessingStatus::Failed, $log->status, 'The failure handler decides that, once no attempt is left.');
     }
 
     #[Test]

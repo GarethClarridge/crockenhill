@@ -231,9 +231,8 @@ class StoreSermonVideoTest extends TestCase
         $log->refresh();
         $nested->refresh();
 
-        $this->assertSame('failed', $log->status->value);
+        $this->assertNotSame(ProcessingStatus::Failed, $log->status, 'The failure handler decides that, once no attempt is left.');
         $this->assertSame('sermon_submitted', $log->current_step);
-        $this->assertStringContainsString('Sermon video upload failed after 3 attempts', (string) $log->error_message);
         $this->assertSame('failed', $nested->state);
         $this->assertNotNull($nested->settled_at);
     }
@@ -312,7 +311,7 @@ class StoreSermonVideoTest extends TestCase
         $log->refresh();
         $this->assertSame(ProcessingStatus::Failed, $log->status);
         $this->assertSame('sermon_submitted', $log->current_step);
-        $this->assertStringStartsWith('Sermon video upload failed', (string) $log->error_message);
+        $this->assertStringContainsString('Cause:', (string) $log->operatorFailureMessage());
         $this->assertSame(SermonPublicationState::Quarantined, $sermon->refresh()->publication_state);
         Storage::disk('local')->assertExists(['livestream/temp/service.mp4', 'temp/sermon.mp4']);
         Mail::assertQueuedCount(1);

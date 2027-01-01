@@ -149,17 +149,25 @@ class MediaProcessingRunTransitionService
      * @param  MediaProcessingLog  $processingLog  The log record to update
      * @param  string  $errorMessage  Descriptive error message for the failure
      * @param  string|null  $step  The step where the failure occurred
+     * @param  \Throwable|null  $cause  What went wrong, kept for the operator beside the message that is safe to send
      * @return bool True if the transition was successful
      */
-    public function markAsFailed(MediaProcessingLog $processingLog, string $errorMessage, ?string $step = null): bool
+    public function markAsFailed(MediaProcessingLog $processingLog, string $errorMessage, ?string $step = null, ?\Throwable $cause = null): bool
     {
+        $failure = $cause === null ? null : [
+            'message' => $cause->getMessage(),
+            'exception_class' => $cause::class,
+            'attempt' => $processingLog->chain_attempt,
+            'failed_at' => now()->toIso8601String(),
+        ];
+
         return $this->updateRunFields($processingLog, [
             'status' => ProcessingStatus::Failed,
             'current_step' => ProcessingStep::canonicalize($step ?? $processingLog->current_step),
             'error_message' => $errorMessage,
             'completed_at' => now(),
             'dedup_key' => $processingLog->historicImportJobKey(),
-        ]);
+        ], $failure === null ? null : static fn (array $metadata): array => [...$metadata, 'failure' => $failure]);
     }
 
     /**

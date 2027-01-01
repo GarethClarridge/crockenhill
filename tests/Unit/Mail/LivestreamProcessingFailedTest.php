@@ -45,7 +45,7 @@ class LivestreamProcessingFailedTest extends TestCase
         $envelope = $mail->envelope();
 
         $this->assertStringContainsString($processingId, $envelope->subject);
-        $this->assertStringContainsString('Livestream Processing Failed', $envelope->subject);
+        $this->assertStringContainsString('Recording Processing Failed', $envelope->subject);
     }
 
     public function test_content_with_exception_object_includes_detailed_info()

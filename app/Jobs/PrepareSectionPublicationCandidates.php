@@ -18,6 +18,7 @@ use App\Enums\ServiceSectionType;
 use App\Exceptions\OutputEdgeTimingsMissing;
 use App\Exceptions\OutputPlanInvalid;
 use App\Exceptions\OutputSpanCrossesHeldSection;
+use App\Exceptions\ProcessingException;
 use App\Models\HistoricImportNestedJob;
 use App\Models\MediaProcessingLog;
 use App\Models\ServiceSection;
@@ -851,11 +852,7 @@ class PrepareSectionPublicationCandidates extends ProcessingJob implements Shoul
 
         $processingLog = $this->processingLog->fresh() ?? $this->processingLog;
         $this->markHistoricNestedJobFailed($exception);
-        $this->markProcessingRunAsFailed(
-            $processingLog,
-            $exception->getMessage(),
-            ProcessingStep::PreparingSectionPublicationCandidates->value,
-        );
+        $this->failRun($processingLog, $exception);
     }
 
     private function finishStandalonePreparation(): void
@@ -894,7 +891,12 @@ class PrepareSectionPublicationCandidates extends ProcessingJob implements Shoul
             (new PromoteHistoricAssets($processingLog))->onQueue($throughput->queueForRun($processingLog, PromoteHistoricAssets::class)),
             (new CleanupTemporaryFiles($processingLog))->onQueue($throughput->queueForRun($processingLog, CleanupTemporaryFiles::class)),
         ])->catch(static function (Throwable $exception) use ($processingId): void {
-            app(ProcessingRunFailureHandler::class)->handle($processingId, $exception, ProcessingRunFailureHandler::PROFILE_LIVESTREAM);
+            app(ProcessingRunFailureHandler::class)->handle(
+                $processingId,
+                $exception,
+                ProcessingRunFailureHandler::PROFILE_LIVESTREAM,
+                ProcessingStep::PreparingSectionPublicationCandidates->value,
+            );
         })->dispatch();
     }
 
@@ -921,10 +923,18 @@ class PrepareSectionPublicationCandidates extends ProcessingJob implements Shoul
         }
 
         $processingLog = $this->processingLog->fresh() ?? $this->processingLog;
-        $this->markHistoricNestedJobFailed(new \RuntimeException($message));
-        $this->markProcessingRunAsFailed(
-            $processingLog,
-            $message,
+        $exception = new ProcessingException($message);
+        $this->markHistoricNestedJobFailed($exception);
+        $this->failRun($processingLog, $exception);
+    }
+
+    /** A standalone preparation has no chain to report its failure, so it does so itself. */
+    private function failRun(MediaProcessingLog $processingLog, Throwable $exception): void
+    {
+        app(ProcessingRunFailureHandler::class)->handle(
+            $processingLog->processing_id,
+            $exception,
+            ProcessingRunFailureHandler::PROFILE_LIVESTREAM,
             ProcessingStep::PreparingSectionPublicationCandidates->value,
         );
     }

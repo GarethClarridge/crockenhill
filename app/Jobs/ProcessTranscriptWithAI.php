@@ -289,7 +289,6 @@ class ProcessTranscriptWithAI extends ProcessingJob implements ShouldQueue
 
                 $this->updateProcessingRunStep($this->processingLog, 'ai_analysis_fallback');
             } else {
-                $this->markProcessingRunAsFailed($this->processingLog, $e->getMessage(), 'analyzing_transcript');
                 $this->logStepFailed('analyzing', $e->getMessage());
                 throw $e;
             }
@@ -518,7 +517,7 @@ class ProcessTranscriptWithAI extends ProcessingJob implements ShouldQueue
     protected function onJobFailure(\Throwable $exception): void
     {
         $this->initializeStepLogging($this->processingLog->processing_id);
-        $this->markProcessingRunAsFailed($this->processingLog, $exception->getMessage(), 'analyzing_transcript_failed');
+        $this->logStepFailed('analyzing', $exception->getMessage());
     }
 
     /**

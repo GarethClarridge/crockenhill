@@ -125,14 +125,11 @@ class AnalyzeSegments implements ShouldQueue
                 'trace' => $e->getTraceAsString(),
             ]);
 
-            $processingRunTransitions->markAsFailed($this->processingLog, 'Segment analysis failed: '.$e->getMessage());
             $processingStepTransitions->markAsFailed(
                 $this->processingLog->processing_id,
                 ProcessingStep::AnalyzingSegments->value,
                 'Segment analysis failed: '.$e->getMessage(),
             );
-
-            // Cleanup will be handled by the chain failure handler
 
             throw $e;
         }
@@ -396,12 +393,5 @@ class AnalyzeSegments implements ShouldQueue
                 'Segment analysis failed after '.$this->tries.' attempts: '.$exception->getMessage(),
             );
         }
-
-        app(MediaProcessingRunTransitionService::class)->markAsFailed(
-            $this->processingLog,
-            'Segment analysis failed after '.$this->tries.' attempts: '.$exception->getMessage()
-        );
-
-        // Cleanup will be handled by the chain failure handler
     }
 }

@@ -143,7 +143,7 @@ class RetryFromEveryStepTest extends TestCase
         foreach (glob(app_path('Jobs').'/*.php') ?: [] as $file) {
             $source = (string) file_get_contents($file);
             preg_match_all("/'current_step' => '([a-z_]+)'/", $source, $columns);
-            preg_match_all("/(?:markAsProcessing|markProcessingRunAsProcessing|updateStep|updateProcessingRunStep|markAsFailed|markProcessingRunAsFailed|markAttemptAsFailed)\([^;]*,\s*'([a-z_]+)',?\s*\)/", $source, $calls);
+            preg_match_all("/(?:markAsProcessing|markProcessingRunAsProcessing|updateStep|updateProcessingRunStep|markAsFailed|markAttemptAsFailed)\([^;]*,\s*'([a-z_]+)',?\s*\)/", $source, $calls);
             $written = [...$written, ...$columns[1], ...$calls[1]];
         }
 

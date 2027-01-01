@@ -6,9 +6,9 @@ One song or talk from this service could not be published. The rest of the servi
 
 **Section:** {{ $unpublishedSectionId }}
 @else
-# Livestream Processing Failed
+# Recording Processing Failed
 
-A livestream processing job has failed and requires attention.
+A recording could not be processed, and every automatic retry has been used. It needs your attention.
 @endif
 
 **Processing ID:** {{ $processingId }}

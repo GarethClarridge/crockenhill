@@ -148,8 +148,6 @@ class CreateSermonRecord extends ProcessingJob implements ShouldQueue
                 ['execution_time_ms' => round($executionTime * 1000, 2)]
             );
 
-            // Update processing log with error
-            $this->markProcessingRunAsFailed($this->processingLog, $e->getMessage(), 'creating_sermon_record');
             $this->logStepFailed('creating', $e->getMessage());
 
             throw $e;
@@ -213,6 +211,6 @@ class CreateSermonRecord extends ProcessingJob implements ShouldQueue
     protected function onJobFailure(\Throwable $exception): void
     {
         $this->initializeStepLogging($this->processingLog->processing_id);
-        $this->markProcessingRunAsFailed($this->processingLog, $exception->getMessage(), 'creating_sermon_record_failed');
+        $this->logStepFailed('creating', $exception->getMessage());
     }
 }

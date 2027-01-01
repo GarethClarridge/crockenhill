@@ -153,7 +153,6 @@ class ExtractAudioFromVideo implements ShouldQueue
                 'error' => $e->getMessage(),
             ]);
 
-            $processingRunTransitions->markAsFailed($this->processingLog, 'Audio extraction failed: '.$e->getMessage());
             $processingStepTransitions->markAsFailed(
                 $this->processingLog->processing_id,
                 'extracting_audio',
@@ -193,8 +192,5 @@ class ExtractAudioFromVideo implements ShouldQueue
                 'Audio extraction job failed: '.$exception->getMessage(),
             );
         }
-
-        app(MediaProcessingRunTransitionService::class)
-            ->markAsFailed($this->processingLog, 'Audio extraction job failed: '.$exception->getMessage());
     }
 }

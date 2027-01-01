@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Integration\Jobs;
 
+use App\Enums\ProcessingStatus;
 use App\Jobs\CreateSermonRecord;
 use App\Models\MediaProcessingLog;
 use App\Models\Sermon;
@@ -119,7 +120,7 @@ class CreateSermonRecordTest extends TestCase
     }
 
     #[Test]
-    public function failed_method_marks_processing_log_as_failed(): void
+    public function failed_method_leaves_the_run_to_the_failure_handler(): void
     {
         $log = MediaProcessingLog::factory()->audio()->processing()->create();
 
@@ -129,7 +130,7 @@ class CreateSermonRecordTest extends TestCase
         $job->failed(new \Exception('Permanent creation failure'));
 
         $log->refresh();
-        $this->assertEquals('failed', $log->status->value);
+        $this->assertNotSame(ProcessingStatus::Failed, $log->status, 'The failure handler decides that, once no attempt is left.');
     }
 
     #[Test]

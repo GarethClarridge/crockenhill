@@ -5,10 +5,12 @@ declare(strict_types=1);
 namespace App\Jobs;
 
 use App\Enums\ProcessingStep;
+use App\Exceptions\ProcessingException;
 use App\Models\MediaProcessingLog;
 use App\Services\Media\Video\VideoStorageService;
 use App\Services\Processing\HistoricWorkingCopyReachability;
 use App\Services\Processing\MediaProcessingRunTransitionService;
+use App\Services\Processing\ProcessingRunFailureHandler;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Queue\InteractsWithQueue;
@@ -77,7 +79,7 @@ class CleanupTemporaryFiles implements ShouldQueue
 
             $unsettledWork = $workingCopyReachability->unsettledWork($this->processingLog);
             if ($unsettledWork !== null) {
-                $this->refuseCleanup($unsettledWork, $processingRunTransitions);
+                $this->refuseCleanup($unsettledWork);
 
                 return;
             }
@@ -182,10 +184,8 @@ class CleanupTemporaryFiles implements ShouldQueue
      *
      * @param  array{description:string,terminal:bool}  $unsettledWork
      */
-    private function refuseCleanup(
-        array $unsettledWork,
-        MediaProcessingRunTransitionService $processingRunTransitions,
-    ): void {
+    private function refuseCleanup(array $unsettledWork): void
+    {
         $canDefer = ! $unsettledWork['terminal']
             && $this->historicDeferrals < self::MAX_HISTORIC_DEFERRALS;
 
@@ -203,10 +203,10 @@ class CleanupTemporaryFiles implements ShouldQueue
             return;
         }
 
-        $processingRunTransitions->markAsFailed(
-            $this->processingLog,
-            'Refused to clean up temporary files: media work never settled ('
-            .$unsettledWork['description'].').',
+        app(ProcessingRunFailureHandler::class)->handle(
+            $this->processingLog->processing_id,
+            new ProcessingException("Refused to clean up temporary files: media work never settled ({$unsettledWork['description']})."),
+            ProcessingRunFailureHandler::profileForPipeline($this->processingLog->processingPipelineProfile()),
             ProcessingStep::SermonSubmitted->value,
         );
     }

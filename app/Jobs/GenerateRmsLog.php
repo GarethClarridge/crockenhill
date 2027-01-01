@@ -187,14 +187,11 @@ class GenerateRmsLog implements ShouldQueue
                 'trace' => $e->getTraceAsString(),
             ]);
 
-            $processingRunTransitions->markAsFailed($this->processingLog, 'RMS log generation failed: '.$e->getMessage());
             $processingStepTransitions->markAsFailed(
                 $this->processingLog->processing_id,
                 'rms_generation',
                 'RMS log generation failed: '.$e->getMessage(),
             );
-
-            // Cleanup will be handled by the chain failure handler
 
             throw $e;
         }
@@ -224,13 +221,6 @@ class GenerateRmsLog implements ShouldQueue
                 'RMS log generation failed after '.$this->tries.' attempts: '.$exception->getMessage(),
             );
         }
-
-        app(MediaProcessingRunTransitionService::class)->markAsFailed(
-            $this->processingLog,
-            'RMS log generation failed after '.$this->tries.' attempts: '.$exception->getMessage()
-        );
-
-        // Cleanup will be handled by the chain failure handler
     }
 
     private function requireSourceFilePath(): string

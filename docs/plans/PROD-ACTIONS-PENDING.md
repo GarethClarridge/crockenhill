@@ -638,7 +638,7 @@ dc exec -T -u www app php artisan sermons:fix-title-ordinals --apply
 
 ---
 
-## 18. Remove the old voice settings ([#1508](https://github.com/GarethClarridge/crockenhill/issues/1508), [#1507](https://github.com/GarethClarridge/crockenhill/issues/1507))
+## 18. Remove the old voice and structure settings ([#1508](https://github.com/GarethClarridge/crockenhill/issues/1508), [#1507](https://github.com/GarethClarridge/crockenhill/issues/1507))
 
 **Status:** not started · **Urgency:** low, once the release that carries both is live. Nothing reads them after that
 
@@ -652,6 +652,8 @@ SPEAKER_ACCEPT_THRESHOLD
 SPEAKER_MARGIN_THRESHOLD
 SPEAKER_EXTRACTION_DURATION
 SPEAKER_SCRIPT_PATH
+SERVICE_STRUCTURE_MODE
+SERVICE_STRUCTURE_SHADOW_MODEL
 ```
 
 Keep `SPEAKER_IDENTIFICATION_ENABLED` and any `SPEAKER_NAMING_…` line.

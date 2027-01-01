@@ -361,10 +361,6 @@ class ExtractSermon extends ProcessingJob implements ShouldQueue
                 'trace' => $e->getTraceAsString(),
             ]);
 
-            $this->markProcessingRunAsFailed($this->processingLog, 'Sermon extraction failed: '.$e->getMessage());
-
-            // Cleanup will be handled by the chain failure handler
-
             throw $e;
         }
     }
@@ -531,11 +527,6 @@ class ExtractSermon extends ProcessingJob implements ShouldQueue
         $this->initializeStepLogging($this->processingLog->processing_id);
         $this->logStepFailed(
             ChurchServiceProcessingTimeline::EXTRACT_SERMON,
-            'Sermon extraction failed after '.$this->tries.' attempts: '.$exception->getMessage()
-        );
-
-        $this->markProcessingRunAsFailed(
-            $this->processingLog,
             'Sermon extraction failed after '.$this->tries.' attempts: '.$exception->getMessage()
         );
     }

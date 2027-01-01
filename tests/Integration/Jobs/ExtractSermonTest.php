@@ -1689,7 +1689,7 @@ class ExtractSermonTest extends TestCase
     }
 
     #[Test]
-    public function it_marks_as_failed_when_extraction_throws(): void
+    public function it_throws_when_extraction_throws(): void
     {
         config(['media-processing.storage.temp_disk' => 'local']);
         config(['filesystems.disks.local.driver' => 'local']);
@@ -1736,8 +1736,7 @@ class ExtractSermonTest extends TestCase
         }
 
         $log->refresh();
-        $this->assertEquals('failed', $log->status->value);
-        $this->assertStringContainsString('Sermon extraction failed', $log->error_message);
+        $this->assertNotSame(ProcessingStatus::Failed, $log->status, 'The failure handler decides that, once no attempt is left.');
 
         @unlink($videoFile);
     }
@@ -1862,14 +1861,14 @@ class ExtractSermonTest extends TestCase
         }
 
         $log->refresh();
-        $this->assertSame('failed', $log->status->value);
+        $this->assertNotSame(ProcessingStatus::Failed, $log->status, 'The failure handler decides that, once no attempt is left.');
 
         @unlink($videoFile);
         @unlink($extractedAudioFile);
     }
 
     #[Test]
-    public function failed_method_marks_processing_log_as_failed(): void
+    public function failed_method_leaves_the_run_to_the_failure_handler(): void
     {
         $log = MediaProcessingLog::factory()->livestream()->processing()->create();
 
@@ -1879,8 +1878,7 @@ class ExtractSermonTest extends TestCase
         $job->failed(new \Exception('Extraction timeout'));
 
         $log->refresh();
-        $this->assertEquals('failed', $log->status->value);
-        $this->assertStringContainsString('Sermon extraction failed after', $log->error_message);
+        $this->assertNotSame(ProcessingStatus::Failed, $log->status, 'The failure handler decides that, once no attempt is left.');
     }
 
     /**

@@ -665,7 +665,7 @@ class MediaUpload extends Component
             $log = $this->findAccessibleProcessingLog($this->processingId);
 
             return $log instanceof MediaProcessingLog
-                ? ($log->error_message ?? 'Processing failed')
+                ? ($log->operatorFailureMessage() ?? 'Processing failed')
                 : 'Processing failed';
         }
 

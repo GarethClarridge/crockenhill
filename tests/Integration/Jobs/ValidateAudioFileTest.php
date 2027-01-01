@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Integration\Jobs;
 
+use App\Enums\ProcessingStatus;
 use App\Jobs\ValidateAudioFile;
 use App\Models\MediaProcessingLog;
 use App\Services\Media\Audio\AudioExtractionService;
@@ -145,8 +146,7 @@ class ValidateAudioFileTest extends TestCase
         }
 
         $log->refresh();
-        $this->assertEquals('failed', $log->status->value);
-        $this->assertStringContainsString('Audio validation failed', $log->error_message);
+        $this->assertNotSame(ProcessingStatus::Failed, $log->status, 'The failure handler decides that, once no attempt is left.');
     }
 
     #[Test]
@@ -218,19 +218,6 @@ class ValidateAudioFileTest extends TestCase
     }
 
     #[Test]
-    public function failed_method_updates_processing_log(): void
-    {
-        $log = MediaProcessingLog::factory()->audio()->pending()->create();
-
-        $job = new ValidateAudioFile($log);
-        $job->failed(new \Exception('Something went wrong'));
-
-        $log->refresh();
-        $this->assertEquals('failed', $log->status->value);
-        $this->assertEquals('Audio validation job failed: Something went wrong', $log->error_message);
-    }
-
-    #[Test]
     public function it_skips_all_work_when_processing_is_cancelled(): void
     {
         $log = MediaProcessingLog::factory()->audio()->cancelled()->create([
@@ -258,17 +245,5 @@ class ValidateAudioFileTest extends TestCase
         $this->assertFalse($result);
         $log->refresh();
         $this->assertEquals('cancelled', $log->status->value, 'markAsFailed must not overwrite a cancelled run');
-    }
-
-    #[Test]
-    public function cancelled_run_is_not_overwritten_to_failed_by_failed_method(): void
-    {
-        $log = MediaProcessingLog::factory()->audio()->cancelled()->create();
-
-        $job = new ValidateAudioFile($log);
-        $job->failed(new \Exception('Queue exhausted retries'));
-
-        $log->refresh();
-        $this->assertEquals('cancelled', $log->status->value, 'Cancelled run must not be overwritten to failed by failed()');
     }
 }

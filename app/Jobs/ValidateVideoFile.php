@@ -84,15 +84,7 @@ class ValidateVideoFile implements ShouldQueue
                 'error' => $e->getMessage(),
             ]);
 
-            $processingRunTransitions->markAsFailed($this->processingLog, 'Video validation failed: '.$e->getMessage());
-
             throw $e;
         }
-    }
-
-    public function failed(\Throwable $exception): void
-    {
-        app(MediaProcessingRunTransitionService::class)
-            ->markAsFailed($this->processingLog, 'Video validation job failed: '.$exception->getMessage());
     }
 }
