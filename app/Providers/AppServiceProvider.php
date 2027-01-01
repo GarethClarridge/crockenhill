@@ -19,6 +19,7 @@ use App\Models\Sermon;
 use App\Models\SermonProcessingStep;
 use App\Models\ServiceSection;
 use App\Models\SongVideo;
+use App\Models\User;
 use App\Presenters\PageCardPresenter;
 use App\Presenters\PageImagePresenter;
 use App\Presenters\RelatedPagePresenter;
@@ -61,6 +62,9 @@ use Closure;
 use Faker\Factory as FakerFactory;
 use Faker\Generator as FakerGenerator;
 use Illuminate\Auth\Middleware\EnsureEmailIsVerified;
+use Illuminate\Auth\Notifications\ResetPassword;
+use Illuminate\Auth\Notifications\VerifyEmail;
+use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Queue\Events\JobAttempted;
 use Illuminate\Queue\Events\JobExceptionOccurred;
 use Illuminate\Queue\Events\JobProcessed;
@@ -186,6 +190,8 @@ class AppServiceProvider extends ServiceProvider
             $_SERVER['argc'] = count($_SERVER['argv']);
         }
 
+        $this->registerAccountEmails();
+
         Password::defaults(function () {
             return Password::min(12)
                 ->letters()
@@ -217,6 +223,23 @@ class AppServiceProvider extends ServiceProvider
             $model::saving($guard);
             $model::deleting($guard);
         }
+    }
+
+    /**
+     * The emails Laravel sends about an account, in the church's words.
+     */
+    private function registerAccountEmails(): void
+    {
+        VerifyEmail::toMailUsing(static fn (User $user, string $url): MailMessage => (new MailMessage)
+            ->subject('Confirm your email address')
+            ->markdown('emails.verify-email', ['url' => $url, 'minutes' => config()->integer('auth.verification.expire', 60)]));
+
+        ResetPassword::toMailUsing(static fn (User $user, string $token): MailMessage => (new MailMessage)
+            ->subject('Choose a new password')
+            ->markdown('emails.reset-password', [
+                'url' => route('password.reset', ['token' => $token, 'email' => $user->getEmailForPasswordReset()]),
+                'minutes' => config()->integer('auth.passwords.users.expire'),
+            ]));
     }
 
     /**

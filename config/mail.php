@@ -144,7 +144,7 @@ return [
     */
 
     'markdown' => [
-        'theme' => 'default',
+        'theme' => 'crockenhill',
         'paths' => [
             resource_path('views/vendor/mail'),
         ],
