@@ -201,6 +201,16 @@ class CleanupOrphanedTempFiles extends Command
             ->mapWithKeys(fn (string $path): array => [$path => true])
             ->all();
 
+        // The files a held recording was uploaded in stay as long as it does.
+        $uploadedInParts = MediaProcessingLog::query()
+            ->withUnresolvedReviewObligation()
+            ->whereNotNull('processing_metadata->'.MediaProcessingLog::RECORDED_PARTS_KEY)
+            ->lazyById(100);
+
+        foreach ($uploadedInParts as $run) {
+            $paths += array_fill_keys($run->recordedParts()?->paths() ?? [], true);
+        }
+
         // A retry can resume partway and read any of the run's working files, not only its recording.
         $retryable = MediaProcessingLog::query()
             ->where(function (Builder $query): void {

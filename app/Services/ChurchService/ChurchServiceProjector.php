@@ -3163,35 +3163,42 @@ class ChurchServiceProjector
     /**
      * Whether this Livestream record witnessed enough of the service to corroborate its songs.
      *
-     * A weekly livestream records the service as it happens, so it is trusted exactly as before —
-     * this qualification changes nothing about ordinary processing. A *historic* recording is only
-     * as good as what the drive actually holds: a 22-minute sermon clip carries no song assertions
-     * at all, and trusting it would let it "disagree" with a complete Email plan on all three song
-     * dimensions and route a correct service to review. Worse, since the three dimensions are views
-     * of one list, that single bad witness contradicts membership, count and order together.
-     *
-     * Only `full` corroborates. `short_partial`, `fragmented` and `unknown` are neutral — they leave
-     * the dimension unfinalised rather than contradicting it, which is HIR-D8's rule that source
-     * absence is not disagreement. A historic record with no grade is neutral for the same reason:
-     * the grade is the evidence that the recording is complete, and its absence is not that evidence.
+     * No recording proves the songs when its transcript has a stretch nothing could be heard in: a song
+     * may lie there. Nor does one whose coverage is known to be incomplete, or was never established
+     * ({@see self::unprovenCoverage()}). Such a recording is neutral. It leaves the dimension
+     * unfinalised rather than contradicting it, which is HIR-D8's rule that source absence is not
+     * disagreement.
      */
     private function livestreamProvesSongDimensions(ChurchServiceSourceRecord $record): bool
     {
         $fingerprint = $record->processing_fingerprint;
 
+        return ($fingerprint['transcript_unobservable_windows'] ?? []) === []
+            && $this->unprovenCoverage($fingerprint) === null;
+    }
+
+    /**
+     * What is wrong with how much of the service the recording covers, or null when it is whole.
+     *
+     * A weekly upload is the service as it happened. An archive recording is only what the drive holds:
+     * a 22-minute sermon clip carries no songs, and trusting it would contradict a complete Email plan
+     * on membership, count and order together. So it needs its approved grade, and a missing grade is
+     * not evidence that the recording is complete.
+     *
+     * @param  array<string, mixed>  $fingerprint
+     */
+    private function unprovenCoverage(array $fingerprint): ?string
+    {
         if (($fingerprint['historic_import'] ?? null) !== true) {
-            return true;
+            return null;
         }
 
-        if (($fingerprint['transcript_unobservable_windows'] ?? []) !== []) {
-            return false;
-        }
-
-        $grade = HistoricVideoCorroborationGrade::tryFrom(
-            is_string($fingerprint['corroboration_grade'] ?? null) ? $fingerprint['corroboration_grade'] : '',
-        );
-
-        return $grade?->corroboratesSongMembership() === true;
+        return match ($fingerprint['corroboration_grade'] ?? null) {
+            HistoricVideoCorroborationGrade::Full->value => null,
+            HistoricVideoCorroborationGrade::ShortPartial->value => 'partial recording coverage',
+            HistoricVideoCorroborationGrade::Fragmented->value => 'fragmented recording coverage',
+            default => 'unknown recording coverage',
+        };
     }
 
     /** @return list<string>|int */
@@ -3235,13 +3242,8 @@ class ChurchServiceProjector
             if (($fingerprint['transcript_unobservable_windows'] ?? []) !== []) {
                 $limitations[] = 'a transcript gap';
             }
-            $grade = $fingerprint['corroboration_grade'] ?? null;
-            if ($grade !== HistoricVideoCorroborationGrade::Full->value) {
-                $limitations[] = match ($grade) {
-                    HistoricVideoCorroborationGrade::ShortPartial->value => 'partial recording coverage',
-                    HistoricVideoCorroborationGrade::Fragmented->value => 'fragmented recording coverage',
-                    default => 'unknown recording coverage',
-                };
+            if (($coverage = $this->unprovenCoverage($fingerprint)) !== null) {
+                $limitations[] = $coverage;
             }
         }
 

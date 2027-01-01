@@ -26,9 +26,9 @@ class MeetingSeoPresenter
             return null;
         }
 
-        $organizationName = (string) config('church.name');
+        $organizationName = config()->string('church.name');
         $organizationUrl = url('/');
-        $organizationId = (string) config('app.url').'/#organization';
+        $organizationId = config()->string('app.url').'/#organization';
         $primaryImage = asset('images/Primary.png');
         $currentUrl = url()->current();
 
@@ -119,11 +119,11 @@ class MeetingSeoPresenter
 
         $location['address'] = [
             '@type' => 'PostalAddress',
-            'streetAddress' => (string) config('church.address.street'),
-            'addressLocality' => (string) config('church.address.locality'),
-            'addressRegion' => (string) config('church.address.region'),
-            'postalCode' => (string) config('church.address.postal_code'),
-            'addressCountry' => (string) config('church.address.country'),
+            'streetAddress' => config()->string('church.address.street'),
+            'addressLocality' => config()->string('church.address.locality'),
+            'addressRegion' => config()->string('church.address.region'),
+            'postalCode' => config()->string('church.address.postal_code'),
+            'addressCountry' => config()->string('church.address.country'),
         ];
         $location['geo'] = [
             '@type' => 'GeoCoordinates',

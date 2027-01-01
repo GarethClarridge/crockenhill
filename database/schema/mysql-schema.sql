@@ -834,6 +834,7 @@ CREATE TABLE `media_processing_logs` (
   `queue_name` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `job_id` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `attempt_count` smallint unsigned DEFAULT NULL,
+  `chain_attempt` int unsigned NOT NULL DEFAULT '0',
   `threshold_method` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `adaptive_threshold` double DEFAULT NULL,
   `rms_stats` json DEFAULT NULL,
@@ -2166,3 +2167,4 @@ INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_12_30_150000_plan_
 INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_12_31_120000_add_morning_slot_switches_to_the_rota',128);
 INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_12_31_160000_create_rota_series_tables',129);
 INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_12_31_170000_create_rota_service_orders_table',130);
+INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_12_31_100000_add_chain_attempt_to_media_processing_logs_table',128);

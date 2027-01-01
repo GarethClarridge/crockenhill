@@ -116,23 +116,20 @@ class ExtractAudioFromVideo implements ShouldQueue
             $sermonAudioPath = $audioExtractionResult['audio_path'];
 
             // Update processing log with audio path
-            $this->processingLog->update([
+            $this->processingLog->writeProcessingMetadata(static fn (array $metadata): array => [
+                ...$metadata,
+                'audio_compression' => [
+                    'original_size_mb' => round($audioExtractionResult['original_size'] / 1024 / 1024, 1),
+                    'final_size_mb' => round($audioExtractionResult['final_size'] / 1024 / 1024, 1),
+                    'compression_applied' => $audioExtractionResult['compression_applied'],
+                    'compression_ratio' => round($audioExtractionResult['compression_ratio'], 2),
+                    'valid_for_transcription' => $audioExtractionResult['valid_for_transcription'],
+                ],
+            ], [
                 'current_step' => 'audio_extraction_complete',
                 'status' => 'processing',
                 'audio_file_path' => $sermonAudioPath,
                 'duration' => $duration,
-                'processing_metadata' => array_merge(
-                    $this->processingLog->processing_metadata?->toArray() ?? [],
-                    [
-                        'audio_compression' => [
-                            'original_size_mb' => round($audioExtractionResult['original_size'] / 1024 / 1024, 1),
-                            'final_size_mb' => round($audioExtractionResult['final_size'] / 1024 / 1024, 1),
-                            'compression_applied' => $audioExtractionResult['compression_applied'],
-                            'compression_ratio' => round($audioExtractionResult['compression_ratio'], 2),
-                            'valid_for_transcription' => $audioExtractionResult['valid_for_transcription'],
-                        ],
-                    ]
-                ),
             ]);
 
             Log::info('Audio extraction from video completed', [

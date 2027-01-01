@@ -6,7 +6,7 @@ namespace App\Services\HistoricMedia;
 
 use App\Models\MediaProcessingLog;
 use App\Services\Media\MediaCodecFingerprint;
-use App\Services\Media\Video\HistoricVideoImporter;
+use App\Services\Media\Video\RecordingConcatenator;
 use Illuminate\Support\Facades\Storage;
 use RuntimeException;
 use Symfony\Component\Process\Process;
@@ -45,7 +45,10 @@ final class ConcatenatedSourceRestage
      */
     public const DURATION_TOLERANCE_SECONDS = 0.01;
 
-    public function __construct(private readonly MediaCodecFingerprint $codecFingerprint) {}
+    public function __construct(
+        private readonly MediaCodecFingerprint $codecFingerprint,
+        private readonly RecordingConcatenator $concatenator,
+    ) {}
 
     /**
      * @return array{outcome: 'verified'|'restaged'|'already_staged'|'already_restaged', sha256: string, duration: float, recorded_duration: float, parts: int}
@@ -93,7 +96,7 @@ final class ConcatenatedSourceRestage
 
         try {
             $disk->makeDirectory(dirname($partial));
-            $this->concatenate($parts, $disk->path($partial));
+            $this->concatenator->copy($parts, $disk->path($partial));
 
             $duration = $this->duration($disk->path($partial));
 
@@ -200,41 +203,6 @@ final class ConcatenatedSourceRestage
         }
 
         return $paths;
-    }
-
-    /**
-     * The importer's recipe ({@see HistoricVideoImporter}): the concat
-     * demuxer, stream copy, Matroska by extension.
-     *
-     * @param  list<string>  $parts
-     */
-    private function concatenate(array $parts, string $outputPath): void
-    {
-        $list = tempnam(sys_get_temp_dir(), 'concat-restage');
-
-        if ($list === false) {
-            throw new RuntimeException('Unable to write the ffmpeg concat list.');
-        }
-
-        try {
-            file_put_contents($list, implode('', array_map(
-                static fn (string $path): string => "file '".str_replace("'", "'\\''", $path)."'\n",
-                $parts,
-            )));
-
-            $process = new Process([
-                (string) config('media-processing.ffmpeg.ffmpeg_path', '/usr/bin/ffmpeg'),
-                '-v', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', $list, '-c', 'copy', $outputPath,
-            ]);
-            $process->setTimeout(null);
-            $process->run();
-
-            if (! $process->isSuccessful()) {
-                throw new RuntimeException('FFmpeg could not join the parts: '.trim($process->getErrorOutput()));
-            }
-        } finally {
-            @unlink($list);
-        }
     }
 
     /**
