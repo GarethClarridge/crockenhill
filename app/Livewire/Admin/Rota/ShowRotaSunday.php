@@ -8,7 +8,7 @@ use App\Data\RotaCoverage;
 use App\Data\RotaDateRange;
 use App\Enums\CalendarServiceStatus;
 use App\Enums\SermonService;
-use App\Livewire\Admin\Rota\Concerns\EditsRotaEntries;
+use App\Livewire\Admin\Rota\Concerns\OpensRotaSeries;
 use App\Livewire\Traits\WithAdminAuthorization;
 use App\Livewire\Traits\WithNotifications;
 use App\Models\ChurchService;
@@ -30,7 +30,7 @@ use Livewire\Component;
  */
 class ShowRotaSunday extends Component
 {
-    use EditsRotaEntries, WithAdminAuthorization, WithNotifications;
+    use OpensRotaSeries, WithAdminAuthorization, WithNotifications;
 
     /** The Sunday, as Y-m-d. */
     #[Locked]
@@ -101,7 +101,9 @@ class ShowRotaSunday extends Component
             'otherService' => ChurchService::query()->whereDate('date', $this->date)->where('service', SermonService::Other)->first(),
             'rotaUrl' => $this->rotaUrl($day),
             'dateLabels' => app(RotaDateLabels::class),
+            'today' => RotaDateRange::today()->toDateString(),
             ...$this->editorData(),
+            ...$this->seriesViewData(),
         ])->layout('layouts.admin', [
             'title' => $day->format('l j F Y').' — Sunday rota',
             'heading' => $day->format('l j F Y'),

@@ -48,4 +48,5 @@
     @if($editingService || $editingSunday)
         @include('livewire.admin.rota.partials.editor')
     @endif
+    @include('livewire.admin.rota.partials.series-dialogs')
 </x-admin.page>

@@ -48,6 +48,8 @@
         </x-alert>
     @endif
 
+    @include('livewire.admin.rota.partials.waiting-series')
+
     <div data-rota-print>
         <h2 class="hidden font-display text-2xl print:block">Sunday rota, {{ $datesTitle }}</h2>
         <p class="hidden text-[8pt] print:block">
@@ -196,4 +198,5 @@
     @if($editingService || $editingSunday)
         @include('livewire.admin.rota.partials.editor')
     @endif
+    @include('livewire.admin.rota.partials.series-dialogs')
 </x-admin.page>

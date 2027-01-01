@@ -7,7 +7,7 @@ namespace App\Livewire\Admin\Rota;
 use App\Actions\AddRotaSundays;
 use App\Data\RotaCoverage;
 use App\Data\RotaDateRange;
-use App\Livewire\Admin\Rota\Concerns\EditsRotaEntries;
+use App\Livewire\Admin\Rota\Concerns\OpensRotaSeries;
 use App\Livewire\Traits\WithAdminAuthorization;
 use App\Livewire\Traits\WithNotifications;
 use App\Livewire\Traits\WithSchoolTerms;
@@ -27,7 +27,7 @@ use Livewire\Component;
  */
 class ManageRota extends Component
 {
-    use EditsRotaEntries, WithAdminAuthorization, WithNotifications, WithSchoolTerms;
+    use OpensRotaSeries, WithAdminAuthorization, WithNotifications, WithSchoolTerms;
 
     /**
      * The dates shown, as a {@see RotaDateRange} key. It is one value because the browser's history
@@ -162,6 +162,7 @@ class ManageRota extends Component
         $dateLabels = app(RotaDateLabels::class);
 
         return view('livewire.admin.rota.manage-rota', [
+            ...$this->seriesViewData(),
             'sundays' => $sundays,
             'datesInWords' => $range->inWords(),
             'datesTitle' => $range->title(),

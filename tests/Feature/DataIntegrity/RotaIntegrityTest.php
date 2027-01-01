@@ -5,10 +5,15 @@ declare(strict_types=1);
 namespace Tests\Feature\DataIntegrity;
 
 use App\Data\RotaDateRange;
+use App\Enums\RotaMaterial;
 use App\Enums\SermonService;
 use App\Models\RotaChange;
+use App\Models\RotaOperation;
+use App\Models\RotaSeries;
+use App\Models\RotaSeriesItem;
 use App\Models\RotaServicePlan;
 use App\Models\RotaSunday;
+use Illuminate\Database\QueryException;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use PHPUnit\Framework\Attributes\Test;
@@ -78,5 +83,55 @@ class RotaIntegrityTest extends TestCase
             fn (RotaServicePlan $plan): int => $plan->refresh()->version,
             [$evening, $edited, $decided, $away, $otherService, $otherWeek],
         ));
+    }
+
+    #[Test]
+    public function a_series_item_has_its_words_only_while_it_has_no_service(): void
+    {
+        $plan = RotaServicePlan::factory()->create();
+        $waiting = RotaSeriesItem::factory()->create();
+        $placed = RotaSeriesItem::factory()->on($plan)->create();
+
+        foreach ([[$waiting, ['title' => null]], [$placed, ['title' => 'Exodus']], [$placed, ['passage' => 'Mark 1']], [$placed, ['rota_service_plan_id' => null]]] as [$item, $change]) {
+            $this->assertRefused(fn () => $item->fresh()?->update($change), 'rota_series_items_words_in_one_place_check');
+        }
+        $waiting->update(['title' => null, 'passage' => 'Mark 1']);
+        // Deleting the service would lose the words, so it is refused.
+        $this->assertRefused(fn () => $plan->sunday->delete(), 'foreign key constraint fails');
+    }
+
+    #[Test]
+    public function a_service_has_one_series_item_for_its_talk_and_one_for_its_sermon(): void
+    {
+        $plan = RotaServicePlan::factory()->create();
+        $talk = RotaSeriesItem::factory()->on($plan)->create();
+        RotaSeriesItem::factory()->on($plan)->for(RotaSeries::factory()->sermons(), 'series')->create();
+
+        $this->assertRefused(fn () => RotaSeriesItem::factory()->on($plan)->create(), 'rota_series_items_rota_service_plan_id_material_unique');
+        $this->assertRefused(fn () => $talk->update(['material' => RotaMaterial::Sermon]), 'constraint');
+        $this->assertRefused(fn () => RotaSeriesItem::factory()->create(['rota_series_id' => $talk->rota_series_id, 'position' => $talk->position]), 'rota_series_items_rota_series_id_position_unique');
+    }
+
+    #[Test]
+    public function an_operation_on_the_rota_is_saved_once(): void
+    {
+        $operation = ['token' => '0b7c5f3e-4b0c-4f0e-8a43-111111111111', 'rota_series_id' => RotaSeries::factory()->create()->id, 'description' => 'Planned a series', 'user_name' => 'Ann Admin'];
+        RotaOperation::query()->create($operation);
+
+        $this->expectException(UniqueConstraintViolationException::class);
+        RotaOperation::query()->create($operation);
+    }
+
+    private function assertRefused(callable $write, string $reason): void
+    {
+        try {
+            $write();
+        } catch (QueryException $exception) {
+            $this->assertStringContainsString($reason, $exception->getMessage());
+
+            return;
+        }
+
+        $this->fail("Nothing refused it: {$reason}");
     }
 }
