@@ -1,6 +1,9 @@
 @extends('layouts.main')
 
+@inject('normalMeetingTimes', \App\Services\Calendar\NormalMeetingTimes::class)
 @php
+    $morningStart = $normalMeetingTimes->sundayStart('sunday-mornings');
+    $eveningStart = $normalMeetingTimes->sundayStart('sunday-evenings');
     $description = 'Join us this Christmas at Crockenhill Baptist Church: our women\'s Christmas event, Alternative Carols, Carols at the Chequers, Coffee Cup Carols, Carols by Candlelight and our Christmas Day service.';
     $shareImage = asset('/images/christmas/leaflet-2026.webp');
 
@@ -138,7 +141,7 @@
       @if ($upcomingEvents === [])
         <p class="mt-8 text-center text-lg">
           Our Christmas services have finished for this year. You would be very welcome on any Sunday:
-          we meet at 10:30am and 6:00pm.
+          we meet at {{ $morningStart }} and {{ $eveningStart }}.
         </p>
         <x-meeting-change-notice meeting="sunday-mornings" class="mt-6" />
         <x-meeting-change-notice meeting="sunday-evenings" class="mt-6" />

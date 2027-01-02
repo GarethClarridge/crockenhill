@@ -27,12 +27,15 @@
                 hint="Target audience (e.g., 'All ages', 'Adults', etc.)" />
 
             <x-input label="Day" wire:model="form.day"
-                hint="Day of the week or specific date description. Leave blank for events with no fixed schedule." />
+                hint="Used only when the church calendar has no weekly series for this meeting. Leave blank if it has no fixed day." />
         </div>
     </x-card>
 
     <x-card heading="Schedule">
         <div class="space-y-4">
+            <p class="text-sm text-gray-600">
+                The start and end times are used only when the church calendar has no weekly series for this meeting.
+            </p>
             <div class="grid grid-cols-2 gap-4">
                 <x-input type="time" label="Start Time" wire:model="form.startTime" />
                 <x-input type="time" label="End Time" wire:model="form.endTime" />

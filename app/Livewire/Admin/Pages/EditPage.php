@@ -9,6 +9,7 @@ use App\Livewire\Traits\WithAdminSave;
 use App\Livewire\Traits\WithNotifications;
 use App\Models\Page;
 use Illuminate\View\View;
+use Livewire\Attributes\Locked;
 use Livewire\Component;
 
 class EditPage extends Component
@@ -18,6 +19,10 @@ class EditPage extends Component
     public Page $page;
 
     public PageFormData $form;
+
+    /** Shown from a save until the next one. */
+    #[Locked]
+    public ?string $typedTimesReminder = null;
 
     public function mount(Page $page): void
     {
@@ -47,6 +52,7 @@ class EditPage extends Component
             logAction: 'Page updated by admin',
         );
 
+        $this->typedTimesReminder = $this->form->typedTimesReminder();
         $this->success('Page updated');
     }
 

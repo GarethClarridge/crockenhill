@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
+use App\Models\Meeting;
 use App\Models\Page;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -97,11 +98,13 @@ class SeoMetaTagsTest extends TestCase
     #[Test]
     public function community_faq_gives_the_correct_baby_talk_day(): void
     {
+        Meeting::factory()->create(['slug' => 'baby-talk', 'day' => 'Wednesday', 'start_time' => '09:30:00', 'end_time' => '11:30:00']);
+
         $this->get('/community')
             ->assertOk()
             ->assertSee('"@type": "FAQPage"', false)
-            ->assertSee('Baby Talk for parents and toddlers on Wednesday mornings', false)
-            ->assertDontSee('Baby Talk for parents and toddlers on Monday mornings', false);
+            ->assertSee('Baby Talk for parents and toddlers (Wednesday, 9:30am)', false)
+            ->assertDontSee('Baby Talk for parents and toddlers (Monday', false);
     }
 
     #[Test]

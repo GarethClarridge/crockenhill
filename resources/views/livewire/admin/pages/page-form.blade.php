@@ -8,6 +8,12 @@
         </x-form-button>
     </x-slot:actions>
 
+    @if (($typedTimesReminder ?? null) !== null)
+        <x-alert type="warning" data-typed-times-reminder>
+            <p>{{ $typedTimesReminder }}</p>
+        </x-alert>
+    @endif
+
     <x-card heading="Page details">
         <div class="space-y-4">
             <x-input label="Heading" wire:model.live.debounce="form.heading" required maxlength="255" autofocus />

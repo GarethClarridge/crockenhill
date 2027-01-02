@@ -1,7 +1,7 @@
 {{-- Organization Schema.org JSON-LD markup for SEO --}}
 @php
     $openingHours = [];
-    foreach (config('church.opening_hours', []) as $day => $slots) {
+    foreach (app(\App\Services\Calendar\NormalMeetingTimes::class)->openingHours() as $day => $slots) {
         $schemaDay = "https://schema.org/".ucfirst($day);
         foreach ($slots as $slot) {
             $openingHours[] = [

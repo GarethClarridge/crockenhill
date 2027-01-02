@@ -23,17 +23,20 @@ return [
         'facebook' => 'https://www.facebook.com/pages/Crockenhill-Baptist-Church/487590057946905',
         'youtube' => 'https://www.youtube.com/@crockenhillbaptistchurch9727/streams',
     ],
+    // The calendar supplies the times of a slot with a `meeting`. These are used when it has none.
     'opening_hours' => [
         'sunday' => [
             [
                 'opens' => '10:30',
                 'closes' => '12:00',
                 'description' => 'Sunday Morning Service',
+                'meeting' => 'sunday-mornings',
             ],
             [
                 'opens' => '18:00',
                 'closes' => '19:15',
                 'description' => 'Sunday Evening Service',
+                'meeting' => 'sunday-evenings',
             ],
         ],
     ],

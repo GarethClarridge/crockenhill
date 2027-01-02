@@ -1,5 +1,11 @@
 @extends('layouts.main')
 
+@inject('normalMeetingTimes', \App\Services\Calendar\NormalMeetingTimes::class)
+@php
+    $morningStart = $normalMeetingTimes->sundayStart('sunday-mornings');
+    $eveningStart = $normalMeetingTimes->sundayStart('sunday-evenings');
+@endphp
+
 @push('title', 'Crockenhill Baptist Church | Worshipping God, Strengthening believers, Proclaiming Jesus Christ')
 
 @section('meta_description', 'We are an independent evangelical church in Crockenhill, Kent. Worshipping God, strengthening believers, proclaiming Jesus Christ to all.')
@@ -147,10 +153,10 @@
 
   <x-text>
     <p>
-      We meet to worship God together as a church every Sunday at 10:30am.
+      We meet to worship God together as a church every Sunday at {{ $morningStart }}.
       Services involve reading the Bible, praying, singing
       and hearing God's word preached. We also meet on Sunday evenings at
-      6:00pm for a service mostly focussed on prayer.
+      {{ $eveningStart }} for a service mostly focussed on prayer.
     </p>
     <x-meeting-change-notice meeting="sunday-mornings" class="mb-4" />
     <x-meeting-change-notice meeting="sunday-evenings" />
@@ -158,7 +164,7 @@
       You're more than welcome to join us - we'd love to see you! If you can't make it in person you can watch our morning services on
       <a class="inline" href="{{ config('church.social.youtube') }}">
         our YouTube channel
-      </a> at 10:30am on Sundays.
+      </a> at {{ $morningStart }} on Sundays.
     </p>
   </x-text>
 
