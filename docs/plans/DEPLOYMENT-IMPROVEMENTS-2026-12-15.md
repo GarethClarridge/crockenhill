@@ -1,5 +1,10 @@
 # Safer and faster production releases
 
+**2027-01-01 · Failed release and rollback rehearsed
+([#1372](https://github.com/GarethClarridge/crockenhill/issues/1372)).** See
+[the record](#rehearsal-record-1-january-2027). The production image and the GitHub workflows
+were not exercised.
+
 **29 December 2026 · Remaining proofs.** Check the current pinning PR before starting [#1422](https://github.com/GarethClarridge/crockenhill/issues/1422).
 Use an isolated stack for [#1372](https://github.com/GarethClarridge/crockenhill/issues/1372). Record the running image, schema and a sentinel row before
 inducing failure. Check the served revision, worker recovery, release lock and unchanged data
@@ -100,7 +105,7 @@ at go-live.
 - [ ] Pin MySQL, Redis and Caddy. Check dependency health, pull only the app and use
   dependency-free migration and replacement commands. Move infrastructure updates to a
   separate maintenance procedure with a verified backup before database changes.
-- [ ] On a disposable stack, verify dependency container IDs stay unchanged through deploy
+- [x] On a disposable stack, verify dependency container IDs stay unchanged through deploy
   and rollback. An unhealthy dependency or configuration mismatch must stop migration.
 
 ### D3 · Make failed probes meaningful
@@ -206,7 +211,7 @@ still live in the cache store and are cleared. The rehearsals are owed.
   invalidate incompatible cached data without losing queue locks, optimise except views,
   sync schedule monitoring, generate the sitemap and run compatible smoke checks.
   Update the view-cache guard to inspect the shared script.
-- [ ] Rehearse a failed backup, failed post-swap canary and confirmed rollback against
+- [x] Rehearse a failed backup, failed post-swap canary and confirmed rollback against
   the migrated schema. Verify no migration follows backup failure and no failed candidate
   becomes known good. Report the running digest and recovery target on failure.
   Keep rollback manual until schema and queued-job compatibility are demonstrated.
@@ -232,6 +237,43 @@ still live in the cache store and are cleared. The rehearsals are owed.
 - [ ] If disruption remains material and memory and disk permit two web instances, trial
   a second web container behind Caddy after D7. Switch only after readiness passes,
   drain uploads and test switching back. Otherwise record the measurements and close D8.
+
+## Rehearsal record, 1 January 2027
+
+A disposable Compose project on a development machine, with its own volumes, network and
+registry, dummy secrets and `MAIL_MAILER=log`. All of it was removed afterwards.
+
+**Real:** `scripts/release.sh` and `post-deploy-smoke.sh`, unedited, at commit `e6f5afa`; the
+production Compose services, volumes and healthchecks; MySQL 8.0, Redis 7 and Caddy 2; the app
+code, `--no-dev` vendor, and the nginx, Supervisor, PHP-FPM and entrypoint configuration.
+
+**Stand-in:** the app image. It was Ubuntu 26.04 with PHP 8.5, without ffmpeg, Python or model
+weights, because Debian and PyTorch downloads were blocked. A local `registry:2` replaced GHCR, so
+the Compose `image:` line named it (the only edit; the approved checksum was that file's). Caddy
+served plain HTTP, so TLS was not tested. Vite assets were prebuilt. The release SHAs for B and C
+were made up.
+
+Images: A `sha256:01625bba…` (current code), B `sha256:0c7abb2e…` (a new table, and the talks
+page throws), C `sha256:a3aa9422…` (another new table). A was started by hand first, and a
+sentinel row written.
+
+| Step | Outcome and evidence |
+| --- | --- |
+| `deploy` B | Seeded A as known good, backed up, migrated (274 to 275 rows in `migrations`) and swapped. The `/christ/talks` canary failed; exit 1. `attempted.env` named B, `known-good.env` still named A. The report gave B's running digest and A as the recovery target. |
+| Stop the registry, then `rollback` | A pull failed with `connection refused`. The script chose `last-good` and used the retained A image. Running digest `01625bba…`; all smoke checks passed against the migrated schema (B's table still there). Sentinel unchanged. Horizon and the scheduler running; a queued `sitemap:generate` then ran. |
+| `deploy` C with `SELECT` revoked from the app's database user | `mysqldump` failed: "nothing was migrated". C's table absent, no backup file left, app container unchanged, A still known good. |
+| `deploy` C again, then stop the registry and `rollback` | C went live (A became previous; B's image was removed). The rollback chose `previous` and ran A with all smoke checks passing and C's table still there. Sentinel unchanged. |
+| `deploy` with Redis stopped, then with a wrong compose checksum | Each refused before any backup or migration; app and sentinel unchanged. |
+
+The MySQL, Redis and Caddy container IDs were the same from start to finish.
+
+**Fault found and fixed:** a release refused in preflight reported "Recovery target: none
+recorded", because the record had not been read yet. Re-run after the fix, it named A.
+
+**Not covered:** `release.sh` holds no lock of its own. The GitHub `production` concurrency group
+was not exercised; no hold file or other state stopped the next release after a failure. The
+dummy data had no sermons or meetings, so those canaries did not run. No long job was in flight
+(that is [#1423](https://github.com/GarethClarridge/crockenhill/issues/1423)).
 
 ## Closeout
 

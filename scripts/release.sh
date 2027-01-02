@@ -111,6 +111,8 @@ report_failure() {
   local running_sha running_image
   running_sha="$(running_release_sha 2>/dev/null || true)"
   running_image="$(running_image_id 2>/dev/null || true)"
+  # A release refused in preflight stops before the record is read.
+  load_known_good || true
 
   {
     printf '\n'
