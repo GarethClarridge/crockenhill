@@ -21,7 +21,7 @@ use Illuminate\Support\Facades\Log;
  * round, so the mark is in place before any clip is cut. A failed check is logged and never fails the
  * run: a recording left unmarked only makes a clip, which the operator accepts (11-27).
  */
-class MarkPlayedRecordings implements ShouldQueue
+class MarkPlayedRecordings extends ProcessingJob implements ShouldQueue
 {
     use InteractsWithQueue;
     use Queueable;

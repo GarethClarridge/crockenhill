@@ -49,6 +49,9 @@ class AutoPublishServiceSection extends SectionPublicationJob
 
     public function handle(
         SectionPublicationHandlerFactory $handlerFactory,
+        AutomaticPublicationJudgement $automaticPublicationJudgement,
+        ServiceSectionPublicationTransitionService $serviceSectionPublicationTransitionService,
+        ApproveSectionForPublication $approveSectionForPublication,
     ): void {
         $nestedJob = HistoricImportNestedJob::query()
             ->where('job_key', 'auto-publish-section-'.$this->serviceSectionId)
@@ -68,7 +71,7 @@ class AutoPublishServiceSection extends SectionPublicationJob
             return;
         }
 
-        $approved = DB::transaction(function () use ($handlerFactory): bool {
+        $approved = DB::transaction(function () use ($handlerFactory, $approveSectionForPublication, $automaticPublicationJudgement, $serviceSectionPublicationTransitionService): bool {
             $section = ServiceSection::query()
                 ->with(['processingLog', 'churchServiceItem'])
                 ->lockForUpdate()
@@ -92,7 +95,7 @@ class AutoPublishServiceSection extends SectionPublicationJob
                 throw new \RuntimeException('No publication handler registered for section type: '.$section->section_type->value);
             }
 
-            $withheld = app(AutomaticPublicationJudgement::class)->reasonToWithhold($section, $handler);
+            $withheld = $automaticPublicationJudgement->reasonToWithhold($section, $handler);
 
             if ($section->isDirty()) {
                 $section->save();
@@ -114,12 +117,12 @@ class AutoPublishServiceSection extends SectionPublicationJob
 
             if ($handler instanceof TalkPublicationHandler
                 && $section->publication_status === ServiceSectionPublicationStatus::NotApplicable
-                && ! app(ServiceSectionPublicationTransitionService::class)->transition($section, ServiceSectionPublicationStatus::PendingApproval)) {
+                && ! $serviceSectionPublicationTransitionService->transition($section, ServiceSectionPublicationStatus::PendingApproval)) {
                 throw new \RuntimeException('The talk could not enter the approval workflow.');
             }
 
             if ($section->publication_status === ServiceSectionPublicationStatus::PendingApproval) {
-                $error = app(ApproveSectionForPublication::class)->execute($section, [
+                $error = $approveSectionForPublication->execute($section, [
                     'source' => 'automatic',
                     'action' => 'advance_clean_pending_section',
                     'approved_at' => now()->toIso8601String(),

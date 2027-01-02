@@ -21,7 +21,7 @@ use Illuminate\Support\Facades\Log;
  * An ordinary step of every service chain, straight after the sermon record is made: when it
  * fails the chain stops, so no sermon is published without its video and nothing deletes the cut.
  */
-class StoreSermonVideo implements ShouldQueue
+class StoreSermonVideo extends ProcessingJob implements ShouldQueue
 {
     use InteractsWithQueue, Queueable, SerializesModels;
 
@@ -45,8 +45,10 @@ class StoreSermonVideo implements ShouldQueue
         $this->onQueue(config()->string('media-processing.queues.video', 'video-processing'));
     }
 
-    public function handle(SermonMetadataIntegrationService $metadataIntegrationService): void
-    {
+    public function handle(
+        SermonMetadataIntegrationService $metadataIntegrationService,
+        MediaProcessingRunTransitionService $processingRunTransitions,
+    ): void {
         $processingLog = $this->processingLog->fresh();
 
         if (! $processingLog instanceof MediaProcessingLog) {
@@ -115,7 +117,7 @@ class StoreSermonVideo implements ShouldQueue
 
             // Until now a retry had to come back here; from now on it can start at the transcript.
             if ($processingLog->current_step === ProcessingStep::SermonSubmitted->value) {
-                app(MediaProcessingRunTransitionService::class)
+                $processingRunTransitions
                     ->updateStep($processingLog, ProcessingStep::Transcription->value);
             }
         } catch (\Throwable $exception) {
@@ -131,7 +133,7 @@ class StoreSermonVideo implements ShouldQueue
         ]);
     }
 
-    public function failed(\Throwable $exception): void
+    protected function logJobFailure(\Throwable $exception): void
     {
         Log::error('StoreSermonVideo: job failed permanently', [
             'processing_id' => $this->processingLog->processing_id,
@@ -139,7 +141,10 @@ class StoreSermonVideo implements ShouldQueue
             'error' => $exception->getMessage(),
             'attempts' => $this->attempts(),
         ]);
+    }
 
+    protected function onJobFailure(\Throwable $exception): void
+    {
         $nestedJob = $this->historicNestedJob($this->processingLog);
         if ($nestedJob instanceof HistoricImportNestedJob
             && ! in_array($nestedJob->state, ['completed', 'cancelled'], true)) {

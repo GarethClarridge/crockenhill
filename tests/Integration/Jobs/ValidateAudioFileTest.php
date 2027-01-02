@@ -52,7 +52,7 @@ class ValidateAudioFileTest extends TestCase
         Log::shouldReceive('info')->atLeast()->once();
 
         $job = new ValidateAudioFile($log);
-        $job->handle($mockExtractor, app(StorageAdapterHelper::class));
+        $this->handleJob($job, $mockExtractor, app(StorageAdapterHelper::class));
 
         $log->refresh();
         $this->assertEquals('audio_validation_complete', $log->current_step);
@@ -78,7 +78,7 @@ class ValidateAudioFileTest extends TestCase
         $this->expectException(\Exception::class);
         $this->expectExceptionMessage('No stored file path found in processing log');
 
-        $job->handle($mockExtractor, app(StorageAdapterHelper::class));
+        $this->handleJob($job, $mockExtractor, app(StorageAdapterHelper::class));
     }
 
     #[Test]
@@ -102,7 +102,7 @@ class ValidateAudioFileTest extends TestCase
         $this->expectException(\Exception::class);
         $this->expectExceptionMessage('Audio file not found at path');
 
-        $job->handle($mockExtractor, app(StorageAdapterHelper::class));
+        $this->handleJob($job, $mockExtractor, app(StorageAdapterHelper::class));
     }
 
     #[Test]
@@ -137,7 +137,7 @@ class ValidateAudioFileTest extends TestCase
         $job = new ValidateAudioFile($log);
 
         try {
-            $job->handle($mockExtractor, app(StorageAdapterHelper::class));
+            $this->handleJob($job, $mockExtractor, app(StorageAdapterHelper::class));
             $this->fail('Expected exception was not thrown');
         } catch (\Exception $e) {
             $this->assertEquals('Audio file is too short', $e->getMessage());
@@ -179,7 +179,7 @@ class ValidateAudioFileTest extends TestCase
         Log::shouldReceive('warning')->zeroOrMoreTimes();
 
         $job = new ValidateAudioFile($log);
-        $job->handle($mockExtractor, app(StorageAdapterHelper::class));
+        $this->handleJob($job, $mockExtractor, app(StorageAdapterHelper::class));
 
         $log->refresh();
         $this->assertEquals('audio_validation_complete', $log->current_step);
@@ -214,7 +214,7 @@ class ValidateAudioFileTest extends TestCase
         $this->expectException(\Exception::class);
         $this->expectExceptionMessage('Audio file not found in S3 storage');
 
-        $job->handle($mockExtractor, app(StorageAdapterHelper::class));
+        $this->handleJob($job, $mockExtractor, app(StorageAdapterHelper::class));
     }
 
     #[Test]
@@ -231,7 +231,7 @@ class ValidateAudioFileTest extends TestCase
         Log::shouldReceive('info')->once()->withArgs(fn ($msg) => str_contains($msg, 'job skipped: processing cancelled'));
 
         $job = new ValidateAudioFile($log);
-        $job->handle($mockExtractor, app(StorageAdapterHelper::class));
+        $this->handleJob($job, $mockExtractor, app(StorageAdapterHelper::class));
     }
 
     #[Test]

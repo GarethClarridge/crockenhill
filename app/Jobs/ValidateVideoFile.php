@@ -8,7 +8,6 @@ use App\Enums\MediaType;
 use App\Models\MediaProcessingLog;
 use App\Services\Processing\MediaProcessingRunTransitionService;
 use App\Services\Processing\MediaValidationService;
-use App\Traits\ChecksCancellation;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -23,9 +22,9 @@ use Illuminate\Support\Facades\Storage;
  * Part of the new job chain pattern for direct video processing pipeline.
  * Ensures video files meet requirements before processing begins.
  */
-class ValidateVideoFile implements ShouldQueue
+class ValidateVideoFile extends ProcessingJob implements ShouldQueue
 {
-    use ChecksCancellation, Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
+    use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
 
     public function __construct(
         private MediaProcessingLog $processingLog
@@ -33,11 +32,14 @@ class ValidateVideoFile implements ShouldQueue
 
     public function handle(
         MediaValidationService $mediaValidation,
-        ?MediaProcessingRunTransitionService $processingRunTransitions = null
+        MediaProcessingRunTransitionService $processingRunTransitions
     ): void {
-        $processingRunTransitions ??= app(MediaProcessingRunTransitionService::class);
 
-        if ($this->abortIfCancelled('ValidateVideoFile')) {
+        if ($this->refreshAndCheckCancellation($this->processingLog)) {
+            Log::info('ValidateVideoFile job skipped: processing cancelled', [
+                'processing_id' => $this->processingLog->processing_id,
+            ]);
+
             return;
         }
 

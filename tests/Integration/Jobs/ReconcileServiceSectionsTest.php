@@ -34,8 +34,7 @@ class ReconcileServiceSectionsTest extends TestCase
         Storage::disk('local')->put($transcriptPath, (string) json_encode(['cues' => []]));
         $processingLog->putServiceTranscriptPath($transcriptPath);
 
-        (new ReconcileServiceSections($processingLog, $churchService))
-            ->handle(new MediaProcessingIdentityResolver);
+        $this->handleJob(new ReconcileServiceSections($processingLog, $churchService), new MediaProcessingIdentityResolver);
 
         Bus::assertDispatched(
             DetectServiceStructure::class,
@@ -60,8 +59,7 @@ class ReconcileServiceSectionsTest extends TestCase
         Storage::disk('local')->put($transcriptPath, (string) json_encode(['cues' => []]));
         $processingLog->putServiceTranscriptPath($transcriptPath);
 
-        (new ReconcileServiceSections($processingLog, $churchService))
-            ->handle(new MediaProcessingIdentityResolver);
+        $this->handleJob(new ReconcileServiceSections($processingLog, $churchService), new MediaProcessingIdentityResolver);
 
         Bus::assertDispatched(DetectServiceStructure::class);
     }
@@ -74,8 +72,7 @@ class ReconcileServiceSectionsTest extends TestCase
 
         [$churchService, $processingLog] = $this->reconcilableRun('2026-06-14');
 
-        (new ReconcileServiceSections($processingLog, $churchService))
-            ->handle(new MediaProcessingIdentityResolver);
+        $this->handleJob(new ReconcileServiceSections($processingLog, $churchService), new MediaProcessingIdentityResolver);
 
         Bus::assertNotDispatched(DetectServiceStructure::class);
         $this->assertSame($churchService->id, $processingLog->fresh()->church_service_id);
@@ -90,8 +87,7 @@ class ReconcileServiceSectionsTest extends TestCase
         [$churchService, $processingLog] = $this->reconcilableRun('2026-06-21');
         $processingLog->forceFill(['extracted_date' => '2026-06-22'])->save();
 
-        (new ReconcileServiceSections($processingLog, $churchService))
-            ->handle(new MediaProcessingIdentityResolver);
+        $this->handleJob(new ReconcileServiceSections($processingLog, $churchService), new MediaProcessingIdentityResolver);
 
         Bus::assertNotDispatched(DetectServiceStructure::class);
         $this->assertNull($processingLog->fresh()->church_service_id);
@@ -108,7 +104,7 @@ class ReconcileServiceSectionsTest extends TestCase
         $job = new ReconcileServiceSections($processingLog, $churchService);
         $processingLog->forceFill(['superseded_at' => now()])->save();
 
-        $job->handle(new MediaProcessingIdentityResolver);
+        $this->handleJob($job, new MediaProcessingIdentityResolver);
 
         Bus::assertNotDispatched(DetectServiceStructure::class);
         $this->assertNull($processingLog->fresh()->church_service_id);

@@ -37,7 +37,7 @@ class PublishWeeklySermon extends ProcessingJob implements ShouldQueue
         private MediaProcessingLog $processingLog
     ) {}
 
-    public function handle(WeeklyPublicationGate $gate): void
+    public function handle(WeeklyPublicationGate $gate, PublicSermonProtection $publicSermonProtection): void
     {
         $processingLog = $this->processingLog->fresh();
 
@@ -49,7 +49,7 @@ class PublishWeeklySermon extends ProcessingJob implements ShouldQueue
         $this->initializeStepLogging($processingLog->processing_id);
 
         if ($this->isCancelled()) {
-            app(PublicSermonProtection::class)->giveBack($processingLog);
+            $publicSermonProtection->giveBack($processingLog);
             Log::info('PublishWeeklySermon job cancelled', ['processing_id' => $processingLog->processing_id]);
 
             return;
@@ -70,7 +70,7 @@ class PublishWeeklySermon extends ProcessingJob implements ShouldQueue
         $this->logStepStart(self::STEP, 'Publishing the sermon unless a check holds it');
 
         $state = $gate->settle($sermon);
-        app(PublicSermonProtection::class)->finishReplacement($processingLog);
+        $publicSermonProtection->finishReplacement($processingLog);
 
         match ($state) {
             WeeklyPublicationGate::PUBLISHED => $this->logStepComplete(self::STEP, 'Sermon published'),

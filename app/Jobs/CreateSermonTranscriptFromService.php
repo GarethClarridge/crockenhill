@@ -59,6 +59,9 @@ class CreateSermonTranscriptFromService extends ProcessingJob implements ShouldQ
         TranscriptStorageService $transcriptStorage,
         ServiceTranscriptReader $serviceTranscripts,
         ServiceTranscriptRepetitionScreen $repetitionScreen,
+        FlagIncompleteSermonEvidence $flagIncompleteSermonEvidence,
+        FlagSuspectTranscriptRepetition $flagSuspectTranscriptRepetition,
+        FlagSermonTextPredatesEvidence $flagSermonTextPredatesEvidence,
     ): void {
         if ($this->refreshAndCheckCancellation($this->processingLog, $this->job ?? null, $this->attempts())) {
             return;
@@ -106,7 +109,7 @@ class CreateSermonTranscriptFromService extends ProcessingJob implements ShouldQ
         $message = 'Created sermon transcript from full-service transcript';
 
         if ($coverage->warrantsReview()) {
-            app(FlagIncompleteSermonEvidence::class)($this->processingLog, $coverage);
+            $flagIncompleteSermonEvidence($this->processingLog, $coverage);
             $message .= sprintf(
                 '; %.1f%% of its %.0f-second span has no transcript evidence',
                 $coverage->unobservableFraction() * 100,
@@ -123,12 +126,12 @@ class CreateSermonTranscriptFromService extends ProcessingJob implements ShouldQ
         // action holds the children's talk on the same rule, and it is the only
         // party that knows which span each section is delivered from.
         $blocks = $repetitionScreen->screen($transcript);
-        app(FlagSuspectTranscriptRepetition::class)($this->processingLog, $blocks);
+        $flagSuspectTranscriptRepetition($this->processingLog, $blocks);
 
         // This job is the writer that re-slices the text, so it is the only
         // event that can clear a stale-derivation hold. Run after the stamp
         // above, which is what the hold is measured against.
-        app(FlagSermonTextPredatesEvidence::class)($this->processingLog);
+        $flagSermonTextPredatesEvidence($this->processingLog);
 
         $withinSermon = $repetitionScreen->within($blocks, $spans);
 

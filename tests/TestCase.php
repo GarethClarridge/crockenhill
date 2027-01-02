@@ -18,9 +18,11 @@ use Illuminate\Foundation\Testing\WithCachedRoutes;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Http;
+use Tests\Support\RunsJobs;
 
 abstract class TestCase extends BaseTestCase
 {
+    use RunsJobs;
     use WithCachedCommands;
     use WithCachedConfig;
     use WithCachedEvents;

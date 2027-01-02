@@ -22,7 +22,7 @@ use Throwable;
  * one. Chains queued before #1504 was deployed still name it, and a job cannot run without its class.
  * Delete it, and its test, once every historic run queued before that release has finished.
  */
-class AwaitHistoricSermonVideoStorage implements ShouldQueue
+class AwaitHistoricSermonVideoStorage extends ProcessingJob implements ShouldQueue
 {
     use InteractsWithQueue, Queueable, SerializesModels;
 
@@ -122,14 +122,17 @@ class AwaitHistoricSermonVideoStorage implements ShouldQueue
         $this->release($this->pollDelay($nestedJob->attempts));
     }
 
-    public function failed(Throwable $exception): void
+    protected function logJobFailure(Throwable $exception): void
     {
         Log::error('AwaitHistoricSermonVideoStorage: job failed permanently', [
             'processing_id' => $this->processingLog->processing_id,
             'error' => $exception->getMessage(),
             'attempts' => $this->attempts(),
         ]);
+    }
 
+    protected function onJobFailure(Throwable $exception): void
+    {
         $nestedJob = $this->historicNestedJob($this->processingLog);
         if ($nestedJob instanceof HistoricImportNestedJob && $nestedJob->state !== 'completed') {
             $nestedJob->forceFill([

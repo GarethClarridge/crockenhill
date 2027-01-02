@@ -46,6 +46,7 @@ class AssessSermonVideoQuality extends ProcessingJob implements ShouldBeUnique, 
         FrameExtractionService $frameExtractionService,
         SermonExposurePolicy $exposurePolicy,
         MediaDiskReachability $diskReachability,
+        RecordedVideoOutput $outputs,
     ): void {
         $startedAt = microtime(true);
         $processingLog = $this->processingLog?->fresh();
@@ -85,7 +86,6 @@ class AssessSermonVideoQuality extends ProcessingJob implements ShouldBeUnique, 
         }
 
         $outputRun = $processingLog ?? $this->owningRun($sermon);
-        $outputs = app(RecordedVideoOutput::class);
         $output = null;
         $localVideoPath = null;
 

@@ -50,8 +50,6 @@ class MatchSongsFromTranscript extends ProcessingJob implements ShouldQueue
 
     public int $timeout = 1200;
 
-    private ?SongLyricIdentityCheck $lyricIdentityCheck = null;
-
     /** @var array{0: ChurchServiceTranscript|null}|null Read once per run, and only if a match needs it. */
     private ?array $serviceTranscript = null;
 
@@ -99,9 +97,11 @@ class MatchSongsFromTranscript extends ProcessingJob implements ShouldQueue
         StorageAdapterHelper $storageHelper,
         SongLyricOcrService $ocrService,
         UnmatchedSongReviewApplicator $unmatchedSongReviewApplicator,
-        ?SongLyricIdentityCheck $lyricIdentityCheck = null,
+        SongLyricIdentityCheck $songLyricIdentityCheck,
+        ContentHoldRechecker $contentHoldRechecker,
+        UnrecordedSongReview $unrecordedSongReview,
+        ServiceTranscriptReader $serviceTranscriptReader,
     ): void {
-        $this->lyricIdentityCheck = $lyricIdentityCheck ?? app(SongLyricIdentityCheck::class);
         $this->serviceTranscript = null;
 
         if ($this->refreshAndCheckCancellation($this->processingLog, $this->job ?? null, $this->attempts())) {
@@ -127,7 +127,7 @@ class MatchSongsFromTranscript extends ProcessingJob implements ShouldQueue
             ->orderBy('id')
             ->get();
 
-        $this->settleUnrecordedSongReviews();
+        $this->settleUnrecordedSongReviews($unrecordedSongReview);
 
         // Settled first: a birthday song is never matched, flagged or counted as unmatched.
         foreach ($sections as $section) {
@@ -170,14 +170,21 @@ class MatchSongsFromTranscript extends ProcessingJob implements ShouldQueue
 
         try {
             foreach ($unmatchedSongs as $section) {
-                if ($this->matchSectionFromTitleHint($section, $lyricsMatchingService)) {
+                if ($this->matchSectionFromTitleHint($section, $lyricsMatchingService, $serviceTranscriptReader, $songLyricIdentityCheck)) {
                     $matchedCount++;
 
                     continue;
                 }
 
                 if ($ocrEnabled) {
-                    if ($this->matchSectionFromVideoOcr($section, $localSourcePath, $lyricsMatchingService, $ocrService)) {
+                    if ($this->matchSectionFromVideoOcr(
+                        $section,
+                        $localSourcePath,
+                        $lyricsMatchingService,
+                        $ocrService,
+                        $serviceTranscriptReader,
+                        $songLyricIdentityCheck,
+                    )) {
                         $matchedCount++;
 
                         continue;
@@ -207,7 +214,7 @@ class MatchSongsFromTranscript extends ProcessingJob implements ShouldQueue
         }
 
         // The run's bindings are settled now, so a lyric-comparison hold re-reads them.
-        app(ContentHoldRechecker::class)->recheck($this->processingLog);
+        $contentHoldRechecker->recheck($this->processingLog);
 
         $this->logStepComplete(
             ChurchServiceProcessingTimeline::MATCH_SONGS_FROM_TRANSCRIPT,
@@ -224,10 +231,8 @@ class MatchSongsFromTranscript extends ProcessingJob implements ShouldQueue
     /**
      * Run here, after structure detection and with the run's audio evidence in hand.
      */
-    private function settleUnrecordedSongReviews(): void
+    private function settleUnrecordedSongReviews(UnrecordedSongReview $unrecorded): void
     {
-        $unrecorded = app(UnrecordedSongReview::class);
-
         foreach ($this->processingLog->serviceSections()->whereIn('section_type', [ServiceSectionType::Song->value, ServiceSectionType::Other->value])->get() as $section) {
             $updates = $unrecorded->updatesFor($section);
 
@@ -296,7 +301,9 @@ class MatchSongsFromTranscript extends ProcessingJob implements ShouldQueue
      */
     private function matchSectionFromTitleHint(
         ServiceSection $section,
-        SongLyricsMatchingService $lyricsMatchingService
+        SongLyricsMatchingService $lyricsMatchingService,
+        ServiceTranscriptReader $serviceTranscriptReader,
+        SongLyricIdentityCheck $songLyricIdentityCheck,
     ): bool {
         $hint = $section->metadata['song_title_hint'] ?? null;
         if (! is_string($hint) || trim($hint) === '') {
@@ -314,7 +321,7 @@ class MatchSongsFromTranscript extends ProcessingJob implements ShouldQueue
                 }
             }
 
-            $this->applyMatch($section, $result['song_id'], (string) $result['matched_title'], $result['confidence'], (string) $result['match_source']);
+            $this->applyMatch($section, $result['song_id'], (string) $result['matched_title'], $result['confidence'], (string) $result['match_source'], $serviceTranscriptReader, $songLyricIdentityCheck, $lyricsMatchingService);
 
             return ! $this->needsSongMatching($section);
         }
@@ -362,7 +369,9 @@ class MatchSongsFromTranscript extends ProcessingJob implements ShouldQueue
         ServiceSection $section,
         ?string $localSourcePath,
         SongLyricsMatchingService $lyricsMatchingService,
-        SongLyricOcrService $ocrService
+        SongLyricOcrService $ocrService,
+        ServiceTranscriptReader $serviceTranscriptReader,
+        SongLyricIdentityCheck $songLyricIdentityCheck,
     ): bool {
         try {
             $ocrTexts = $this->resolveOcrTexts($section, $localSourcePath, $ocrService);
@@ -411,7 +420,7 @@ class MatchSongsFromTranscript extends ProcessingJob implements ShouldQueue
                 $section->saveQuietly();
             }
 
-            $this->applyMatch($section, $primary['song_id'], (string) $primary['matched_title'], $primary['confidence'], 'ocr');
+            $this->applyMatch($section, $primary['song_id'], (string) $primary['matched_title'], $primary['confidence'], 'ocr', $serviceTranscriptReader, $songLyricIdentityCheck, $lyricsMatchingService);
 
             return true;
         } catch (\Throwable $throwable) {
@@ -532,9 +541,12 @@ class MatchSongsFromTranscript extends ProcessingJob implements ShouldQueue
         int $songId,
         string $matchedTitle,
         float $confidence,
-        string $matchSource
+        string $matchSource,
+        ServiceTranscriptReader $serviceTranscriptReader,
+        SongLyricIdentityCheck $songLyricIdentityCheck,
+        SongLyricsMatchingService $songLyricsMatchingService,
     ): void {
-        DB::transaction(function () use ($section, $songId, $matchedTitle, $confidence, $matchSource): void {
+        DB::transaction(function () use ($section, $songId, $matchedTitle, $confidence, $matchSource, $serviceTranscriptReader, $songLyricIdentityCheck, $songLyricsMatchingService): void {
             $metadataArray = $section->metadata?->toArray() ?? [];
             $metadataArray['transcript_song_match'] = [
                 'song_id' => $songId,
@@ -559,7 +571,7 @@ class MatchSongsFromTranscript extends ProcessingJob implements ShouldQueue
             $check = null;
 
             if ($matchSource !== 'ocr') {
-                $check = $this->lyricIdentityCheck($section, $songId);
+                $check = $this->lyricIdentityCheck($section, $songId, $serviceTranscriptReader, $songLyricIdentityCheck);
                 $metadataArray['lyric_identity_check'] = $check;
 
                 if ($check['verdict'] === SongLyricIdentityCheck::CONTRADICTED) {
@@ -567,7 +579,15 @@ class MatchSongsFromTranscript extends ProcessingJob implements ShouldQueue
                 }
             }
 
-            $sources = $this->independentSources($section, $songId, $matchSource, $check);
+            $sources = $this->independentSources(
+                $section,
+                $songId,
+                $matchSource,
+                $check,
+                $songLyricsMatchingService,
+                $serviceTranscriptReader,
+                $songLyricIdentityCheck,
+            );
             $metadataArray['identity_sources'] = $sources;
 
             if ($matchSource !== 'ocr'
@@ -661,17 +681,24 @@ class MatchSongsFromTranscript extends ProcessingJob implements ShouldQueue
      * @param  array{verdict: string, bound_score?: array{coverage: float, word_pairs: int}}|null  $lyricCheck
      * @return list<'heard'|'sung'|'projected'|'planned'>
      */
-    private function independentSources(ServiceSection $section, int $songId, string $matchSource, ?array $lyricCheck): array
-    {
+    private function independentSources(
+        ServiceSection $section,
+        int $songId,
+        string $matchSource,
+        ?array $lyricCheck,
+        SongLyricsMatchingService $songLyricsMatchingService,
+        ServiceTranscriptReader $serviceTranscriptReader,
+        SongLyricIdentityCheck $songLyricIdentityCheck,
+    ): array {
         $sources = [];
         $hint = $section->metadata['song_title_hint'] ?? null;
 
         if (str_starts_with($matchSource, 'title_hint')
-            || (is_string($hint) && trim($hint) !== '' && app(SongLyricsMatchingService::class)->matchTitleHint($hint)['song_id'] === $songId)) {
+            || (is_string($hint) && trim($hint) !== '' && $songLyricsMatchingService->matchTitleHint($hint)['song_id'] === $songId)) {
             $sources[] = 'heard';
         }
 
-        $lyricCheck ??= $this->lyricIdentityCheck($section, $songId);
+        $lyricCheck ??= $this->lyricIdentityCheck($section, $songId, $serviceTranscriptReader, $songLyricIdentityCheck);
 
         if (($lyricCheck['bound_score']['word_pairs'] ?? 0) >= 2 && $lyricCheck['verdict'] !== SongLyricIdentityCheck::CONTRADICTED) {
             $sources[] = 'sung';
@@ -707,18 +734,20 @@ class MatchSongsFromTranscript extends ProcessingJob implements ShouldQueue
      *
      * @return array{verdict: string, bound_song_id: int, bound_score?: array{coverage: float, word_pairs: int}}
      */
-    private function lyricIdentityCheck(ServiceSection $section, int $songId): array
-    {
-        $this->serviceTranscript ??= [app(ServiceTranscriptReader::class)->tryRead($this->processingLog)];
+    private function lyricIdentityCheck(
+        ServiceSection $section,
+        int $songId,
+        ServiceTranscriptReader $serviceTranscriptReader,
+        SongLyricIdentityCheck $songLyricIdentityCheck,
+    ): array {
+        $this->serviceTranscript ??= [$serviceTranscriptReader->tryRead($this->processingLog)];
         $transcript = $this->serviceTranscript[0];
 
         if ($transcript === null) {
             return ['verdict' => 'unavailable', 'bound_song_id' => $songId];
         }
 
-        $check = $this->lyricIdentityCheck ?? app(SongLyricIdentityCheck::class);
-
-        return $check->assess($transcript, (float) $section->start_time, (float) $section->end_time, $songId);
+        return $songLyricIdentityCheck->assess($transcript, (float) $section->start_time, (float) $section->end_time, $songId);
     }
 
     private function overlapsSuspectTranscriptBlock(ServiceSection $section): bool

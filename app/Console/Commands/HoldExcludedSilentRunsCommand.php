@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace App\Console\Commands;
 
+use App\Actions\RecordSermonWithoutRecording;
 use App\Jobs\AnalyzeSegments;
 use App\Models\MediaProcessingLog;
 use App\Services\Processing\MediaProcessingRunTransitionService;
+use App\Services\Processing\ProcessingNotificationRouter;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 use Throwable;
@@ -31,8 +33,11 @@ class HoldExcludedSilentRunsCommand extends Command
 
     protected $description = 'Hold for review the archive recordings that were excluded as silent';
 
-    public function handle(MediaProcessingRunTransitionService $transitions): int
-    {
+    public function handle(
+        MediaProcessingRunTransitionService $transitions,
+        RecordSermonWithoutRecording $sermonRecords,
+        ProcessingNotificationRouter $notifications,
+    ): int {
         $apply = (bool) $this->option('apply');
         $totals = ['hold' => 0, 'closed by a person' => 0, 'replaced' => 0, 'not finished' => 0, 'no import operation' => 0, 'failed' => 0];
 
@@ -43,12 +48,12 @@ class HoldExcludedSilentRunsCommand extends Command
 
         foreach ($runIds as $runId) {
             try {
-                [$outcome, $run] = DB::transaction(function () use ($runId, $apply, $transitions): array {
+                [$outcome, $run] = DB::transaction(function () use ($runId, $apply, $transitions, $sermonRecords, $notifications): array {
                     $run = MediaProcessingLog::query()->whereKey($runId)->lockForUpdate()->firstOrFail();
                     $outcome = $this->outcomeFor($run);
 
                     if ($apply && $outcome === 'hold') {
-                        $this->hold($run, $transitions);
+                        $this->hold($run, $transitions, $sermonRecords, $notifications);
                     }
 
                     return [$outcome, $run];
@@ -98,13 +103,17 @@ class HoldExcludedSilentRunsCommand extends Command
         };
     }
 
-    private function hold(MediaProcessingLog $run, MediaProcessingRunTransitionService $transitions): void
-    {
+    private function hold(
+        MediaProcessingLog $run,
+        MediaProcessingRunTransitionService $transitions,
+        RecordSermonWithoutRecording $sermonRecords,
+        ProcessingNotificationRouter $notifications,
+    ): void {
         $evidence = $run->exclusionEvidence() ?? [];
 
         $run->rescindExclusion(self::NOTE);
         $run->update(['completed_at' => null]);
 
-        (new AnalyzeSegments($run))->holdAsSilent($evidence, $transitions, copyIsKept: false);
+        (new AnalyzeSegments($run))->holdAsSilent($evidence, $transitions, $sermonRecords, $notifications, copyIsKept: false);
     }
 }

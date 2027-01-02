@@ -524,7 +524,8 @@ class TranscribeFullServiceTest extends TestCase
         ?ServiceTranscriptRecovery $recovery = null,
         bool $resuming = false,
     ): void {
-        (new TranscribeFullService($log, $resuming))->handle(
+        $this->handleJob(
+            new TranscribeFullService($log, $resuming),
             app(StorageAdapterHelper::class),
             app(ServiceTranscriptionInterface::class),
             app(TranscriptPromptEchoDetector::class),

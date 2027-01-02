@@ -66,7 +66,7 @@ class HoldExcludedSilentRunsCommandTest extends TestCase
             'threshold_metadata' => ['method' => 'not_applicable', 'threshold' => 0.0],
             'silence_evidence' => Arr::only(self::EVIDENCE, ['frame_count', 'rms_log_path']),
         ]);
-        (new AnalyzeSegments($new))->handle($analysis);
+        $this->handleJob(new AnalyzeSegments($new), $analysis);
 
         $this->artisan('historic-import:hold-excluded-silent', ['--apply' => true])
             ->expectsOutputToContain('Held for review: 1')

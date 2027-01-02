@@ -82,7 +82,7 @@ class AnalyzeSegmentsBaselineTest extends TestCase
                 'threshold_metadata' => ['method' => 'adaptive', 'threshold' => -45.0],
             ]);
 
-        (new AnalyzeSegments($processingLog))->handle($mockService);
+        $this->handleJob(new AnalyzeSegments($processingLog), $mockService);
 
         $processingLog->refresh();
 
@@ -129,7 +129,7 @@ class AnalyzeSegmentsBaselineTest extends TestCase
                 'threshold_metadata' => ['method' => 'adaptive', 'threshold' => -45.0],
             ]);
 
-        (new AnalyzeSegments($processingLog))->handle($mockService);
+        $this->handleJob(new AnalyzeSegments($processingLog), $mockService);
 
         $processingLog->refresh();
 
@@ -159,7 +159,7 @@ class AnalyzeSegmentsBaselineTest extends TestCase
         $this->expectExceptionMessage('RMS analysis failed');
 
         try {
-            (new AnalyzeSegments($processingLog))->handle($mockService);
+            $this->handleJob(new AnalyzeSegments($processingLog), $mockService);
         } finally {
             $this->assertSame(
                 ProcessingStatus::Failed,
@@ -178,7 +178,7 @@ class AnalyzeSegmentsBaselineTest extends TestCase
         $mockService = Mockery::mock(VideoSegmentationService::class);
         $mockService->shouldNotReceive('analyzeSegments');
 
-        (new AnalyzeSegments($processingLog))->handle($mockService);
+        $this->handleJob(new AnalyzeSegments($processingLog), $mockService);
 
         $this->assertSame(
             ProcessingStatus::Skipped,

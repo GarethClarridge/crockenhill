@@ -64,7 +64,7 @@ class SilentSermonExportImportTest extends TestCase
             'threshold_metadata' => ['method' => 'not_applicable', 'threshold' => 0.0],
             'silence_evidence' => ['frame_count' => 21012, 'rms_log_path' => 'temp/rms.log'],
         ]);
-        (new AnalyzeSegments($run))->handle($analysis);
+        $this->handleJob(new AnalyzeSegments($run), $analysis);
         $run->refresh()->forceFill(['status' => ProcessingStatus::Completed])->save();
 
         $readiness = app(HistoricProcessingResultReadinessService::class)->audit($run->fresh());

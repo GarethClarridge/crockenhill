@@ -17,7 +17,7 @@ use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
 use Illuminate\Support\Facades\Log;
 
-class CleanupTemporaryFiles implements ShouldQueue
+class CleanupTemporaryFiles extends ProcessingJob implements ShouldQueue
 {
     use InteractsWithQueue, Queueable, SerializesModels;
 
@@ -48,11 +48,10 @@ class CleanupTemporaryFiles implements ShouldQueue
 
     public function handle(
         VideoStorageService $storageService,
-        ?MediaProcessingRunTransitionService $processingRunTransitions = null,
-        ?HistoricWorkingCopyReachability $workingCopyReachability = null,
+        MediaProcessingRunTransitionService $processingRunTransitions,
+        HistoricWorkingCopyReachability $workingCopyReachability,
+        ProcessingRunFailureHandler $processingRunFailureHandler,
     ): void {
-        $processingRunTransitions ??= app(MediaProcessingRunTransitionService::class);
-        $workingCopyReachability ??= app(HistoricWorkingCopyReachability::class);
 
         $processingLog = $this->processingLog->fresh();
         if (! $processingLog instanceof MediaProcessingLog) {
@@ -79,7 +78,7 @@ class CleanupTemporaryFiles implements ShouldQueue
 
             $unsettledWork = $workingCopyReachability->unsettledWork($this->processingLog);
             if ($unsettledWork !== null) {
-                $this->refuseCleanup($unsettledWork);
+                $this->refuseCleanup($unsettledWork, $processingRunFailureHandler);
 
                 return;
             }
@@ -184,8 +183,10 @@ class CleanupTemporaryFiles implements ShouldQueue
      *
      * @param  array{description:string,terminal:bool}  $unsettledWork
      */
-    private function refuseCleanup(array $unsettledWork): void
-    {
+    private function refuseCleanup(
+        array $unsettledWork,
+        ProcessingRunFailureHandler $processingRunFailureHandler,
+    ): void {
         $canDefer = ! $unsettledWork['terminal']
             && $this->historicDeferrals < self::MAX_HISTORIC_DEFERRALS;
 
@@ -203,7 +204,7 @@ class CleanupTemporaryFiles implements ShouldQueue
             return;
         }
 
-        app(ProcessingRunFailureHandler::class)->handle(
+        $processingRunFailureHandler->handle(
             $this->processingLog->processing_id,
             new ProcessingException("Refused to clean up temporary files: media work never settled ({$unsettledWork['description']})."),
             ProcessingRunFailureHandler::profileForPipeline($this->processingLog->processingPipelineProfile()),

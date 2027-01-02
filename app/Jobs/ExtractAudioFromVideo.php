@@ -11,7 +11,6 @@ use App\Services\Media\SourceMediaDuration;
 use App\Services\Media\Video\VideoExtractionService;
 use App\Services\Processing\MediaProcessingRunTransitionService;
 use App\Services\Processing\SermonProcessingStepTransitions;
-use App\Traits\ChecksCancellation;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -27,9 +26,9 @@ use Illuminate\Support\Facades\Storage;
  * Extracts audio optimized for transcription from video files.
  * Uses VideoExtractionService (same as livestream processing) for S3-aware extraction.
  */
-class ExtractAudioFromVideo implements ShouldQueue
+class ExtractAudioFromVideo extends ProcessingJob implements ShouldQueue
 {
-    use ChecksCancellation, Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
+    use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
 
     public function __construct(
         private MediaProcessingLog $processingLog
@@ -37,13 +36,16 @@ class ExtractAudioFromVideo implements ShouldQueue
 
     public function handle(
         VideoExtractionService $videoExtractor,
-        ?MediaProcessingRunTransitionService $processingRunTransitions = null,
-        ?SermonProcessingStepTransitions $processingStepTransitions = null,
+        MediaProcessingRunTransitionService $processingRunTransitions,
+        SermonProcessingStepTransitions $processingStepTransitions,
+        SourceMediaDuration $sourceMediaDuration,
     ): void {
-        $processingRunTransitions ??= app(MediaProcessingRunTransitionService::class);
-        $processingStepTransitions ??= app(SermonProcessingStepTransitions::class);
 
-        if ($this->abortIfCancelled('ExtractAudioFromVideo')) {
+        if ($this->refreshAndCheckCancellation($this->processingLog)) {
+            Log::info('ExtractAudioFromVideo job skipped: processing cancelled', [
+                'processing_id' => $this->processingLog->processing_id,
+            ]);
+
             if ($this->processingLog->isCancelled()) {
                 $processingStepTransitions->markAsSkipped(
                     $this->processingLog->processing_id,
@@ -89,7 +91,7 @@ class ExtractAudioFromVideo implements ShouldQueue
             }
 
             // Get video duration using FFprobe
-            $duration = $this->getVideoDuration($videoPath);
+            $duration = $this->getVideoDuration($videoPath, $sourceMediaDuration);
 
             // Create a full-video segment (extract all audio from start to end)
             // This makes direct video processing work exactly like livestream sermon extraction
@@ -168,14 +170,16 @@ class ExtractAudioFromVideo implements ShouldQueue
      * none (a WebM written without an index). An unmeasurable video fails: the full-video segment
      * needs an end, and the 1-hour default it once took cut or overran the audio silently.
      */
-    private function getVideoDuration(string $videoPath): float
+    private function getVideoDuration(string $videoPath, SourceMediaDuration $sourceMediaDuration): float
     {
-        return app(SourceMediaDuration::class)->seconds($videoPath)
+        return $sourceMediaDuration->seconds($videoPath)
             ?? throw new \RuntimeException("Could not measure the video's duration: {$videoPath}");
     }
 
-    public function failed(\Throwable $exception): void
+    protected function onJobFailure(\Throwable $exception): void
     {
+        $this->initializeStepLogging($this->processingLog->processing_id);
+
         $processingLog = $this->processingLog->fresh();
         $processingStepTransitions = app(SermonProcessingStepTransitions::class);
 

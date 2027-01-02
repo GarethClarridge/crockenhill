@@ -121,7 +121,7 @@ class AssessSermonVideoQualityTest extends TestCase
         $this->expectException(\RuntimeException::class);
         $this->expectExceptionMessage($reason);
         try {
-            (new AssessSermonVideoQuality($log))->handle($service, $this->createStub(FrameExtractionService::class), $this->createStub(SermonExposurePolicy::class), new MediaDiskReachability);
+            $this->handleJob(new AssessSermonVideoQuality($log), $service, $this->createStub(FrameExtractionService::class), $this->createStub(SermonExposurePolicy::class), new MediaDiskReachability);
         } finally {
             $this->assertSame($reason, $log->refresh()->videoQualityMetadata()['reason']);
             $this->assertSame('unassessed', $log->videoQualityMetadata()['status']);
@@ -155,7 +155,7 @@ class AssessSermonVideoQualityTest extends TestCase
             return ['result' => $this->approvedResult(), 'localVideoPath' => null];
         });
 
-        (new AssessSermonVideoQuality($log))->handle($service, $this->createStub(FrameExtractionService::class), $this->createStub(SermonExposurePolicy::class), new MediaDiskReachability);
+        $this->handleJob(new AssessSermonVideoQuality($log), $service, $this->createStub(FrameExtractionService::class), $this->createStub(SermonExposurePolicy::class), new MediaDiskReachability);
 
         $this->assertSame('fresh paired cut', $observed);
         $this->assertSame('historic_staging', $log->refresh()->videoQualityMetadata()['asset_disk'] ?? null);
@@ -202,7 +202,7 @@ class AssessSermonVideoQualityTest extends TestCase
             ->method('cleanupDownloadedVideo')
             ->with('/tmp/assess-owning-run.mp4');
 
-        (new AssessSermonVideoQuality(sermonId: $sermon->id))->handle($service, $frameExtractionService, $exposurePolicy, new MediaDiskReachability);
+        $this->handleJob(new AssessSermonVideoQuality(sermonId: $sermon->id), $service, $frameExtractionService, $exposurePolicy, new MediaDiskReachability);
 
         $owningRun->refresh();
 
@@ -227,7 +227,8 @@ class AssessSermonVideoQualityTest extends TestCase
             'localVideoPath' => null,
         ]);
 
-        (new AssessSermonVideoQuality(sermonId: $sermon->id))->handle(
+        $this->handleJob(
+            new AssessSermonVideoQuality(sermonId: $sermon->id),
             $service,
             $this->createStub(FrameExtractionService::class),
             $this->createStub(SermonExposurePolicy::class),
@@ -265,7 +266,7 @@ class AssessSermonVideoQualityTest extends TestCase
         $frameExtractionService = $this->createStub(FrameExtractionService::class);
         $exposurePolicy = $this->createStub(SermonExposurePolicy::class);
 
-        (new AssessSermonVideoQuality($log))->handle($service, $frameExtractionService, $exposurePolicy, new MediaDiskReachability);
+        $this->handleJob(new AssessSermonVideoQuality($log), $service, $frameExtractionService, $exposurePolicy, new MediaDiskReachability);
 
         $sermon->refresh();
         $log->refresh();
@@ -289,7 +290,7 @@ class AssessSermonVideoQualityTest extends TestCase
         $frameExtractionService = $this->createStub(FrameExtractionService::class);
         $exposurePolicy = $this->createStub(SermonExposurePolicy::class);
 
-        (new AssessSermonVideoQuality(sermonId: $sermon->id))->handle($service, $frameExtractionService, $exposurePolicy, new MediaDiskReachability);
+        $this->handleJob(new AssessSermonVideoQuality(sermonId: $sermon->id), $service, $frameExtractionService, $exposurePolicy, new MediaDiskReachability);
 
         $sermon->refresh();
 
@@ -321,7 +322,8 @@ class AssessSermonVideoQualityTest extends TestCase
                 'localVideoPath' => null,
             ]);
 
-        (new AssessSermonVideoQuality(sermonId: $sermon->id))->handle(
+        $this->handleJob(
+            new AssessSermonVideoQuality(sermonId: $sermon->id),
             $service,
             $this->createStub(FrameExtractionService::class),
             $this->createStub(SermonExposurePolicy::class),
@@ -353,7 +355,8 @@ class AssessSermonVideoQualityTest extends TestCase
                 'localVideoPath' => null,
             ]);
 
-        (new AssessSermonVideoQuality(sermonId: $sermon->id))->handle(
+        $this->handleJob(
+            new AssessSermonVideoQuality(sermonId: $sermon->id),
             $service,
             $this->createStub(FrameExtractionService::class),
             $this->createStub(SermonExposurePolicy::class),
@@ -383,7 +386,8 @@ class AssessSermonVideoQualityTest extends TestCase
 
         $this->expectException(\RuntimeException::class);
         $this->expectExceptionMessage('recorded_video_output_missing');
-        (new AssessSermonVideoQuality(sermonId: $sermon->id))->handle(
+        $this->handleJob(
+            new AssessSermonVideoQuality(sermonId: $sermon->id),
             $service,
             $this->createStub(FrameExtractionService::class),
             $this->createStub(SermonExposurePolicy::class),
@@ -409,7 +413,8 @@ class AssessSermonVideoQualityTest extends TestCase
 
         $this->expectException(\RuntimeException::class);
         $this->expectExceptionMessage('recorded_video_output_missing');
-        (new AssessSermonVideoQuality(sermonId: $sermon->id))->handle(
+        $this->handleJob(
+            new AssessSermonVideoQuality(sermonId: $sermon->id),
             $this->createStub(SermonVideoQualityAssessmentService::class),
             $this->createStub(FrameExtractionService::class),
             $this->createStub(SermonExposurePolicy::class),
@@ -437,7 +442,8 @@ class AssessSermonVideoQualityTest extends TestCase
 
         $this->expectException(\RuntimeException::class);
         $this->expectExceptionMessage('recorded_video_file_missing');
-        (new AssessSermonVideoQuality(sermonId: $sermon->id))->handle(
+        $this->handleJob(
+            new AssessSermonVideoQuality(sermonId: $sermon->id),
             $service,
             $this->createStub(FrameExtractionService::class),
             $this->createStub(SermonExposurePolicy::class),
@@ -464,7 +470,8 @@ class AssessSermonVideoQualityTest extends TestCase
 
         $this->expectException(\RuntimeException::class);
         $this->expectExceptionMessage('recorded_video_file_missing');
-        (new AssessSermonVideoQuality(sermonId: $sermon->id))->handle(
+        $this->handleJob(
+            new AssessSermonVideoQuality(sermonId: $sermon->id),
             $service,
             $this->createStub(FrameExtractionService::class),
             $this->createStub(SermonExposurePolicy::class),

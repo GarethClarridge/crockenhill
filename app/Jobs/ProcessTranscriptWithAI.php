@@ -52,8 +52,17 @@ class ProcessTranscriptWithAI extends ProcessingJob implements ShouldQueue
     /**
      * Execute the job.
      */
-    public function handle(SermonAnalysisInterface $analysisService, SermonRepository $sermonRepository): void
-    {
+    public function handle(
+        SermonAnalysisInterface $analysisService,
+        SermonRepository $sermonRepository,
+        QueueScriptureEnrichment $queueScriptureEnrichment,
+        FlagPublishedReferenceContradictsSermon $flagPublishedReferenceContradictsSermon,
+        SermonSlugGenerator $sermonSlugGenerator,
+        TranscriptStorageService $transcriptStorageService,
+        HoldSermonsSharingAudio $holdSermonsSharingAudio,
+        HoldSermonFiledUnderAPassageNotHeard $holdSermonFiledUnderAPassageNotHeard,
+        SermonSeriesCorroboration $sermonSeriesCorroboration,
+    ): void {
         try {
             Log::info('Starting AI transcript processing', [
                 'processing_id' => $this->processingLog->processing_id,
@@ -75,7 +84,7 @@ class ProcessTranscriptWithAI extends ProcessingJob implements ShouldQueue
                 throw new \Exception('No transcript path available');
             }
 
-            $transcript = $this->loadTranscriptFromStorage($transcriptPath);
+            $transcript = $this->loadTranscriptFromStorage($transcriptPath, $transcriptStorageService);
             if (empty($transcript)) {
                 throw new \Exception('Transcript file is empty or unreadable');
             }
@@ -151,7 +160,7 @@ class ProcessTranscriptWithAI extends ProcessingJob implements ShouldQueue
                 // A sermon that was already there before this run has a dated URL in the
                 // world (a re-cut of a public sermon, Q3): it keeps it.
                 if (! $this->isRecut($sermon)) {
-                    $this->applyAiSlug($sermon, $analysis->title, $updateData);
+                    $this->applyAiSlug($sermon, $analysis->title, $updateData, $sermonSlugGenerator);
                 }
             }
 
@@ -173,6 +182,7 @@ class ProcessTranscriptWithAI extends ProcessingJob implements ShouldQueue
                     $analysis->series,
                     $analysisReference ?? $sermon->reference,
                     $updateData,
+                    $sermonSeriesCorroboration,
                 );
             }
 
@@ -199,9 +209,9 @@ class ProcessTranscriptWithAI extends ProcessingJob implements ShouldQueue
             $sermon->update($updateData);
 
             // Dispatch scripture enrichment asynchronously after reference is persisted
-            app(QueueScriptureEnrichment::class)->dispatch($sermon->fresh() ?? $sermon);
-            app(FlagPublishedReferenceContradictsSermon::class)($this->processingLog->fresh() ?? $this->processingLog);
-            $this->holdSuspectRecording($sermon->fresh() ?? $sermon, $analysis->reference, $transcript);
+            $queueScriptureEnrichment->dispatch($sermon->fresh() ?? $sermon);
+            $flagPublishedReferenceContradictsSermon($this->processingLog->fresh() ?? $this->processingLog);
+            $this->holdSuspectRecording($sermon->fresh() ?? $sermon, $analysis->reference, $transcript, $holdSermonsSharingAudio, $holdSermonFiledUnderAPassageNotHeard);
 
             // Update processing log and mark step as complete
             $this->updateProcessingRunStep($this->processingLog, 'ai_analysis_completed');
@@ -231,7 +241,7 @@ class ProcessTranscriptWithAI extends ProcessingJob implements ShouldQueue
             }
 
             // Try fallback
-            $fallbackAnalysis = $this->createFallbackAnalysis();
+            $fallbackAnalysis = $this->createFallbackAnalysis($transcriptStorageService);
             if ($fallbackAnalysis) {
                 // Marked with the fallback it describes, so a crash below cannot leave it
                 // looking like a real analysis of this text.
@@ -261,7 +271,7 @@ class ProcessTranscriptWithAI extends ProcessingJob implements ShouldQueue
                         && $sermon->titleMayBeReplacedByAnalysis()
                         && ! $this->looksLikeFilename($fallbackAnalysis->title)
                     ) {
-                        $this->applyAiSlug($sermon, $fallbackAnalysis->title, $updateData);
+                        $this->applyAiSlug($sermon, $fallbackAnalysis->title, $updateData, $sermonSlugGenerator);
                         $updateData['title'] = $fallbackAnalysis->title;
                         $updateData['title_provenance'] = SermonTitleProvenance::Generated;
                     }
@@ -285,9 +295,9 @@ class ProcessTranscriptWithAI extends ProcessingJob implements ShouldQueue
                     $sermon->update($updateData);
 
                     // Dispatch scripture enrichment for the fallback reference too
-                    app(QueueScriptureEnrichment::class)->dispatch($sermon->fresh() ?? $sermon);
-                    app(FlagPublishedReferenceContradictsSermon::class)($this->processingLog->fresh() ?? $this->processingLog);
-                    $this->holdSuspectRecording($sermon->fresh() ?? $sermon, null, '');
+                    $queueScriptureEnrichment->dispatch($sermon->fresh() ?? $sermon);
+                    $flagPublishedReferenceContradictsSermon($this->processingLog->fresh() ?? $this->processingLog);
+                    $this->holdSuspectRecording($sermon->fresh() ?? $sermon, null, '', $holdSermonsSharingAudio, $holdSermonFiledUnderAPassageNotHeard);
                 }
 
                 $this->updateProcessingRunStep($this->processingLog, 'ai_analysis_fallback');
@@ -306,10 +316,15 @@ class ProcessTranscriptWithAI extends ProcessingJob implements ShouldQueue
      * The audio check needs no analysis, so it runs on the degraded path too. The passage check
      * needs the analysis's own reference, which was derived from the transcript alone.
      */
-    private function holdSuspectRecording(Sermon $sermon, ?string $heardReference, string $transcript): void
-    {
+    private function holdSuspectRecording(
+        Sermon $sermon,
+        ?string $heardReference,
+        string $transcript,
+        HoldSermonsSharingAudio $holdSermonsSharingAudio,
+        HoldSermonFiledUnderAPassageNotHeard $holdSermonFiledUnderAPassageNotHeard,
+    ): void {
         try {
-            app(HoldSermonsSharingAudio::class)($sermon);
+            $holdSermonsSharingAudio($sermon);
         } catch (\Throwable $e) {
             Log::warning('Shared-audio check failed; the sermon is unchanged', [
                 'processing_id' => $this->processingLog->processing_id,
@@ -323,7 +338,7 @@ class ProcessTranscriptWithAI extends ProcessingJob implements ShouldQueue
         }
 
         try {
-            app(HoldSermonFiledUnderAPassageNotHeard::class)($sermon->fresh() ?? $sermon, $heardReference, $transcript);
+            $holdSermonFiledUnderAPassageNotHeard($sermon->fresh() ?? $sermon, $heardReference, $transcript);
         } catch (\Throwable $e) {
             Log::warning('Filed-passage check failed; the sermon is unchanged', [
                 'processing_id' => $this->processingLog->processing_id,
@@ -353,7 +368,7 @@ class ProcessTranscriptWithAI extends ProcessingJob implements ShouldQueue
             && OpenAiTransientFailure::isTransientInChain($exception);
     }
 
-    private function createFallbackAnalysis(): ?SermonAnalysis
+    private function createFallbackAnalysis(TranscriptStorageService $transcriptStorageService): ?SermonAnalysis
     {
         try {
             $fallbackTitle = $this->generateFallbackTitle();
@@ -361,7 +376,7 @@ class ProcessTranscriptWithAI extends ProcessingJob implements ShouldQueue
 
             // Only try to read transcript if path exists
             if ($this->processingLog->transcript_file_path) {
-                $transcript = $this->loadTranscriptFromStorage($this->processingLog->transcript_file_path);
+                $transcript = $this->loadTranscriptFromStorage($this->processingLog->transcript_file_path, $transcriptStorageService);
             }
 
             return SermonAnalysis::create(
@@ -386,9 +401,11 @@ class ProcessTranscriptWithAI extends ProcessingJob implements ShouldQueue
      * checked directly or a re-analysis of an already-completed run finds
      * nothing and wrongly degrades again.
      */
-    private function loadTranscriptFromStorage(string $transcriptPath): ?string
-    {
-        return app(TranscriptStorageService::class)->readRecordedTranscript(
+    private function loadTranscriptFromStorage(
+        string $transcriptPath,
+        TranscriptStorageService $transcriptStorageService,
+    ): ?string {
+        return $transcriptStorageService->readRecordedTranscript(
             $transcriptPath,
             $this->processingLog->sermon?->asset_disk,
             $this->processingLog->recordedTranscriptHash(),
@@ -431,10 +448,12 @@ class ProcessTranscriptWithAI extends ProcessingJob implements ShouldQueue
      *
      * @param  array<string, mixed>  $updateData
      */
-    private function applyAiSlug(Sermon $sermon, string $aiTitle, array &$updateData): void
-    {
-        $slugGenerator = app(SermonSlugGenerator::class);
-
+    private function applyAiSlug(
+        Sermon $sermon,
+        string $aiTitle,
+        array &$updateData,
+        SermonSlugGenerator $slugGenerator,
+    ): void {
         if (! $slugGenerator->isDerivedFrom($sermon->slug, $sermon->title)) {
             Log::info('Preserving hand-curated sermon slug despite AI title update', [
                 'processing_id' => $this->processingLog->processing_id,
@@ -483,9 +502,10 @@ class ProcessTranscriptWithAI extends ProcessingJob implements ShouldQueue
         ?string $series,
         ?string $reference,
         array &$updateData,
+        SermonSeriesCorroboration $sermonSeriesCorroboration,
     ): void {
         if ($series === null
-            || app(SermonSeriesCorroboration::class)->corroborates($series, $reference)) {
+            || $sermonSeriesCorroboration->corroborates($series, $reference)) {
             $updateData['series'] = $series;
 
             return;

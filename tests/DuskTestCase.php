@@ -12,10 +12,12 @@ use Illuminate\Support\Facades\Cache;
 use Laravel\Dusk\TestCase as BaseTestCase;
 use PHPUnit\Framework\Attributes\BeforeClass;
 use Tests\Feature\Config\CacheQueueRedisIsolationTest;
+use Tests\Support\RunsJobs;
 
 abstract class DuskTestCase extends BaseTestCase
 {
     use CreatesApplication;
+    use RunsJobs;
 
     /**
      * Flush the cache used by the Dusk-served Laravel app.

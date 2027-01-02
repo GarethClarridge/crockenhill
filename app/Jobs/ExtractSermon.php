@@ -71,6 +71,15 @@ class ExtractSermon extends ProcessingJob implements ShouldQueue
         StorageAdapterHelper $storageHelper,
         SermonExtractionPlanResolver $planResolver,
         ExtractedMediaDurationProbe $durationProbe,
+        PrepareOutputEdgeEvidence $prepareOutputEdgeEvidence,
+        EnsembleReviewGate $ensembleReviewGate,
+        RequiredMediaOutputs $requiredMediaOutputs,
+        TrimPlannedSermon $trimPlannedSermon,
+        PublicSermonProtection $publicSermonProtection,
+        FlagSermonRecutShortening $flagSermonRecutShortening,
+        BetterSermonRecording $betterSermonRecording,
+        ProcessingRunOrchestrator $processingRunOrchestrator,
+        ProcessingNotificationRouter $processingNotificationRouter,
     ): void {
         try {
             $processingLog = $this->processingLog->fresh();
@@ -96,28 +105,28 @@ class ExtractSermon extends ProcessingJob implements ShouldQueue
             // Update status to show sermon extraction is starting
             $this->markProcessingRunAsProcessing($this->processingLog, 'extraction');
 
-            app(PrepareOutputEdgeEvidence::class)->renewJoinCheck($this->processingLog);
+            $prepareOutputEdgeEvidence->renewJoinCheck($this->processingLog);
             $this->processingLog->refresh();
 
             // Recorded before the plan is made, so a run parked here shows the questions its composition asks.
             $planResolver->persistComposition($this->processingLog);
             $extractionPlan = $planResolver->resolve($this->processingLog);
-            if (app(EnsembleReviewGate::class)->requiresReview($this->processingLog, $extractionPlan['segments'])) {
+            if ($ensembleReviewGate->requiresReview($this->processingLog, $extractionPlan['segments'])) {
                 $reason = 'Service structure ensemble evidence needs review before any sermon extraction or no-sermon conclusion.';
                 $this->markProcessingRunForManualReview($this->processingLog, 'service_structure_ensemble_review', $reason);
                 $this->processingLog->refresh();
-                $this->notifyManualReviewRequired($reason, []);
+                $this->notifyManualReviewRequired($reason, [], $processingNotificationRouter);
                 $this->keepSectionCandidatePreparation();
                 $this->logStepSkipped(ChurchServiceProcessingTimeline::EXTRACT_SERMON, $reason);
 
                 return;
             }
 
-            if ($this->concludeWithoutSermon()) {
+            if ($this->concludeWithoutSermon($processingRunOrchestrator)) {
                 return;
             }
 
-            $extractionPlan = $this->guardAutoExtractionPolicy($extractionPlan);
+            $extractionPlan = $this->guardAutoExtractionPolicy($extractionPlan, $processingNotificationRouter);
 
             if ($extractionPlan === null) {
                 $this->logStepSkipped(ChurchServiceProcessingTimeline::EXTRACT_SERMON, 'Awaiting manual sermon review');
@@ -127,8 +136,8 @@ class ExtractSermon extends ProcessingJob implements ShouldQueue
 
             // A service with no moving picture is cut as its MP3 alone (decided from the
             // source's probed capabilities); a recording in parts is cut at its joins.
-            $withVideo = app(RequiredMediaOutputs::class)->requiresMainVideo($this->processingLog);
-            ['segments' => $extractionPlan['segments'], 'audio_segments' => $audioSegments] = app(TrimPlannedSermon::class)(
+            $withVideo = $requiredMediaOutputs->requiresMainVideo($this->processingLog);
+            ['segments' => $extractionPlan['segments'], 'audio_segments' => $audioSegments] = $trimPlannedSermon(
                 $this->processingLog, $extractionPlan['segments'], $extractionPlan['audio_segments'] ?? null, $withVideo, UnresolvedIntervals::recorded($extractionPlan['metadata']['unresolved_intervals'] ?? []));
 
             $firstSegment = $extractionPlan['segments'][0] ?? null;
@@ -139,14 +148,14 @@ class ExtractSermon extends ProcessingJob implements ShouldQueue
             $plannedDuration = $this->totalPlannedDuration($extractionPlan['segments']);
             $this->recordExtractionPlanAudit($extractionPlan);
 
-            if (app(PublicSermonProtection::class)->hold($this->processingLog)) {
+            if ($publicSermonProtection->hold($this->processingLog)) {
                 $this->chained = [];
                 $this->logStepSkipped(ChurchServiceProcessingTimeline::EXTRACT_SERMON, 'Awaiting a choice: the service already has a sermon from another recording');
 
                 return;
             }
 
-            if ($this->concludeWithAdoptedSermon($plannedDuration)) {
+            if ($this->concludeWithAdoptedSermon($plannedDuration, $betterSermonRecording, $processingRunOrchestrator)) {
                 return;
             }
 
@@ -160,7 +169,7 @@ class ExtractSermon extends ProcessingJob implements ShouldQueue
             ]);
 
             // Measured before anything is written: a re-cut must never be compared with itself.
-            $incumbentRecording = app(FlagSermonRecutShortening::class)->measureIncumbent($this->processingLog);
+            $incumbentRecording = $flagSermonRecutShortening->measureIncumbent($this->processingLog);
 
             $tempDisk = config()->string('media-processing.storage.temp_disk', 'local');
             $isS3TempDisk = $this->isS3Disk($tempDisk);
@@ -280,7 +289,7 @@ class ExtractSermon extends ProcessingJob implements ShouldQueue
             (new FlagSermonAudioPartUntreated)($this->processingLog, $audioMedia);
             (new FlagSermonAudioLoudnessMissed)($this->processingLog, $audioMedia);
             (new FlagSermonAudioSpeechNearNoise)($this->processingLog, $audioMedia);
-            $shortening = app(FlagSermonRecutShortening::class)($this->processingLog, $audioDuration ?? $observedDuration, $incumbentRecording, $audioSegments ?? $extractionPlan['segments']);
+            $shortening = $flagSermonRecutShortening($this->processingLog, $audioDuration ?? $observedDuration, $incumbentRecording, $audioSegments ?? $extractionPlan['segments']);
 
             /**
              * Read before the update: the trim block about to be overwritten is
@@ -347,7 +356,7 @@ class ExtractSermon extends ProcessingJob implements ShouldQueue
             );
 
             if (($shortening['held'] ?? false) === true) {
-                $this->parkForRecutShortening($shortening);
+                $this->parkForRecutShortening($shortening, $processingNotificationRouter);
             }
 
             // Job chain will automatically proceed to next job
@@ -464,7 +473,7 @@ class ExtractSermon extends ProcessingJob implements ShouldQueue
      * assertion that sits beside a detected sermon section, so an assertion
      * reaching here is one nothing in the run contradicts.
      */
-    private function concludeWithoutSermon(): bool
+    private function concludeWithoutSermon(ProcessingRunOrchestrator $processingRunOrchestrator): bool
     {
         $absence = $this->processingLog->assertedSermonAbsence();
 
@@ -487,7 +496,7 @@ class ExtractSermon extends ProcessingJob implements ShouldQueue
         // dispatches the ones that still apply in their place.
         $this->chained = [];
 
-        app(ProcessingRunOrchestrator::class)->concludeWithoutOwnSermon($this->processingLog);
+        $processingRunOrchestrator->concludeWithoutOwnSermon($this->processingLog);
 
         return true;
     }
@@ -498,9 +507,11 @@ class ExtractSermon extends ProcessingJob implements ShouldQueue
      * and the run keeps no sermon of its own, so no later step can write this recording's
      * transcript, title or video onto the better one's sermon; its song clips still go on.
      */
-    private function concludeWithAdoptedSermon(float $plannedDuration): bool
-    {
-        $recordings = app(BetterSermonRecording::class);
+    private function concludeWithAdoptedSermon(
+        float $plannedDuration,
+        BetterSermonRecording $recordings,
+        ProcessingRunOrchestrator $processingRunOrchestrator,
+    ): bool {
         $adopted = $recordings->holderFor($this->processingLog, $plannedDuration);
 
         if ($adopted === null) {
@@ -519,7 +530,7 @@ class ExtractSermon extends ProcessingJob implements ShouldQueue
         ]);
 
         $this->chained = [];
-        app(ProcessingRunOrchestrator::class)->concludeWithoutOwnSermon($this->processingLog);
+        $processingRunOrchestrator->concludeWithoutOwnSermon($this->processingLog);
 
         return true;
     }
@@ -594,7 +605,8 @@ class ExtractSermon extends ProcessingJob implements ShouldQueue
      * }|null
      */
     private function guardAutoExtractionPolicy(
-        array $extractionPlan
+        array $extractionPlan,
+        ProcessingNotificationRouter $processingNotificationRouter,
     ): ?array {
         $this->recordSermonBoundaryEvidence($extractionPlan);
 
@@ -610,7 +622,7 @@ class ExtractSermon extends ProcessingJob implements ShouldQueue
             return null;
         }
         if (($extractionPlan['metadata']['reason'] ?? null) === 'sermon_section_content_held') {
-            $this->parkForHeldSermon($extractionPlan['metadata']['held_sermon_section_ids'] ?? []);
+            $this->parkForHeldSermon($extractionPlan['metadata']['held_sermon_section_ids'] ?? [], $processingNotificationRouter);
 
             return null;
         }
@@ -621,7 +633,7 @@ class ExtractSermon extends ProcessingJob implements ShouldQueue
             ['message' => $reason, 'blockers' => $blockers] = SermonHoldBlockers::fromPlan($extractionPlan['metadata'], count($extractionPlan['segments']));
             $this->processingRunTransitions()->markForManualReview($this->processingLog, 'sermon_composition_review', $reason, blockers: $blockers);
             $this->processingLog->refresh();
-            $this->notifyManualReviewRequired($reason, []);
+            $this->notifyManualReviewRequired($reason, [], $processingNotificationRouter);
             $this->keepSectionCandidatePreparation();
 
             return null;
@@ -752,8 +764,10 @@ class ExtractSermon extends ProcessingJob implements ShouldQueue
      *
      * @param  array{old_duration_seconds: float|null, lost_seconds: float|null}  $shortening
      */
-    private function parkForRecutShortening(array $shortening): void
-    {
+    private function parkForRecutShortening(
+        array $shortening,
+        ProcessingNotificationRouter $processingNotificationRouter,
+    ): void {
         $reasonMessage = $shortening['old_duration_seconds'] === null
             ? 'The published recording could not be measured, so the re-cut is held before it replaces it. Compare the two, then confirm the sermon section to publish the re-cut.'
             : sprintf(
@@ -764,7 +778,7 @@ class ExtractSermon extends ProcessingJob implements ShouldQueue
 
         $this->markProcessingRunForManualReview($this->processingLog, FlagSermonRecutShortening::FLAG, $reasonMessage);
         $this->processingLog->refresh();
-        $this->notifyManualReviewRequired($reasonMessage, []);
+        $this->notifyManualReviewRequired($reasonMessage, [], $processingNotificationRouter);
         $this->keepSectionCandidatePreparation();
     }
 
@@ -784,15 +798,17 @@ class ExtractSermon extends ProcessingJob implements ShouldQueue
      * are offered for confirmation, since confirming one would be that same guess.
      * The repair is a re-cut of the named section once its span is checked.
      */
-    private function parkForHeldSermon(mixed $heldSectionIds): void
-    {
+    private function parkForHeldSermon(
+        mixed $heldSectionIds,
+        ProcessingNotificationRouter $processingNotificationRouter,
+    ): void {
         $sectionIds = is_array($heldSectionIds) ? array_values(array_filter($heldSectionIds, 'is_int')) : [];
         $suggestion = implode(' or ', array_map(static fn (int $id): string => "--held-section={$id}", $sectionIds));
         $reasonMessage = "The sermon section is under a content hold, so no span was cut. Once its span is checked, re-cut it with `sermons:re-extract {$this->processingLog->processing_id} {$suggestion}`; the hold stays.";
 
         $this->markProcessingRunForManualReview($this->processingLog, 'sermon_section_content_held', $reasonMessage);
         $this->processingLog->refresh();
-        $this->notifyManualReviewRequired($reasonMessage, []);
+        $this->notifyManualReviewRequired($reasonMessage, [], $processingNotificationRouter);
         $this->keepSectionCandidatePreparation();
 
         Log::warning('Sermon extraction halted: the sermon section is under a content hold', [
@@ -804,9 +820,12 @@ class ExtractSermon extends ProcessingJob implements ShouldQueue
     /**
      * @param  array<int, array{segment_id: int, start_time: float, end_time: float, duration: float}>  $speechSegments
      */
-    private function notifyManualReviewRequired(string $reason, array $speechSegments): void
-    {
-        if (app(ProcessingNotificationRouter::class)->suppressIfHistoric(
+    private function notifyManualReviewRequired(
+        string $reason,
+        array $speechSegments,
+        ProcessingNotificationRouter $processingNotificationRouter,
+    ): void {
+        if ($processingNotificationRouter->suppressIfHistoric(
             $this->processingLog,
             'manual_review_extraction',
             'warning',

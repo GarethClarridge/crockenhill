@@ -62,7 +62,7 @@ class AnalyzeSegmentsSilentSourceExclusionTest extends TestCase
             ]);
             $job = (new AnalyzeSegments($processingLog))->chain([new TranscribeFullService($processingLog)]);
 
-            $job->handle($this->silentAnalysis());
+            $this->handleJob($job, $this->silentAnalysis());
 
             $processingLog->refresh();
             Storage::disk('local')->assertExists("temp/{$kind}.mp4");
@@ -107,7 +107,7 @@ class AnalyzeSegmentsSilentSourceExclusionTest extends TestCase
         ]);
         $job = (new AnalyzeSegments($processingLog))->chain([new TranscribeFullService($processingLog)]);
 
-        $job->handle($this->silentAnalysis());
+        $this->handleJob($job, $this->silentAnalysis());
 
         $processingLog->refresh();
         Storage::disk('local')->assertExists('livestream/temp/silent.mp4');
@@ -152,7 +152,7 @@ class AnalyzeSegmentsSilentSourceExclusionTest extends TestCase
             'silence_evidence' => ['frame_count' => 15, 'rms_log_path' => 'temp/rms.log'],
         ]);
 
-        (new AnalyzeSegments($processingLog->fresh()))->handle($mockService);
+        $this->handleJob(new AnalyzeSegments($processingLog->fresh()), $mockService);
 
         $evidence = $processingLog->fresh()->processing_metadata->toArray()['silent_source'];
         $this->assertSame($map->sha256(), $evidence['source_map_sha256'] ?? null);
@@ -187,7 +187,7 @@ class AnalyzeSegmentsSilentSourceExclusionTest extends TestCase
                 'silence_evidence' => ['frame_count' => 21012, 'rms_log_path' => 'temp/rms.log'],
             ]);
 
-        (new AnalyzeSegments($processingLog))->handle($mockService);
+        $this->handleJob(new AnalyzeSegments($processingLog), $mockService);
 
         $processingLog->refresh();
 
@@ -230,7 +230,7 @@ class AnalyzeSegmentsSilentSourceExclusionTest extends TestCase
             'processing_metadata' => ['historic_import' => ['editorial_facts' => ['title' => 'Faith Under Trial', 'speaker' => 'Pastor Example']]],
         ]);
 
-        (new AnalyzeSegments($processingLog))->handle($this->silentAnalysis());
+        $this->handleJob(new AnalyzeSegments($processingLog), $this->silentAnalysis());
 
         $sermon = Sermon::query()->whereDate('date', '2009-06-14')->sole();
         $this->assertSame('Faith Under Trial', $sermon->title);
@@ -264,7 +264,7 @@ class AnalyzeSegmentsSilentSourceExclusionTest extends TestCase
             'processing_metadata' => ['sermon_binding' => ['main_sermon_id' => $survivor->id, 'absorbed_sermon_ids' => [$absorbed->id]]],
         ]);
 
-        (new AnalyzeSegments($processingLog))->handle($this->silentAnalysis());
+        $this->handleJob(new AnalyzeSegments($processingLog), $this->silentAnalysis());
 
         $this->assertTrue($survivor->fresh()->hasNoRecording());
         $this->assertFalse($absorbed->fresh()->hasNoRecording());
@@ -282,7 +282,7 @@ class AnalyzeSegmentsSilentSourceExclusionTest extends TestCase
             'extracted_date' => '2009-06-14', 'extracted_service' => SermonService::Evening,
         ]);
 
-        (new AnalyzeSegments($processingLog))->handle($this->silentAnalysis());
+        $this->handleJob(new AnalyzeSegments($processingLog), $this->silentAnalysis());
 
         $this->assertFalse($first->fresh()->hasNoRecording());
         $this->assertFalse($second->fresh()->hasNoRecording());
@@ -301,7 +301,7 @@ class AnalyzeSegmentsSilentSourceExclusionTest extends TestCase
             'extracted_service' => SermonService::Evening,
         ]);
 
-        (new AnalyzeSegments($processingLog))->handle($this->silentAnalysis());
+        $this->handleJob(new AnalyzeSegments($processingLog), $this->silentAnalysis());
 
         $this->assertSame(0, Sermon::query()->count());
         $this->assertTrue($processingLog->fresh()->requiresManualSermonReview());
@@ -350,7 +350,7 @@ class AnalyzeSegmentsSilentSourceExclusionTest extends TestCase
                 'silence_evidence' => null,
             ]);
 
-        (new AnalyzeSegments($processingLog))->handle($mockService);
+        $this->handleJob(new AnalyzeSegments($processingLog), $mockService);
 
         $processingLog->refresh();
 

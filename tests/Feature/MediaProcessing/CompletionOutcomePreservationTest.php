@@ -43,7 +43,7 @@ class CompletionOutcomePreservationTest extends TestCase
 
         $this->app->instance(VideoStorageService::class, $storageService);
 
-        (new CleanupTemporaryFiles($processingLog))->handle($storageService);
+        $this->handleJob(new CleanupTemporaryFiles($processingLog), $storageService);
 
         $processingLog->refresh();
 
@@ -86,7 +86,7 @@ class CompletionOutcomePreservationTest extends TestCase
 
         $this->app->instance(VideoStorageService::class, $storageService);
 
-        (new SendCompletionNotification($processingLog))->handle();
+        $this->handleJob(new SendCompletionNotification($processingLog));
 
         $processingLog->refresh();
 
@@ -97,7 +97,7 @@ class CompletionOutcomePreservationTest extends TestCase
             $processingLog->error_message
         );
 
-        (new CleanupTemporaryFiles($processingLog))->handle($storageService);
+        $this->handleJob(new CleanupTemporaryFiles($processingLog), $storageService);
 
         $processingLog->refresh();
 

@@ -11,7 +11,6 @@ use App\Services\Media\Thumbnail\ThumbnailGenerationService;
 use App\Services\Media\Video\FrameExtractionService;
 use App\Services\Processing\SermonProcessingStepTransitions;
 use App\Services\Sermon\SermonExposurePolicy;
-use App\Traits\ChecksCancellation;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Queue\InteractsWithQueue;
@@ -19,9 +18,9 @@ use Illuminate\Queue\SerializesModels;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 
-class GenerateThumbnail implements ShouldQueue
+class GenerateThumbnail extends ProcessingJob implements ShouldQueue
 {
-    use ChecksCancellation, InteractsWithQueue, Queueable, SerializesModels;
+    use InteractsWithQueue, Queueable, SerializesModels;
 
     /**
      * The number of times the job may be attempted.
@@ -73,11 +72,15 @@ class GenerateThumbnail implements ShouldQueue
     public function handle(
         ThumbnailGenerationService $thumbnailService,
         FrameExtractionService $frameExtractionService,
-        ?SermonProcessingStepTransitions $processingStepTransitions = null,
+        SermonProcessingStepTransitions $processingStepTransitions,
+        SermonExposurePolicy $sermonExposurePolicy,
     ): void {
-        $processingStepTransitions ??= app(SermonProcessingStepTransitions::class);
 
-        if ($this->abortIfCancelled('GenerateThumbnail')) {
+        if ($this->refreshAndCheckCancellation($this->processingLog)) {
+            Log::info('GenerateThumbnail job skipped: processing cancelled', [
+                'processing_id' => $this->processingLog->processing_id,
+            ]);
+
             if ($this->processingLog->exists) {
                 $processingStepTransitions->markAsSkipped(
                     $this->processingLog->processing_id,
@@ -138,7 +141,7 @@ class GenerateThumbnail implements ShouldQueue
                 return;
             }
 
-            if ($sermon->hasVideo() && ! app(SermonExposurePolicy::class)->shouldGenerateVideoThumbnail($sermon)) {
+            if ($sermon->hasVideo() && ! $sermonExposurePolicy->shouldGenerateVideoThumbnail($sermon)) {
                 Log::info('Thumbnail generation skipped: video quality verdict does not allow public thumbnail', [
                     'sermon_id' => $this->sermonId,
                     'video_path' => $this->videoPath,
@@ -325,7 +328,7 @@ class GenerateThumbnail implements ShouldQueue
      * Since thumbnails are non-critical, we log the failure but don't
      * mark any processing as failed.
      */
-    public function failed(\Throwable $exception): void
+    protected function logJobFailure(\Throwable $exception): void
     {
         Log::warning('GenerateThumbnail job failed permanently', [
             'sermon_id' => $this->sermonId,
@@ -334,7 +337,10 @@ class GenerateThumbnail implements ShouldQueue
             'error' => $exception->getMessage(),
             'attempts' => $this->attempts(),
         ]);
+    }
 
+    protected function onJobFailure(\Throwable $exception): void
+    {
         $processingLog = $this->processingLog->fresh();
         $processingStepTransitions = app(SermonProcessingStepTransitions::class);
 

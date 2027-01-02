@@ -68,7 +68,7 @@ class ChurchServiceConvergenceBundleRoundTripTest extends TestCase
         [$bundle, $reviewedHash, $sourceIds] = $this->exportReviewedBundle();
 
         $this->tearDownSourceDatabase();
-        $this->shiftPrimaryKeys();
+        $this->shiftPrimaryKeys($sourceIds);
         $this->buildMachineBase();
 
         $importer = app(ChurchServiceConvergenceBundleImporter::class);
@@ -129,7 +129,7 @@ class ChurchServiceConvergenceBundleRoundTripTest extends TestCase
         [$bundle, , $sourceIds] = $this->exportReviewedBundle(withRule: true);
 
         $this->tearDownSourceDatabase();
-        $this->shiftPrimaryKeys();
+        $this->shiftPrimaryKeys($sourceIds);
         $this->buildMachineBase();
 
         $importer = app(ChurchServiceConvergenceBundleImporter::class);
@@ -158,10 +158,10 @@ class ChurchServiceConvergenceBundleRoundTripTest extends TestCase
     #[Test]
     public function a_proposal_absent_from_the_different_pk_database_fails_closed(): void
     {
-        [$bundle] = $this->exportReviewedBundle();
+        [$bundle, , $sourceIds] = $this->exportReviewedBundle();
 
         $this->tearDownSourceDatabase();
-        $this->shiftPrimaryKeys();
+        $this->shiftPrimaryKeys($sourceIds);
         $this->buildMachineBase();
 
         ChurchServiceMergeProposal::query()->delete();
@@ -313,10 +313,16 @@ class ChurchServiceConvergenceBundleRoundTripTest extends TestCase
         User::query()->delete();
     }
 
-    private function shiftPrimaryKeys(): void
+    /**
+     * From the exported ids, not the emptied tables: the counter outlives a rollback, so earlier tests can
+     * leave it, and the source rows, above the shift.
+     *
+     * @param  array<string, int>  $sourceIds
+     */
+    private function shiftPrimaryKeys(array $sourceIds): void
     {
         foreach (self::SHIFTED_TABLES as $table) {
-            $next = ((int) DB::table($table)->max('id')) + self::PRIMARY_KEY_SHIFT;
+            $next = $sourceIds[$table] + self::PRIMARY_KEY_SHIFT;
             DB::statement("ALTER TABLE `{$table}` AUTO_INCREMENT = {$next}");
         }
     }

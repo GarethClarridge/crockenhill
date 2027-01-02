@@ -124,6 +124,6 @@ class BatchApproveServicePublicationsTest extends TestCase
 
     private function advance(int $id): void
     {
-        (new AutoPublishServiceSection($id))->handle(app(SectionPublicationHandlerFactory::class));
+        $this->handleJob(new AutoPublishServiceSection($id), app(SectionPublicationHandlerFactory::class));
     }
 }

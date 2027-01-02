@@ -37,7 +37,7 @@ class ValidateVideoFileTest extends TestCase
         Log::shouldReceive('info')->atLeast()->once();
 
         $job = new ValidateVideoFile($log);
-        $job->handle($this->app->make(MediaValidationService::class));
+        $this->handleJob($job, $this->app->make(MediaValidationService::class));
 
         $log->refresh();
         $this->assertEquals('video_validation_complete', $log->current_step);
@@ -59,7 +59,7 @@ class ValidateVideoFileTest extends TestCase
         $this->expectException(\Exception::class);
         $this->expectExceptionMessage('No stored file path found in processing log');
 
-        $job->handle($this->app->make(MediaValidationService::class));
+        $this->handleJob($job, $this->app->make(MediaValidationService::class));
     }
 
     #[Test]
@@ -80,7 +80,7 @@ class ValidateVideoFileTest extends TestCase
         $this->expectException(\Exception::class);
         $this->expectExceptionMessage('Video file not found at path');
 
-        $job->handle($this->app->make(MediaValidationService::class));
+        $this->handleJob($job, $this->app->make(MediaValidationService::class));
     }
 
     #[Test]
@@ -108,7 +108,7 @@ class ValidateVideoFileTest extends TestCase
         $job = new ValidateVideoFile($log);
 
         try {
-            $job->handle($this->app->make(MediaValidationService::class));
+            $this->handleJob($job, $this->app->make(MediaValidationService::class));
             $this->fail('Expected exception was not thrown');
         } catch (\Exception $e) {
             $this->assertStringContainsString('exceeds maximum limit', $e->getMessage());
@@ -143,7 +143,7 @@ class ValidateVideoFileTest extends TestCase
         $job = new ValidateVideoFile($log);
 
         try {
-            $job->handle($this->app->make(MediaValidationService::class));
+            $this->handleJob($job, $this->app->make(MediaValidationService::class));
             $this->fail('Expected exception was not thrown');
         } catch (\Exception $e) {
             $this->assertStringContainsString('Invalid file type', $e->getMessage());
@@ -168,7 +168,7 @@ class ValidateVideoFileTest extends TestCase
         $job = new ValidateVideoFile($log);
 
         try {
-            $job->handle($this->app->make(MediaValidationService::class));
+            $this->handleJob($job, $this->app->make(MediaValidationService::class));
         } catch (\Exception) {
             // Expected
         }
@@ -190,7 +190,7 @@ class ValidateVideoFileTest extends TestCase
         Log::shouldReceive('info')->once()->withArgs(fn ($msg) => str_contains($msg, 'job skipped: processing cancelled'));
 
         $job = new ValidateVideoFile($log);
-        $job->handle($mockValidation);
+        $this->handleJob($job, $mockValidation);
     }
 
     #[Test]

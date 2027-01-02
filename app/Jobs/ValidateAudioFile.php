@@ -8,7 +8,6 @@ use App\Models\MediaProcessingLog;
 use App\Services\Media\Audio\AudioExtractionService;
 use App\Services\Processing\MediaProcessingRunTransitionService;
 use App\Services\Processing\StorageAdapterHelper;
-use App\Traits\ChecksCancellation;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -25,9 +24,9 @@ use RuntimeException;
  * Part of the new job chain pattern for audio processing pipeline.
  * Ensures audio files meet requirements before processing begins.
  */
-class ValidateAudioFile implements ShouldQueue
+class ValidateAudioFile extends ProcessingJob implements ShouldQueue
 {
-    use ChecksCancellation, Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
+    use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
 
     public function __construct(
         private MediaProcessingLog $processingLog
@@ -36,11 +35,14 @@ class ValidateAudioFile implements ShouldQueue
     public function handle(
         AudioExtractionService $audioExtractor,
         StorageAdapterHelper $storageHelper,
-        ?MediaProcessingRunTransitionService $processingRunTransitions = null
+        MediaProcessingRunTransitionService $processingRunTransitions
     ): void {
-        $processingRunTransitions ??= app(MediaProcessingRunTransitionService::class);
 
-        if ($this->abortIfCancelled('ValidateAudioFile')) {
+        if ($this->refreshAndCheckCancellation($this->processingLog)) {
+            Log::info('ValidateAudioFile job skipped: processing cancelled', [
+                'processing_id' => $this->processingLog->processing_id,
+            ]);
+
             return;
         }
 

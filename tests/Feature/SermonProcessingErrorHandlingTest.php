@@ -68,7 +68,7 @@ class SermonProcessingErrorHandlingTest extends TestCase
 
         $logger = app(SermonProcessingLogger::class);
         $sermonCreationService = app(SermonCreationService::class);
-        $job->handle($logger, $sermonCreationService);
+        $this->handleJob($job, $logger, $sermonCreationService);
     }
 
     #[Test]
@@ -151,7 +151,7 @@ class SermonProcessingErrorHandlingTest extends TestCase
         $job = new ProcessTranscriptWithAI($processingLog);
 
         // Should not throw exception - applies graceful degradation instead
-        $job->handle($mockAnalysisService, $this->app->make(SermonRepository::class));
+        $this->handleJob($job, $mockAnalysisService, $this->app->make(SermonRepository::class));
 
         // Verify graceful degradation was applied
         $processingLog->refresh();
@@ -182,7 +182,7 @@ class SermonProcessingErrorHandlingTest extends TestCase
             ->willThrowException(new \Exception('AI service unavailable'));
 
         $job = new ProcessTranscriptWithAI($processingLog);
-        $job->handle($mockAnalysisService, $this->app->make(SermonRepository::class));
+        $this->handleJob($job, $mockAnalysisService, $this->app->make(SermonRepository::class));
 
         // Should not throw exception due to graceful degradation
         $processingLog->refresh();
@@ -283,7 +283,7 @@ class SermonProcessingErrorHandlingTest extends TestCase
             ->willThrowException(new \Exception('Rate limit exceeded. Please try again later.'));
 
         $job = new ProcessTranscriptWithAI($processingLog);
-        $job->handle($mockAnalysisService, $this->app->make(SermonRepository::class));
+        $this->handleJob($job, $mockAnalysisService, $this->app->make(SermonRepository::class));
 
         // Should apply graceful degradation
         $processingLog->refresh();

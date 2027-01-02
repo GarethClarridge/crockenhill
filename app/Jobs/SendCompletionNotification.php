@@ -13,7 +13,6 @@ use App\Models\Sermon;
 use App\Services\Processing\MediaProcessingRunTransitionService;
 use App\Services\Processing\ProcessingNotificationRouter;
 use App\Services\Sermon\WeeklyPublicationGate;
-use App\Traits\ChecksCancellation;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Queue\InteractsWithQueue;
@@ -28,9 +27,9 @@ use Illuminate\Support\Facades\Mail;
  *     review_items: array<int, string>
  * }
  */
-class SendCompletionNotification implements ShouldQueue
+class SendCompletionNotification extends ProcessingJob implements ShouldQueue
 {
-    use ChecksCancellation, InteractsWithQueue, Queueable, SerializesModels;
+    use InteractsWithQueue, Queueable, SerializesModels;
 
     /**
      * The number of times the job may be attempted.
@@ -53,13 +52,16 @@ class SendCompletionNotification implements ShouldQueue
      * Execute the job.
      */
     public function handle(
-        ?MediaProcessingRunTransitionService $processingRunTransitions = null,
-        ?ProcessingNotificationRouter $notificationRouter = null,
+        MediaProcessingRunTransitionService $processingRunTransitions,
+        ProcessingNotificationRouter $notificationRouter,
+        WeeklyPublicationGate $weeklyPublicationGate,
     ): void {
-        $processingRunTransitions ??= app(MediaProcessingRunTransitionService::class);
-        $notificationRouter ??= app(ProcessingNotificationRouter::class);
 
-        if ($this->abortIfCancelled('SendCompletionNotification')) {
+        if ($this->refreshAndCheckCancellation($this->processingLog)) {
+            Log::info('SendCompletionNotification job skipped: processing cancelled', [
+                'processing_id' => $this->processingLog->processing_id,
+            ]);
+
             return;
         }
 
@@ -128,7 +130,7 @@ class SendCompletionNotification implements ShouldQueue
             }
 
             // Prepare notification data
-            $notificationData = $this->prepareNotificationData($sermon, $this->processingLog);
+            $notificationData = $this->prepareNotificationData($sermon, $this->processingLog, $weeklyPublicationGate);
 
             // Send notifications to administrator
             $this->sendNotifications($notificationData, $adminEmail);
@@ -201,8 +203,11 @@ class SendCompletionNotification implements ShouldQueue
      *
      * @return NotificationData
      */
-    private function prepareNotificationData(Sermon $sermon, MediaProcessingLog $processingLog): array
-    {
+    private function prepareNotificationData(
+        Sermon $sermon,
+        MediaProcessingLog $processingLog,
+        WeeklyPublicationGate $weeklyPublicationGate,
+    ): array {
         $sermonUrl = $sermon->publication_state === SermonPublicationState::Published
             ? route('sermons.show', ['sermon' => $sermon->slug])
             : null;
@@ -243,7 +248,7 @@ class SendCompletionNotification implements ShouldQueue
                 'error_message' => $processingLog->error_message,
                 'requires_review' => $requiresReview,
             ],
-            'review_items' => $this->getReviewItems($sermon, $processingLog),
+            'review_items' => $this->getReviewItems($sermon, $processingLog, $weeklyPublicationGate),
         ];
     }
 
@@ -252,11 +257,12 @@ class SendCompletionNotification implements ShouldQueue
      *
      * @return array<int, string>
      */
-    private function getReviewItems(Sermon $sermon, MediaProcessingLog $processingLog): array
-    {
+    private function getReviewItems(
+        Sermon $sermon,
+        MediaProcessingLog $processingLog,
+        WeeklyPublicationGate $gate,
+    ): array {
         $reviewItems = [];
-        $gate = app(WeeklyPublicationGate::class);
-
         if ($gate->awaits($sermon)) {
             $reviewItems[] = 'The sermon is unpublished. Open the admin panel to review its publication status.';
             $reviewItems = [...$reviewItems, ...$gate->holds($sermon)];
@@ -400,7 +406,7 @@ class SendCompletionNotification implements ShouldQueue
     /**
      * Handle a job failure.
      */
-    public function failed(\Throwable $exception): void
+    protected function logJobFailure(\Throwable $exception): void
     {
         Log::error('SendCompletionNotification job failed permanently', [
             'processing_id' => $this->processingLog->processing_id,
@@ -408,7 +414,10 @@ class SendCompletionNotification implements ShouldQueue
             'error' => $exception->getMessage(),
             'attempts' => $this->attempts(),
         ]);
+    }
 
+    protected function onJobFailure(\Throwable $exception): void
+    {
         // Don't fail the processing chain for notification failures.
         // Update the injected log directly rather than re-querying via the
         // sermon relationship, which could resolve to the wrong log when a

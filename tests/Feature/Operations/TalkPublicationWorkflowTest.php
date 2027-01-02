@@ -122,7 +122,8 @@ class TalkPublicationWorkflowTest extends TestCase
 
         // ── Step 1: prepare candidates (extract media, detect speaker, request approval) ──
         $job = new PrepareSectionPublicationCandidates($processingLog);
-        $job->handle(
+        $this->handleJob(
+            $job,
             $this->fakeVideoExtractor(),
             app(StorageAdapterHelper::class),
             app(SectionPublicationHandlerFactory::class),
@@ -160,7 +161,8 @@ class TalkPublicationWorkflowTest extends TestCase
         Bus::assertDispatched(PublishApprovedServiceSection::class);
 
         // ── Step 4: publish the approved section ─────────────────────────────────────────
-        (new PublishApprovedServiceSection($section->id))->handle(
+        $this->handleJob(
+            new PublishApprovedServiceSection($section->id),
             app(SectionPublicationHandlerFactory::class),
         );
 

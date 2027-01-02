@@ -71,7 +71,7 @@ class SubmitToProcessingTest extends TestCase
         $this->expectException(\Exception::class);
         $this->expectExceptionMessage('Sermon audio path not found in processing log');
 
-        $job->handle($mockCreationService);
+        $this->handleJob($job, $mockCreationService);
     }
 
     #[Test]
@@ -96,7 +96,7 @@ class SubmitToProcessingTest extends TestCase
         $this->expectException(\Exception::class);
         $this->expectExceptionMessageMatches('/Sermon audio file not found/');
 
-        $job->handle($mockCreationService);
+        $this->handleJob($job, $mockCreationService);
     }
 
     #[Test]
@@ -146,7 +146,7 @@ class SubmitToProcessingTest extends TestCase
         Log::shouldReceive('warning')->zeroOrMoreTimes();
 
         $job = new SubmitToProcessing($log);
-        $job->handle($mockCreationService);
+        $this->handleJob($job, $mockCreationService);
 
         $log->refresh();
         $this->assertEquals($createdSermon->id, $log->sermon_id);
@@ -180,7 +180,7 @@ class SubmitToProcessingTest extends TestCase
         $mockCreationService = $this->createMock(SermonCreationService::class);
         $mockCreationService->expects($this->never())->method('createSermon');
 
-        (new SubmitToProcessing($log))->handle($mockCreationService);
+        $this->handleJob(new SubmitToProcessing($log), $mockCreationService);
 
         $log->refresh();
         $this->assertNull($log->sermon_id);
@@ -219,7 +219,7 @@ class SubmitToProcessingTest extends TestCase
         Log::shouldReceive('warning')->zeroOrMoreTimes();
 
         $job = new SubmitToProcessing($log);
-        $job->handle($mockCreationService);
+        $this->handleJob($job, $mockCreationService);
 
         $log->refresh();
         $sermon->refresh();
@@ -262,7 +262,7 @@ class SubmitToProcessingTest extends TestCase
         $creation = $this->createMock(SermonCreationService::class);
         $creation->expects($this->once())->method('createSermon')->willReturn($sermon);
 
-        (new SubmitToProcessing($log))->handle($creation);
+        $this->handleJob(new SubmitToProcessing($log), $creation);
 
         $this->assertSame($sermon->id, $log->fresh()?->sermon_id);
         $this->assertSame('sermons/audio/talk.mp3', $talk->fresh()?->audio_file_path);
@@ -289,7 +289,7 @@ class SubmitToProcessingTest extends TestCase
         $mockCreationService->expects($this->never())->method('createSermon');
 
         $job = new SubmitToProcessing($log);
-        $job->handle($mockCreationService);
+        $this->handleJob($job, $mockCreationService);
 
         $sermon->refresh();
         $this->assertSame('sermons/audio/service-recut.mp3', $sermon->audio_file_path);
@@ -348,7 +348,7 @@ class SubmitToProcessingTest extends TestCase
         Log::shouldReceive('warning')->zeroOrMoreTimes();
 
         $job = new SubmitToProcessing($log);
-        $job->handle($mockCreationService);
+        $this->handleJob($job, $mockCreationService);
 
         $sermon->refresh();
 
@@ -387,7 +387,7 @@ class SubmitToProcessingTest extends TestCase
         Log::shouldReceive('info')->once()->withArgs(fn ($msg) => str_contains($msg, 'skipped') && str_contains($msg, 'cancelled'));
 
         $job = new SubmitToProcessing($log);
-        $job->handle($mockCreationService);
+        $this->handleJob($job, $mockCreationService);
 
         Queue::assertNotPushed(StoreSermonVideo::class);
     }
@@ -449,7 +449,7 @@ class SubmitToProcessingTest extends TestCase
         Log::shouldReceive('warning')->zeroOrMoreTimes();
 
         $job = new SubmitToProcessing($log);
-        $job->handle($mockCreationService);
+        $this->handleJob($job, $mockCreationService);
 
         $log->refresh();
         $sermon->refresh();
@@ -487,7 +487,7 @@ class SubmitToProcessingTest extends TestCase
         Log::shouldReceive('warning')->zeroOrMoreTimes();
 
         $job = new SubmitToProcessing($log);
-        $job->handle($mockCreationService);
+        $this->handleJob($job, $mockCreationService);
 
         $nested = HistoricImportNestedJob::query()->sole();
         $this->assertSame($operation->id, $nested->historic_import_operation_id);
@@ -520,7 +520,7 @@ class SubmitToProcessingTest extends TestCase
             'sermon_end_time' => 1800.0,
         ]);
 
-        (new SubmitToProcessing($log))->handle(app(SermonCreationService::class));
+        $this->handleJob(new SubmitToProcessing($log), app(SermonCreationService::class));
 
         $sermon = Sermon::query()
             ->where('livestream_processing_id', $log->processing_id)
@@ -544,7 +544,7 @@ class SubmitToProcessingTest extends TestCase
         ]);
         $job = (new SubmitToProcessing($log))->chain([new StoreSermonVideo($log), new IdentifySpeaker($log)]);
 
-        $job->handle($this->createStub(SermonCreationService::class));
+        $this->handleJob($job, $this->createStub(SermonCreationService::class));
 
         $this->assertCount(2, $job->chained);
         Queue::assertNotPushed(StoreSermonVideo::class);

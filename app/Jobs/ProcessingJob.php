@@ -269,14 +269,21 @@ abstract class ProcessingJob
 
     final public function failed(Throwable $exception): void
     {
-        $this->onJobFailure($exception);
+        try {
+            $this->onJobFailure($exception);
+        } finally {
+            $this->logJobFailure($exception);
+        }
+    }
 
+    protected function onJobFailure(Throwable $_exception): void {}
+
+    protected function logJobFailure(Throwable $exception): void
+    {
         Log::error(get_class($this).' job failed permanently', [
             'processing_id' => $this->processingId,
             'error' => $exception->getMessage(),
             'attempts' => method_exists($this, 'attempts') ? $this->attempts() : null,
         ]);
     }
-
-    protected function onJobFailure(Throwable $_exception): void {}
 }

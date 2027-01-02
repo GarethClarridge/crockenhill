@@ -123,6 +123,20 @@ class DetectServiceStructure extends ProcessingJob implements ShouldQueue
         ServiceStructureValidator $validator,
         ServiceSectionSyncService $syncService,
         SermonCandidateConfidenceService $sermonConfidenceService,
+        UntranscribedSpeechRecovery $untranscribedSpeechRecovery,
+        TranscriptRepetitionRepair $transcriptRepetitionRepair,
+        EnsembleReviewGate $ensembleReviewGate,
+        ContentHoldRechecker $contentHoldRechecker,
+        ProcessingNotificationRouter $processingNotificationRouter,
+        SoundStage $soundStage,
+        HistoricStagingContextRegistry $historicStagingContextRegistry,
+        ServiceStructureEnsembleInput $serviceStructureEnsembleInput,
+        CutAwareEnsembleComposer $cutAwareEnsembleComposer,
+        ServiceStructureEnsembleReplay $serviceStructureEnsembleReplay,
+        SplitSermonParts $splitSermonParts,
+        ChurchServiceReviewSynchronizer $churchServiceReviewSynchronizer,
+        HistoricProcessingThroughput $historicProcessingThroughput,
+        MediaProcessingIdentityResolver $mediaProcessingIdentityResolver,
     ): void {
         if ($this->refreshAndCheckCancellation($this->processingLog, $this->job ?? null, $this->attempts())) {
             return;
@@ -149,13 +163,31 @@ class DetectServiceStructure extends ProcessingJob implements ShouldQueue
         // looping stretch, whatever wrote it, so no draw reads a loop as words. A recompose draws
         // nothing, and its banked draws must keep the text they were drawn on.
         if ($this->reconcile || $this->recomposeRequest() === null) {
-            app(UntranscribedSpeechRecovery::class)->recover($this->processingLog);
+            $untranscribedSpeechRecovery->recover($this->processingLog);
             $this->processingLog->refresh();
-            app(TranscriptRepetitionRepair::class)->repair($this->processingLog);
+            $transcriptRepetitionRepair->repair($this->processingLog);
             $this->processingLog->refresh();
         }
 
-        $this->detectAndSync($detector, $snapService, $validator, $syncService, $sermonConfidenceService);
+        $this->detectAndSync(
+            $detector,
+            $snapService,
+            $validator,
+            $syncService,
+            $sermonConfidenceService,
+            $ensembleReviewGate,
+            $contentHoldRechecker,
+            $processingNotificationRouter,
+            $soundStage,
+            $historicStagingContextRegistry,
+            $serviceStructureEnsembleInput,
+            $cutAwareEnsembleComposer,
+            $serviceStructureEnsembleReplay,
+            $splitSermonParts,
+            $churchServiceReviewSynchronizer,
+            $historicProcessingThroughput,
+            $mediaProcessingIdentityResolver,
+        );
         $this->withdrawRecomposeRequest();
     }
 
@@ -179,9 +211,33 @@ class DetectServiceStructure extends ProcessingJob implements ShouldQueue
         ServiceStructureValidator $validator,
         ServiceSectionSyncService $syncService,
         SermonCandidateConfidenceService $sermonConfidenceService,
+        EnsembleReviewGate $gate,
+        ContentHoldRechecker $contentHoldRechecker,
+        ProcessingNotificationRouter $processingNotificationRouter,
+        SoundStage $soundStage,
+        HistoricStagingContextRegistry $historicStagingContextRegistry,
+        ServiceStructureEnsembleInput $serviceStructureEnsembleInput,
+        CutAwareEnsembleComposer $cutAwareEnsembleComposer,
+        ServiceStructureEnsembleReplay $serviceStructureEnsembleReplay,
+        SplitSermonParts $splitSermonParts,
+        ChurchServiceReviewSynchronizer $churchServiceReviewSynchronizer,
+        HistoricProcessingThroughput $historicProcessingThroughput,
+        MediaProcessingIdentityResolver $mediaProcessingIdentityResolver,
     ): void {
         $sectionRevision = $this->sectionRevision();
-        [$result, $transcript, $ensemble, $input] = $this->detectWithEnsemble($detector, $snapService, $validator);
+        [$result, $transcript, $ensemble, $input] = $this->detectWithEnsemble(
+            $detector,
+            $snapService,
+            $validator,
+            $soundStage,
+            $historicStagingContextRegistry,
+            $serviceStructureEnsembleInput,
+            $cutAwareEnsembleComposer,
+            $serviceStructureEnsembleReplay,
+            $splitSermonParts,
+            $gate,
+            $mediaProcessingIdentityResolver,
+        );
 
         if ((! $result->passed() || $ensemble->requiresReview()) && $this->reconcile) {
             // The run completed with validated sections; a failed re-detection
@@ -213,7 +269,7 @@ class DetectServiceStructure extends ProcessingJob implements ShouldQueue
                 $evaluation['speech_segments']
             );
 
-            $this->notifyManualReviewRequired($reasonMessage, $evaluation['speech_segments']);
+            $this->notifyManualReviewRequired($reasonMessage, $evaluation['speech_segments'], $processingNotificationRouter);
 
             // Stop the remaining chained jobs; the operator resumes via the
             // existing segment-confirmation flow (post-review chain).
@@ -230,7 +286,6 @@ class DetectServiceStructure extends ProcessingJob implements ShouldQueue
         }
 
         $classified = $result->structure->toClassifiedSections($this->processingLog, $transcript);
-        $gate = app(EnsembleReviewGate::class);
         $projection = $gate->projectionProvenance($this->processingLog->processing_metadata?->toArray() ?? []);
 
         try {
@@ -252,7 +307,7 @@ class DetectServiceStructure extends ProcessingJob implements ShouldQueue
                     throw new \RuntimeException('Ensemble composition or rulings changed before section projection; recompose again.');
                 }
 
-                $this->assertEnsembleInputCurrent($input);
+                $this->assertEnsembleInputCurrent($input, $gate);
                 $syncService->sync($this->processingLog, $classified);
                 $locked->writeProcessingMetadata(static function (array $metadata) use ($projection, $result): array {
                     $metadata['service_structure'] = $result->structure->toArray();
@@ -264,7 +319,7 @@ class DetectServiceStructure extends ProcessingJob implements ShouldQueue
                 return null;
             });
         } catch (UnplacedContentHoldException $exception) {
-            $this->refuseUnplacedContentHold($exception, $result, $classified);
+            $this->refuseUnplacedContentHold($exception, $result, $classified, $processingNotificationRouter);
 
             return;
         }
@@ -277,7 +332,7 @@ class DetectServiceStructure extends ProcessingJob implements ShouldQueue
         }
 
         if ($refusal === 'sections_changed') {
-            $this->refuseConcurrentSectionChange($result, $transcript, $sermonConfidenceService);
+            $this->refuseConcurrentSectionChange($result, $transcript, $sermonConfidenceService, $processingNotificationRouter);
 
             return;
         }
@@ -286,12 +341,12 @@ class DetectServiceStructure extends ProcessingJob implements ShouldQueue
 
         // Holds have just followed their content; a check that exists in code now
         // re-tests the content against the transcript this detection read.
-        app(ContentHoldRechecker::class)->recheck($this->processingLog);
+        $contentHoldRechecker->recheck($this->processingLog);
 
         // Questions remain on their affected sections. Extraction gates each output separately.
         if ($this->reconcile) {
-            $this->openServiceReviewFromSyncedSections();
-            $this->matchSongsAgain();
+            $this->openServiceReviewFromSyncedSections($churchServiceReviewSynchronizer, $mediaProcessingIdentityResolver);
+            $this->matchSongsAgain($historicProcessingThroughput);
         }
 
         $this->writeBackSermonBounds($classified);
@@ -309,31 +364,39 @@ class DetectServiceStructure extends ProcessingJob implements ShouldQueue
         ServiceStructureInterface $detector,
         SilenceSnapService $snapService,
         ServiceStructureValidator $validator,
+        SoundStage $soundStage,
+        HistoricStagingContextRegistry $historicStagingContextRegistry,
+        ServiceStructureEnsembleInput $serviceStructureEnsembleInput,
+        CutAwareEnsembleComposer $cutAwareEnsembleComposer,
+        ServiceStructureEnsembleReplay $serviceStructureEnsembleReplay,
+        SplitSermonParts $splitSermonParts,
+        EnsembleReviewGate $ensembleReviewGate,
+        MediaProcessingIdentityResolver $mediaProcessingIdentityResolver,
     ): array {
         $runner = new ServiceStructureEnsembleRunner(
-            new ServiceStructureDrawExecutor($detector, $snapService, app(SoundStage::class), $validator),
-            app(HistoricStagingContextRegistry::class),
+            new ServiceStructureDrawExecutor($detector, $snapService, $soundStage, $validator),
+            $historicStagingContextRegistry,
         );
         $recompose = $this->reconcile ? null : $this->recomposeRequest();
 
         if ($recompose !== null) {
-            return $this->recomposeBankedAttempt($recompose, $runner, $validator);
+            return $this->recomposeBankedAttempt($recompose, $runner, $validator, $ensembleReviewGate, $serviceStructureEnsembleReplay);
         }
 
         [
             'input' => $input,
             'transcript' => $transcript,
             'context' => $context,
-        ] = app(ServiceStructureEnsembleInput::class)->build($this->processingLog, $this->resolveChurchService());
+        ] = $serviceStructureEnsembleInput->build($this->processingLog, $this->resolveChurchService($mediaProcessingIdentityResolver));
 
         $run = $runner->run($this->processingLog, $input);
-        $this->assertEnsembleInputCurrent($input);
-        $composition = app(CutAwareEnsembleComposer::class)->compose($run['draws'], $transcript, $this->processingLog, gatherEvidence: true);
+        $this->assertEnsembleInputCurrent($input, $ensembleReviewGate);
+        $composition = $cutAwareEnsembleComposer->compose($run['draws'], $transcript, $this->processingLog, gatherEvidence: true);
         $replayed = null;
         $answers = $this->ensembleRulings();
 
         if ($answers !== []) {
-            $replayed = app(ServiceStructureEnsembleReplay::class)->replay($run['evidence'], $answers, $this->processingLog, gatherEvidence: true);
+            $replayed = $serviceStructureEnsembleReplay->replay($run['evidence'], $answers, $this->processingLog, gatherEvidence: true);
             $composition = $this->replayedComposition($replayed, $composition->refused, $composition->validVotes);
         }
 
@@ -342,7 +405,7 @@ class DetectServiceStructure extends ProcessingJob implements ShouldQueue
                 $composition->structure,
                 [['code' => 'insufficient_ensemble_votes', 'message' => 'Fewer than two validated ensemble draws.']],
             )
-            : $validator->validate(app(SplitSermonParts::class)->join($composition->structure), $context);
+            : $validator->validate($splitSermonParts->join($composition->structure), $context);
 
         $runner->recordComposition($this->processingLog, $this->attemptId($run['evidence']['attempt_id'] ?? null), [
             'structure' => $composition->structure->toArray(),
@@ -375,6 +438,8 @@ class DetectServiceStructure extends ProcessingJob implements ShouldQueue
         array $request,
         ServiceStructureEnsembleRunner $runner,
         ServiceStructureValidator $validator,
+        EnsembleReviewGate $ensembleReviewGate,
+        ServiceStructureEnsembleReplay $replay,
     ): array {
         $this->processingLog->refresh();
         $bank = $this->processingLog->processing_metadata?->raw['service_structure_ensemble'] ?? null;
@@ -384,11 +449,10 @@ class DetectServiceStructure extends ProcessingJob implements ShouldQueue
             throw new \RuntimeException('The ensemble attempt asked to be recomposed is no longer this run\'s latest; re-detect the run instead.');
         }
 
-        if (! app(EnsembleReviewGate::class)->inputIsCurrent($this->processingLog, $evidence)) {
+        if (! $ensembleReviewGate->inputIsCurrent($this->processingLog, $evidence)) {
             throw new \RuntimeException('The banked ensemble input no longer matches this run; re-detect the run instead.');
         }
 
-        $replay = app(ServiceStructureEnsembleReplay::class);
         $input = $replay->snapshot($evidence);
         $context = $input['validation_context'] ?? null;
 
@@ -550,6 +614,7 @@ class DetectServiceStructure extends ProcessingJob implements ShouldQueue
         ValidationResult $result,
         ChurchServiceTranscript $transcript,
         SermonCandidateConfidenceService $sermonConfidenceService,
+        ProcessingNotificationRouter $processingNotificationRouter,
     ): void {
         $reasonMessage = 'Service sections changed while the structure draws were running; the operator\'s changes were kept and the ensemble proposal banked for review.';
         $evaluation = $sermonConfidenceService->evaluateForProcessingLog($this->processingLog);
@@ -561,16 +626,16 @@ class DetectServiceStructure extends ProcessingJob implements ShouldQueue
             $reasonMessage,
             $evaluation['speech_segments'],
         );
-        $this->notifyManualReviewRequired($reasonMessage, $evaluation['speech_segments']);
+        $this->notifyManualReviewRequired($reasonMessage, $evaluation['speech_segments'], $processingNotificationRouter);
         $this->chained = [];
         $this->logStepFailed(ChurchServiceProcessingTimeline::DETECT_SERVICE_STRUCTURE, $reasonMessage);
     }
 
     /** @param  array<string, mixed>  $input */
-    private function assertEnsembleInputCurrent(array $input): void
+    private function assertEnsembleInputCurrent(array $input, EnsembleReviewGate $ensembleReviewGate): void
     {
         $this->processingLog->refresh();
-        if (! app(EnsembleReviewGate::class)->snapshotIsCurrent($this->processingLog, $input)) {
+        if (! $ensembleReviewGate->snapshotIsCurrent($this->processingLog, $input)) {
             throw new \RuntimeException('Service structure ensemble input changed while draws were running.');
         }
     }
@@ -581,9 +646,8 @@ class DetectServiceStructure extends ProcessingJob implements ShouldQueue
      * 30 of the 48 runs re-detected on 12-11 lost every song match, so their songs could not be re-cut
      * and their song items left the public service pages).
      */
-    private function matchSongsAgain(): void
+    private function matchSongsAgain(HistoricProcessingThroughput $throughput): void
     {
-        $throughput = app(HistoricProcessingThroughput::class);
         $jobs = array_map(static function (MatchSongsFromTranscript|MergeSongContinuations|ExtendSongsOverOwnLyrics|MarkPlayedRecordings $job) use ($throughput): object {
             $queue = $throughput->historicQueueFor($job::class);
             if ($queue !== null) {
@@ -606,9 +670,11 @@ class DetectServiceStructure extends ProcessingJob implements ShouldQueue
      * roll section review state up to the linked service here (additive only —
      * a clean re-detection never closes an open review).
      */
-    private function openServiceReviewFromSyncedSections(): void
-    {
-        $churchService = $this->resolveChurchService();
+    private function openServiceReviewFromSyncedSections(
+        ChurchServiceReviewSynchronizer $churchServiceReviewSynchronizer,
+        MediaProcessingIdentityResolver $mediaProcessingIdentityResolver,
+    ): void {
+        $churchService = $this->resolveChurchService($mediaProcessingIdentityResolver);
 
         if (! $churchService instanceof ChurchService) {
             return;
@@ -618,7 +684,7 @@ class DetectServiceStructure extends ProcessingJob implements ShouldQueue
             ->where('media_processing_log_id', $this->processingLog->id)
             ->get();
 
-        app(ChurchServiceReviewSynchronizer::class)->openReviewFromSections($churchService, $sections);
+        $churchServiceReviewSynchronizer->openReviewFromSections($churchService, $sections);
     }
 
     /**
@@ -717,9 +783,12 @@ class DetectServiceStructure extends ProcessingJob implements ShouldQueue
      *
      * @param  array<int, array{segment_id: int, start_time: float, end_time: float, duration: float}>  $speechSegments
      */
-    private function notifyManualReviewRequired(string $reason, array $speechSegments): void
-    {
-        if (app(ProcessingNotificationRouter::class)->suppressIfHistoric(
+    private function notifyManualReviewRequired(
+        string $reason,
+        array $speechSegments,
+        ProcessingNotificationRouter $processingNotificationRouter,
+    ): void {
+        if ($processingNotificationRouter->suppressIfHistoric(
             $this->processingLog,
             'manual_review_structure',
             'warning',
@@ -740,13 +809,13 @@ class DetectServiceStructure extends ProcessingJob implements ShouldQueue
         }
     }
 
-    private function resolveChurchService(): ?ChurchService
+    private function resolveChurchService(MediaProcessingIdentityResolver $mediaProcessingIdentityResolver): ?ChurchService
     {
         if ($this->processingLog->church_service_id !== null) {
             return $this->processingLog->churchService()->first();
         }
 
-        $identity = app(MediaProcessingIdentityResolver::class)->resolve($this->processingLog);
+        $identity = $mediaProcessingIdentityResolver->resolve($this->processingLog);
 
         if ($identity === null) {
             return null;
@@ -793,6 +862,7 @@ class DetectServiceStructure extends ProcessingJob implements ShouldQueue
         UnplacedContentHoldException $exception,
         ValidationResult $result,
         array $classified,
+        ProcessingNotificationRouter $processingNotificationRouter,
     ): void {
         $sectionIds = $exception->unplacedSectionIds();
 
@@ -819,7 +889,7 @@ class DetectServiceStructure extends ProcessingJob implements ShouldQueue
         );
         $this->processingLog->refresh();
 
-        $this->notifyManualReviewRequired($exception->getMessage(), []);
+        $this->notifyManualReviewRequired($exception->getMessage(), [], $processingNotificationRouter);
 
         // No speech segments are offered and the chain stops: confirming a span
         // here would be the same guess the hold already rejected.

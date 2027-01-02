@@ -62,7 +62,7 @@ class StoreSermonVideoTest extends TestCase
         Log::shouldReceive('info')->atLeast()->once();
 
         $job = new StoreSermonVideo($log);
-        $job->handle($mockMetadataService);
+        $this->handleJob($job, $mockMetadataService);
     }
 
     #[Test]
@@ -96,7 +96,7 @@ class StoreSermonVideoTest extends TestCase
 
         Log::shouldReceive('info')->atLeast()->once();
 
-        (new StoreSermonVideo($log))->handle($mockMetadataService);
+        $this->handleJob(new StoreSermonVideo($log), $mockMetadataService);
 
         $nested->refresh();
         $this->assertSame($operation->id, $nested->historic_import_operation_id);
@@ -126,7 +126,7 @@ class StoreSermonVideoTest extends TestCase
         $mockMetadataService = $this->createStub(SermonMetadataIntegrationService::class);
         $mockMetadataService->method('storeVideoForSermon')->willReturn("sermons/{$sermon->id}/video.mp4");
 
-        (new StoreSermonVideo($log))->handle($mockMetadataService);
+        $this->handleJob(new StoreSermonVideo($log), $mockMetadataService);
 
         $storedVideo = data_get($log->fresh()->processing_metadata?->toArray(), 'stored_video');
 
@@ -165,7 +165,7 @@ class StoreSermonVideoTest extends TestCase
         $this->expectExceptionMessage('S3 upload timed out');
 
         try {
-            (new StoreSermonVideo($log))->handle($mockMetadataService);
+            $this->handleJob(new StoreSermonVideo($log), $mockMetadataService);
         } finally {
             $nested->refresh();
             $this->assertSame('retryable', $nested->state);
@@ -189,7 +189,7 @@ class StoreSermonVideoTest extends TestCase
         Log::shouldReceive('info')->once()->withArgs(fn (string $message) => str_contains($message, 'cancelled'));
 
         $job = new StoreSermonVideo($log);
-        $job->handle($mockMetadataService);
+        $this->handleJob($job, $mockMetadataService);
     }
 
     #[Test]
@@ -203,7 +203,7 @@ class StoreSermonVideoTest extends TestCase
         Log::shouldReceive('warning')->atLeast()->once();
 
         $job = new StoreSermonVideo($log);
-        $job->handle($mockMetadataService);
+        $this->handleJob($job, $mockMetadataService);
     }
 
     #[Test]
@@ -260,7 +260,7 @@ class StoreSermonVideoTest extends TestCase
             'current_step' => 'sermon_submitted',
         ]);
 
-        (new StoreSermonVideo($log))->handle($this->createStub(SermonMetadataIntegrationService::class));
+        $this->handleJob(new StoreSermonVideo($log), $this->createStub(SermonMetadataIntegrationService::class));
 
         $this->assertSame('transcription', $log->refresh()->current_step);
     }

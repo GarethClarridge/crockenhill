@@ -60,7 +60,8 @@ class MatchSongsFromTranscriptTest extends TestCase
         // A non-livestream processing type must short-circuit with no side effects.
         $this->expectNotToPerformAssertions();
 
-        (new MatchSongsFromTranscript($log))->handle(
+        $this->handleJob(
+            new MatchSongsFromTranscript($log),
             app(SongLyricsMatchingService::class),
             app(StorageAdapterHelper::class),
             app(SongLyricOcrService::class),
@@ -80,7 +81,8 @@ class MatchSongsFromTranscriptTest extends TestCase
             'metadata' => ['classification_mode' => 'audio_only'],
         ]);
 
-        (new MatchSongsFromTranscript($log))->handle(
+        $this->handleJob(
+            new MatchSongsFromTranscript($log),
             app(SongLyricsMatchingService::class),
             app(StorageAdapterHelper::class),
             app(SongLyricOcrService::class),
@@ -118,7 +120,8 @@ class MatchSongsFromTranscriptTest extends TestCase
         ]);
         $this->planSong($log, $song->id);
 
-        (new MatchSongsFromTranscript($log, reconcile: true))->handle(
+        $this->handleJob(
+            new MatchSongsFromTranscript($log, reconcile: true),
             app(SongLyricsMatchingService::class),
             app(StorageAdapterHelper::class),
             app(SongLyricOcrService::class),
@@ -195,7 +198,8 @@ class MatchSongsFromTranscriptTest extends TestCase
 
         $this->planSong($log, $song->id);
 
-        (new MatchSongsFromTranscript($log))->handle(
+        $this->handleJob(
+            new MatchSongsFromTranscript($log),
             app(SongLyricsMatchingService::class),
             app(StorageAdapterHelper::class),
             app(SongLyricOcrService::class),
@@ -251,7 +255,8 @@ class MatchSongsFromTranscriptTest extends TestCase
             ],
         ]);
 
-        (new MatchSongsFromTranscript($log))->handle(
+        $this->handleJob(
+            new MatchSongsFromTranscript($log),
             app(SongLyricsMatchingService::class),
             app(StorageAdapterHelper::class),
             app(SongLyricOcrService::class),
@@ -687,7 +692,8 @@ class MatchSongsFromTranscriptTest extends TestCase
             ],
         ]);
 
-        (new MatchSongsFromTranscript($log))->handle(
+        $this->handleJob(
+            new MatchSongsFromTranscript($log),
             app(SongLyricsMatchingService::class),
             app(StorageAdapterHelper::class),
             app(SongLyricOcrService::class),
@@ -740,7 +746,8 @@ class MatchSongsFromTranscriptTest extends TestCase
 
         $this->planSong($log, (int) Song::query()->latest('id')->value('id'));
 
-        (new MatchSongsFromTranscript($log))->handle(
+        $this->handleJob(
+            new MatchSongsFromTranscript($log),
             app(SongLyricsMatchingService::class),
             app(StorageAdapterHelper::class),
             app(SongLyricOcrService::class),
@@ -785,7 +792,8 @@ class MatchSongsFromTranscriptTest extends TestCase
 
         $this->planSong($log, $song->id);
 
-        (new MatchSongsFromTranscript($log))->handle(
+        $this->handleJob(
+            new MatchSongsFromTranscript($log),
             app(SongLyricsMatchingService::class),
             app(StorageAdapterHelper::class),
             app(SongLyricOcrService::class),
@@ -835,7 +843,8 @@ class MatchSongsFromTranscriptTest extends TestCase
 
         $this->planSong($log, $song->id);
 
-        (new MatchSongsFromTranscript($log))->handle(
+        $this->handleJob(
+            new MatchSongsFromTranscript($log),
             app(SongLyricsMatchingService::class),
             app(StorageAdapterHelper::class),
             app(SongLyricOcrService::class),
@@ -883,7 +892,8 @@ class MatchSongsFromTranscriptTest extends TestCase
             ],
         ]);
 
-        (new MatchSongsFromTranscript($log))->handle(
+        $this->handleJob(
+            new MatchSongsFromTranscript($log),
             app(SongLyricsMatchingService::class),
             app(StorageAdapterHelper::class),
             app(SongLyricOcrService::class),
@@ -923,7 +933,8 @@ class MatchSongsFromTranscriptTest extends TestCase
             ],
         ]);
 
-        (new MatchSongsFromTranscript($log))->handle(
+        $this->handleJob(
+            new MatchSongsFromTranscript($log),
             app(SongLyricsMatchingService::class),
             app(StorageAdapterHelper::class),
             app(SongLyricOcrService::class),
@@ -983,7 +994,8 @@ class MatchSongsFromTranscriptTest extends TestCase
             ],
         ]);
 
-        (new MatchSongsFromTranscript($log))->handle(
+        $this->handleJob(
+            new MatchSongsFromTranscript($log),
             app(SongLyricsMatchingService::class),
             app(StorageAdapterHelper::class),
             app(SongLyricOcrService::class),
@@ -1044,7 +1056,8 @@ class MatchSongsFromTranscriptTest extends TestCase
             ],
         ]);
 
-        (new MatchSongsFromTranscript($log))->handle(
+        $this->handleJob(
+            new MatchSongsFromTranscript($log),
             app(SongLyricsMatchingService::class),
             app(StorageAdapterHelper::class),
             app(SongLyricOcrService::class),
@@ -1281,7 +1294,8 @@ class MatchSongsFromTranscriptTest extends TestCase
 
     private function runSongMatching(MediaProcessingLog $log): void
     {
-        (new MatchSongsFromTranscript($log))->handle(
+        $this->handleJob(
+            new MatchSongsFromTranscript($log),
             app(SongLyricsMatchingService::class),
             app(StorageAdapterHelper::class),
             app(SongLyricOcrService::class),
@@ -1317,7 +1331,8 @@ class MatchSongsFromTranscriptTest extends TestCase
 
         $this->planSong($log, $song->id);
 
-        (new MatchSongsFromTranscript($log))->handle(
+        $this->handleJob(
+            new MatchSongsFromTranscript($log),
             app(SongLyricsMatchingService::class),
             app(StorageAdapterHelper::class),
             app(SongLyricOcrService::class),
@@ -1371,7 +1386,8 @@ class MatchSongsFromTranscriptTest extends TestCase
             ],
         ]);
 
-        (new MatchSongsFromTranscript($log))->handle(
+        $this->handleJob(
+            new MatchSongsFromTranscript($log),
             app(SongLyricsMatchingService::class),
             app(StorageAdapterHelper::class),
             app(SongLyricOcrService::class),
@@ -1414,7 +1430,8 @@ class MatchSongsFromTranscriptTest extends TestCase
 
         $this->planSong($log, $song->id);
 
-        (new MatchSongsFromTranscript($log))->handle(
+        $this->handleJob(
+            new MatchSongsFromTranscript($log),
             app(SongLyricsMatchingService::class),
             app(StorageAdapterHelper::class),
             app(SongLyricOcrService::class),
@@ -1457,7 +1474,8 @@ class MatchSongsFromTranscriptTest extends TestCase
             ],
         ]);
 
-        (new MatchSongsFromTranscript($log))->handle(
+        $this->handleJob(
+            new MatchSongsFromTranscript($log),
             app(SongLyricsMatchingService::class),
             app(StorageAdapterHelper::class),
             app(SongLyricOcrService::class),
@@ -1525,7 +1543,8 @@ class MatchSongsFromTranscriptTest extends TestCase
 
         $this->planSong($log, $song->id);
 
-        (new MatchSongsFromTranscript($log))->handle(
+        $this->handleJob(
+            new MatchSongsFromTranscript($log),
             app(SongLyricsMatchingService::class),
             app(StorageAdapterHelper::class),
             app(SongLyricOcrService::class),
@@ -1562,7 +1581,8 @@ class MatchSongsFromTranscriptTest extends TestCase
             $mock->shouldNotReceive('extractLyricsSamples');
         });
 
-        (new MatchSongsFromTranscript($log))->handle(
+        $this->handleJob(
+            new MatchSongsFromTranscript($log),
             app(SongLyricsMatchingService::class),
             app(StorageAdapterHelper::class),
             $mockOcr,
@@ -1627,7 +1647,8 @@ class MatchSongsFromTranscriptTest extends TestCase
 
         $this->planSong($log, $song->id);
 
-        (new MatchSongsFromTranscript($log))->handle(
+        $this->handleJob(
+            new MatchSongsFromTranscript($log),
             app(SongLyricsMatchingService::class),
             app(StorageAdapterHelper::class),
             app(SongLyricOcrService::class),
@@ -1675,7 +1696,8 @@ class MatchSongsFromTranscriptTest extends TestCase
             ],
         ]);
 
-        (new MatchSongsFromTranscript($log))->handle(
+        $this->handleJob(
+            new MatchSongsFromTranscript($log),
             app(SongLyricsMatchingService::class),
             app(StorageAdapterHelper::class),
             app(SongLyricOcrService::class),
@@ -1713,7 +1735,8 @@ class MatchSongsFromTranscriptTest extends TestCase
             ],
         ]);
 
-        (new MatchSongsFromTranscript($log))->handle(
+        $this->handleJob(
+            new MatchSongsFromTranscript($log),
             app(SongLyricsMatchingService::class),
             app(StorageAdapterHelper::class),
             app(SongLyricOcrService::class),
@@ -1770,7 +1793,8 @@ class MatchSongsFromTranscriptTest extends TestCase
 
         $this->planSong($log, $song->id);
 
-        (new MatchSongsFromTranscript($log))->handle(
+        $this->handleJob(
+            new MatchSongsFromTranscript($log),
             app(SongLyricsMatchingService::class),
             app(StorageAdapterHelper::class),
             app(SongLyricOcrService::class),
@@ -1817,7 +1841,8 @@ class MatchSongsFromTranscriptTest extends TestCase
             ],
         ]);
 
-        (new MatchSongsFromTranscript($log))->handle(
+        $this->handleJob(
+            new MatchSongsFromTranscript($log),
             app(SongLyricsMatchingService::class),
             app(StorageAdapterHelper::class),
             app(SongLyricOcrService::class),

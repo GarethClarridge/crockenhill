@@ -2076,7 +2076,8 @@ class DetectServiceStructureTest extends TestCase
         ], model: 'mock'));
 
         $job = new DetectServiceStructure($log);
-        $job->handle(
+        $this->handleJob(
+            $job,
             app(ServiceStructureInterface::class),
             app(SilenceSnapService::class),
             app(ServiceStructureValidator::class),
@@ -2291,7 +2292,8 @@ class DetectServiceStructureTest extends TestCase
         ], ['Fixture structure.'], 'mock'));
 
         $job = new DetectServiceStructure($log);
-        $job->handle(
+        $this->handleJob(
+            $job,
             app(ServiceStructureInterface::class),
             app(SilenceSnapService::class),
             app(ServiceStructureValidator::class),
@@ -2434,7 +2436,8 @@ class DetectServiceStructureTest extends TestCase
 
     private function runJob(MediaProcessingLog $log, bool $reconcile = false): void
     {
-        (new DetectServiceStructure($log, $reconcile))->handle(
+        $this->handleJob(
+            new DetectServiceStructure($log, $reconcile),
             app(ServiceStructureInterface::class),
             app(SilenceSnapService::class),
             app(ServiceStructureValidator::class),
@@ -2456,7 +2459,8 @@ class DetectServiceStructureTest extends TestCase
         $log->forceFill(['audio_timeline_path' => null])->save();
 
         try {
-            (new DetectServiceStructure($log))->handle(
+            $this->handleJob(
+                new DetectServiceStructure($log),
                 $detector,
                 app(SilenceSnapService::class),
                 app(ServiceStructureValidator::class),
@@ -2482,7 +2486,8 @@ class DetectServiceStructureTest extends TestCase
         $this->expectException(\RuntimeException::class);
         $this->expectExceptionMessage('Audio timeline artifact is unreadable');
 
-        (new DetectServiceStructure($log->fresh() ?? $log))->handle(
+        $this->handleJob(
+            new DetectServiceStructure($log->fresh() ?? $log),
             $detector,
             app(SilenceSnapService::class),
             app(ServiceStructureValidator::class),
@@ -2513,7 +2518,8 @@ class DetectServiceStructureTest extends TestCase
         $this->storeAudioTimeline($log, [[2210, 2400, 0.9, 0.1]]);
         $this->coveringSegments($log);
 
-        (new DetectServiceStructure($log->fresh() ?? $log))->handle(
+        $this->handleJob(
+            new DetectServiceStructure($log->fresh() ?? $log),
             $detector,
             app(SilenceSnapService::class),
             app(ServiceStructureValidator::class),
@@ -2559,7 +2565,8 @@ class DetectServiceStructureTest extends TestCase
         };
 
         try {
-            (new DetectServiceStructure($log))->handle(
+            $this->handleJob(
+                new DetectServiceStructure($log),
                 $detector,
                 app(SilenceSnapService::class),
                 app(ServiceStructureValidator::class),
@@ -2640,7 +2647,8 @@ class DetectServiceStructureTest extends TestCase
 
     private function handleDetection(MediaProcessingLog $log, ServiceStructureInterface $detector): void
     {
-        (new DetectServiceStructure($log))->handle(
+        $this->handleJob(
+            new DetectServiceStructure($log),
             $detector,
             app(SilenceSnapService::class),
             app(ServiceStructureValidator::class),
@@ -2678,7 +2686,8 @@ class DetectServiceStructureTest extends TestCase
         $this->storeTranscript($log);
         $this->coveringSegments($log);
 
-        (new DetectServiceStructure($log))->handle(
+        $this->handleJob(
+            new DetectServiceStructure($log),
             $detector,
             app(SilenceSnapService::class),
             app(ServiceStructureValidator::class),
