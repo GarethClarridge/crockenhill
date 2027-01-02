@@ -207,6 +207,35 @@ class SongTailSpeechOnsetTest extends TestCase
         $this->assertNull((new SongTailSpeechOnset)->cutFrom($words, self::END, 1000.0, $timeline, start: 990.0));
     }
 
+    /** #1546: decodes that disagree, and any pause before the speech, leave the whole song in and the speech out. */
+    #[Test]
+    public function a_song_keeps_its_last_line_as_the_decodes_drift_and_the_pause_varies(): void
+    {
+        $prayer = ['to', 'God', 'in', 'prayer', 'again.', 'But', 'let', 'me', 'mention'];
+        $timeline = $this->timeline([[970, 990, 0.75, 0.01], [990, 1010, 0.01, 0.8]]);
+        foreach ([0.1, 0.2, 0.3, 0.39, 0.41, 0.6, 1.0] as $drift) {
+            $index = 0;
+            $words = array_map(static function (array $decode) use ($drift, &$index): array {
+                $by = $index++ % 2 === 0 ? 0.0 : $drift;
+
+                return array_map(static fn (array $word): array => [...$word, 'start' => $word['start'] + $by, 'end' => $word['end'] + $by], $decode);
+            }, $this->decodes([...$this->sung(982.0, 6), ...$this->spoken(995.8, $prayer)]));
+            $cut = (new SongTailSpeechOnset)->cutFrom($words, self::END, 988.0, $timeline) ?? 988.0;
+            $this->assertTrue($cut >= 987.6 && $cut <= 995.8, "every other decode {$drift} s late: {$cut}");
+        }
+
+        $timeline = $this->timeline([[970, 995, 0.75, 0.01], [995, 1010, 0.01, 0.8]]);
+        foreach ([0.5, 1.0, 1.4, 1.6, 2.0, 3.0] as $pause) {
+            $words = $this->decodes([...$this->sung(988.0, 6), ...$this->spoken(993.6 + $pause, ['Now', 'let', 'us', 'pray', 'together'])]);
+            $cut = (new SongTailSpeechOnset)->cutFrom($words, self::END, 994.0, $timeline) ?? 994.0;
+            $this->assertTrue($cut >= 993.6 && $cut <= 993.6 + $pause + 0.001, "{$pause} s before the speech: {$cut}");
+        }
+
+        // The same words at the same times, sung: they are the song's, and the end does not move before them.
+        $sung = $this->decodes([...$this->sung(982.0, 6), ...$this->spoken(995.8, $prayer)]);
+        $this->assertNull((new SongTailSpeechOnset)->cutFrom($sung, self::END, 999.0, $this->timeline([[970, 1010, 0.75, 0.3, 0.4]])));
+    }
+
     /**
      * Every window's decode of the words it covers, as a decoder that hears them cleanly would give.
      *

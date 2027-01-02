@@ -74,6 +74,18 @@ class SongStartGapTest extends TestCase
         $this->assertSame(100.0, $gap->startFrom([$this->decode(['sing' => 98.0, 'Praise' => 100.9]), $this->decode(['sing' => 98.0, 'Praise' => 100.9])], 100.0, 100.0), 'A sung line is not waited for.');
     }
 
+    /** #1546: one decode timing the last word a little early or late neither clips that word nor the first note. */
+    #[Test]
+    public function a_start_stays_between_the_last_word_and_the_note_as_the_pause_and_the_decodes_vary(): void
+    {
+        foreach ([97.0, 98.4, 98.5, 99.0, 99.6, 99.8, 100.0] as $lastWord) {
+            foreach ([-0.1, 0.0, 0.1] as $drift) {
+                $start = (new SongStartGap)->startFrom([$this->decode(['sing' => $lastWord]), $this->decode(['sing' => $lastWord + $drift])], 100.0, 90.0);
+                $this->assertTrue($start >= $lastWord && $start <= 100.0, "the word ends at {$lastWord}, one decode {$drift} s off: {$start}");
+            }
+        }
+    }
+
     #[Test]
     public function only_a_start_just_after_talking_is_looked_at(): void
     {

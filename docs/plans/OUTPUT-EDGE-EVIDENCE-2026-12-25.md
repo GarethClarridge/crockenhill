@@ -153,6 +153,143 @@ available evidence, conflict behaviour, test and disposition.
   against the source, including unchanged controls. Record listening separately from machine flags.
   Coordinate with [#1468](https://github.com/GarethClarridge/crockenhill/issues/1468), [#1469](https://github.com/GarethClarridge/crockenhill/issues/1469) and [#1470](https://github.com/GarethClarridge/crockenhill/issues/1470).
 
+### What each duration decides
+
+Traced in the code on 1 January 2027. Each name is a class in the file of the same name, and values are seconds.
+A value with more than one meaning has a numbered entry for each. All the classes are under `app/Services`.
+Plain numbers written in the code are marked *inline*.
+**Varied** marks the limits the tests added with this table move across.
+
+**Shared limits (`OutputEdges/EdgeTimings`)**
+
+| Limit | Used by | Event it stands for |
+|---|---|---|
+| `CUE_BOUNDARY_TOLERANCE` .05, `SENTENCE_START_SLACK` .05 | most edge rules; `SentenceStarts`, `SentenceStart`, `SmearedStart` | two times are the same place |
+| `ANCHOR_REACH` 2 | (1) `WordPause`, `HeardOpening`, `AudibleCueOpenings`, `NextLine` (2) `WordPause`, `HeardStart`, `SilenceOrSpeech`, `OpeningInvitation`, `SongOpeningSentence`, `WordHeardElsewhere`, `NextLine` | (1) a heard word belongs to this line (2) a word this long is stretched, so its times are not trusted |
+| `SONG_END_REACH` 30 | (1) `SungWords`, `SilenceOrSpeech`, `SpeechOverMusic`, `SpeechAfterSong` (2) `SongsMusic`, `SongChangeDip` (3) `AnswerIdentity` (4) `SilenceOrSpeech::HELD_WORD_REPEATED_CUE` | (1) how far to look for what ends the song (2) another song is next to this one (3) which evidence an answer depends on (4) the same line said again nearby |
+| `SONG_END_LEAD` .5 | `SpeechOverMusic`, `SpeechAfterSong`, `SongCutBefore` | a line starting just before the cut is the speech after it |
+| `SPOKEN_END_TAIL` .3, at most half the pause | `SpokenEndTail`, `LastLineSounds`, `SplitJoin` | the last word dies away |
+| `DROPPED_WORD_REACH` 1, `DROPPED_WORD_QUIET` .15 | (1) `DroppedWords`, `SentenceStarts` (2) `LastWordSounds`, `SentenceTheRecordingJoins` use the quiet alone | (1) a word with no time of its own has ended (2) the voice has stopped |
+| `LAST_WORD_REACH` .3 **Varied** | (1) `LastWordSounds` (2) `PastTheSongsLastNote` (3) `SentenceTheRecordingJoins` | (1) the word sounds past its timed end (2) the song still sounds at a spoken start (3) the join is quiet |
+| `SONG_END_FADE_MIN` 1.5 | `SongFade`, `LastNote`, `TailSpeech` | no event: how the fade should sound |
+| `LONGEST_HEARD_WORD` 1.5 | `SungWords`, `SilenceOrSpeech`, `HeardOpening` | longer is a held note or a stretched time, not a spoken word |
+| `LONGEST_SPOKEN_WORD` 1 | `SentenceStart`, `SentenceStarts`, `AudibleCueOpenings`, `LastWordSounds`, `SmearedStart`, `SongCutBefore`, `SilenceOrSpeech`, `DecodedWords` | the word's times are at speaking pace |
+| `OBSERVED_GAP` .1 | (1) `WordPause`, `HeardOpening`, `DroppedWords`, `LastWordSounds` (2) `SpokenOpening`, `OpeningSentenceTail`, `SermonExtractionPlanResolver` | (1) nothing is said between two words (2) the sound levels have no hole |
+| `OBSERVED_PAUSE` .5 | `AudibleCueOpenings`, `HeardOpening`, `SpokenOpening`, `ReadingHandover`, `DecodedWords` | the speaker paused, so a new sentence can open |
+| `AMEN_QUIET_SECONDS` 1 | (1) `ClosingAmen` (2) `PastTheSongsLastNote` | (1) the congregation has finished (2) the song has finished |
+| `FIRST_WORD_LEAD` .5 | (1) `SentenceStarts`, `SmearedStart`, `OpeningQuiet`, `ClosingAmen`, `SplitJoin`, `ReadingHandover`, `OpeningSentenceTail`, `SpokenOpening` (2) `AudibleCueOpenings`, `SpokenOpening` | (1) room left before the first word (2) the cut is at the line's opening |
+| `FIRST_WORD_QUIET_REACH` .5 | `SentenceStarts`, `PastTheSongsLastNote` | where the quiet before a first word is looked for |
+| `DEAD_FEED_SECONDS` 2 | (1) `OutOfDeadFeed` (2) `SongMusicEdges` (3) `AudibleCueOpenings` | (1) the feed was lost (2) a wait before the first note worth removing (3) the recording opens during speech |
+
+**Spoken starts and ends (`OutputEdges`)**
+
+| Limit | Event it stands for |
+|---|---|
+| `SentenceStart::SENTENCE_START_PAUSE` .5; *inline* .5 to .1 before the word | a pause that separates sentences; room before the word. Pause **varied**, its exact limit not |
+| `SentenceStarts::WINDOW_FIRST_WORD` .2 | the word was timed by the edge of its audio window |
+| `SmearedStart::PAUSE` 1 | (1) separate runs of sound (2) enough quiet before an opening (3) a faint sound is someone else |
+| `SplitJoin::SPLIT_START_MARGIN` 1, also `SpokenOpening` | room after dead air |
+| `HeardStart::MUSIC_MOVE_SECONDS` 1 | the start jumped over music |
+| `OpeningInvitation::OPENING_MARGIN_PAUSE` .5, `SongOpeningSentence::SONG_START_SENTENCE_PAUSE` 1 | the invitation, or the song's spoken opening, is its own sentence |
+| `ReadingHandover::SENTENCE_GAP_SECONDS` 5; *inline* 12 | the reader walks to the front; how much of the reader's opening to compare |
+| `OpeningSentenceTail` *inline* 1.5; 2 before and 1 after; 1; .1 | the first line is at the cut; where a muted microphone comes back; it was muted; the line ends |
+| `SpokenOpening` *inline* 1.5 | which lines are left after the cut |
+| `SentenceTheRecordingJoins::RECORDING_OPENING` .5 | the clip opens with the recording |
+| `LastWordSounds` level .6, linger .05, frame .02 | the voice is still up; it is dying away; one sample |
+| `NextLine` drift .5, clipped word .2, next word 3 | line and word times disagree; the word was clipped; the next line follows |
+| `SentenceStop` at the cut .6, `ClosingSongAnnouncement` *inline* .3 | the sentence stops at the cut; the line belongs to the end |
+| `ClosingAmen::AMEN_QUIET_REACH` .3, `WordHeardElsewhere::SAME_WORD_GAP` .1 | the Amen's own quiet; one word heard twice |
+| `SoundLevels` `SAME_WORD_QUIET` .1, `ONSET_DIP_REACH` .25, `HEARD_SECONDS` .1 | the same word goes on; a dip before a new word; a sound, not a click |
+| `PastTheSongsLastNote::SONG_TAIL_REACH` 10 | how long a song may run into a spoken start |
+
+**Where a song ends**
+
+| Limit | Event it stands for |
+|---|---|
+| `SoundLevels` `SONG_END_SILENCE_SECONDS` 1, its tail .3, `SONG_END_QUIET_SECONDS` .25 | (1) the song has stopped (2) the music has really come back; the ring of the last note; a gap between sounds |
+| `SilenceOrSpeech::SONG_END_PAUSE_REACH` 1, `SongCutBefore::SONG_BEFORE_REACH` 2, `SungWords::SONG_END_INSIDE_REACH` 30 | how far back into the singing each may look |
+| `SongFade::SONG_END_FADE_MAX` 4 | no event: how the fade should sound |
+| `SongEndSpeechOnset` slides −9, −7, −5, −3, each 12 long | four audio windows, so a word must be heard in more than one |
+| `AgreedEdgeWords` `EDGE` 1, `TOLERANCE` .4, `WORD_SECONDS` 1, `AFTER_PAUSE` .8 | placed by the window's edge; the same word heard twice; speaking pace; the longest a word is taken to last. The last is also used by `WordTimedCues` |
+| `SongEndSpeechOnset` `RUN_GAP` 1.5, `BEFORE_CUT` .5, `MUSIC_AT` .5 | one run of speech; the run reaches the cut; music plays after it |
+| `SongEndSpeechOnset::LEAD` .3, also `AgreedSpeech`, `SongTailSpeechOnset`, `SongEndOutro`, `SongMusicEdges` | room before the speaker's first word |
+| `SongTailSpeechOnset` slides −22 to −4 (12 long), wide window −22 to +6 | the same, looking further back |
+| `SongTailSpeechOnset` `AGREED_RUN_GAP` 1.5, `WIDE_RUN_GAP` 1, `JOIN_SECONDS` 3, `GATE_SECONDS` 2 | one run of speech; runs that belong together; it opens in speech |
+| `SongTailSpeechOnset` `AGREED_MARGIN` 1.5, `WIDE_MARGIN` .5, `LINE_DRIFT` 1 | how far the two kinds of evidence may disagree about the same words. The first is **varied** |
+| `SongTailSpeechOnset` `OUTRO_LOOKBACK` 15, `OUTRO_FADE` 1.5, `OUTRO_DECODE_SECONDS` 14, `BEFORE_END` .5 | the search for speech over an outro, and its fade |
+| `SongTailLastLyric` `AGREE` .4, `EDGE` .25 | the same lyric heard twice; placed by the window's edge |
+| `SongEndSpokenWords` *inline* .03, .011; 1 and .5 | a real word; words stacked on one instant; the word is at the change of speaker |
+| `SongEndStems` 8 before, 16 after | the audio whose voice and instruments are separated |
+| `SongEndOutro::PAUSE_TO_SPEECH` 1 **Varied** | (1) how far round the speaker's first word the voice is searched (2) how far back from there the voice is followed |
+| `SongEndOutro::PAUSE_SECONDS` .3, also `SpokenOutroRemoval` | (1) the singer stopped (2) a breath before talking. **Varied** |
+| `SongEndOutro` `VOICED_SECONDS` .2, `TALKING_HELD` .3, `SUNG_PHRASE_SECONDS` .5 | a voice, talking, or a sung phrase, not a noise |
+| `SongEndOutro` `TALKING_BEFORE_REMOVAL` 3, `TALKING_WINDOW` 2.5, `TALKING_QUIET_BEFORE` 1.5 | enough talking to remove; where it is measured; the quiet before it |
+| `SongEndOutro` `OUTRO_REFERENCE` 3, `OUTRO_GONE_FOR` 1, `SONG_LEVEL_FROM` 8 to `SONG_LEVEL_TO` 1.5 | how loud the outro was; it has gone; how loud the song was |
+| `SongEndOutro` `SOUND_HELD` .6, `AUDIBLE_HELD` .5, `SOUND_GONE_MARGIN` .3, `SOUND_GONE_MOVE` .3, `SOUND_GONE_FADE` .5 | the sound is real; it has gone; the edit that follows |
+| `SongEndOutro` `LEAD_IN` 4 (also `LastNote`), `CLICK` .1, `DIRECTION_FADE` .8, `RECORDING_CUT_FADE` 3, *inline* 1.5 | no event: how the fade should sound |
+| `SongEndOutro::WORDLESS_PAUSE` 4, `SINGING_PAST_THE_CUT` 3 (also `SongPublicationBoundaryEvidenceService`) | a wordless voice after the song; singing was cut off |
+| `SongEndOutro` *inline* −6 to +2; 12 and 9; 1.5 | the voice read round the speaker's first word; how near a spoken direction must be; where the voice may come back |
+| `LastNote` `LONGEST` 30, `VOICE_HELD` .3, `LEAD` .1 | the longest last note; a voice is up; room before it |
+
+**Following a song's music (`SongMusicEdges` unless named)**
+
+| Limit | Event it stands for |
+|---|---|
+| `SustainedNotesTrack::LONGEST_REST` 1 **Varied** | (1) the music has ended, not rested (2) a hum just before a chord is part of it |
+| `SustainedNotesTrack` `LONGEST_BREAK` .3, `HUM_SECONDS` 5 | a note goes on; mains hum, not music |
+| `LONGEST_OUTRO` 30 **Varied** | music after the singing is still this song |
+| `BETWEEN_SONGS` 10 | the next song's introduction starts here |
+| `MISSED_ENDING` 2.5, `MISSED_INTRODUCTION` 3.5 | music was left out. Smaller amounts stay left out |
+| `KEPT_SILENCE` 6.5, `KEPT_WAIT` 5, `KEPT_TALKING` 1 | silence or talking was kept and should go |
+| `REACH` 12 windows; `AudioTimeline` windows are 5 each, so 60 | how far the music is followed |
+| `MUSIC_CARRIES_ON` 3, `MUSIC_UNDER_LAST_WORDS` 1 | the music did not stop; it is under the last words |
+| `TAIL` .3, `LEAD` .2 (also `SongMusicEdit`, `LastNote`, `SongsMusic`) | the last note rings; room before the first |
+| *inline* 4.5 back and 2 on; 1.5; 1.5 | where the last note is looked for; room before the next song; one run of talking |
+| `SongMusicEdit::ROOM_NOISE_PREFERENCE` 1 | no event: an edit too small to make |
+| `SongStartGap` reaches −14/+6 and −11/+9 | two audio windows round the start |
+| `SongStartGap` `AFTER_WORD` .3, `SOFT_OPENING` 1.3, `FINISHES_WITHIN` .25 | the last spoken word has died; a soft first note; the word finishes in time. The first is **varied** |
+| `SongChangeDip` 30, 20, 45 and 15, 30, 5; `SoundLevels::quietestSecond` *inline* 30 and .5 | transcript reach; a stretched line; search before and after; shortest song; least move; the level a dip is judged against, and the middle of its second |
+
+**Joins and lost sound**
+
+| Limit | Event it stands for |
+|---|---|
+| `JoinSplit::MINIMUM_GAP` 6, also `SpokenOpening` | nobody speaks across the join |
+| `JoinSpeechMeasure` `MINIMUM_RUN` .3, `CARRY` .15, `WORD_PADDING` .25, `END_INSIDE` .05, `START_INSIDE` .08, `FAR_SIDE` .02 | real speech; one phrase; a word's blurred ends; a word is cut into |
+| `JoinSpeechMeasure` `REACH` 30, `JoinSpeechEvidence` `REACH` 35 | how far round the join is read |
+| `JoinDenoisedLevels` frame 1024/48000, warm-up 235 frames (about 5), tail .5 | the noise filter's own delay |
+| `DependentSongOpening` remaining 30; *inline* .3, 40, 15, .5 and 1 | enough song left; the talk that belongs to it; the longest window; room after the new start |
+| `OutOfDeadFeed` `DEAD_FEED_RUN_SECONDS` .5, `DEAD_FEED_LEAD` .3 | sound has come back; room before it |
+| `DeadFeedInsideSection` `MINIMUM_SECONDS` 15, `EDGE_TOLERANCE` 1, also `DeadFeedExcision`, `SpokenOpening`, `SermonExtractionPlanResolver` | (1) a stretch worth removing (2) enough of an item was lost (3) enough is left |
+| `media-processing.video_quality.probe` frozen 20, black 5 | the picture was lost too |
+| `UnresolvedIntervals` reach .5, same cut .01 | a doubt belongs to this edge |
+
+**Evidence windows, the sermon plan and the final trims**
+
+| Limit | Event it stands for |
+|---|---|
+| `OutputEdgeDecodeWindow` pause .8, cap 15; *inline* .15 and 32 | the audio window opens and closes in a pause; a hole in the levels; how far levels are read |
+| `OutputEdgeWordTimings` lead-in 15, margin 1, forward 8, at most 30, gap 1; *inline* 1 each side | which words an edge is judged on |
+| `DecodedWords` `SMEARED_ANYWHERE` 3, `STACKED_WORDS_SECONDS` .05 | the word's times are not real |
+| `SpokenEdgeSentenceCheck` neighbour 2, context 20; `SentenceCheckedEdge` *inline* 40 | the text a model is asked about |
+| `SermonSongIntroductionCheck` 150, 75, 5, 30, 1.5 | which song and talk to ask about; where its music starts; one line ends |
+| `SermonExtractionPlanResolver` reading after handover 30, silent gap 15, between readings 90, unaccounted gap 30 | which items belong to the sermon |
+| `SermonExtractionPlanResolver` source overrun 1 (also `RecordingEnd`), recording opens 5 | the section ends, or opens, with the recording |
+| `media-processing.leading_quiet` lead 3, keep 1, speech window 300 (`LeadingQuietAssessment`, called by `TrimSermonLeadingQuiet` at extraction and `OpeningQuiet` for talks) | (1) a long quiet opening (2) quiet after a noise; room left; how loud this speaker is |
+| `media-processing.recording_tail` minimum 15, runs into 5, margin .5, last words 10 (`RecordingTailAssessment`, called by `FlagSermonRunsIntoRecordingEnd` at extraction) | the recording has gone quiet; the sermon reaches it; room left; the last words are really the end |
+| `VideoExtractionService` voice removal crossfade .15 | no event: how the edit should sound |
+
+Section bounds are set earlier, by `SilenceSnapService` (30), `SongLyricEdgeExtension` (90, 15, 3), `SongSpeechEdges`
+(25, 20), `UntranscribedSpeechBeforeSection` (10, 1), `SustainedSoundSongSections`, `SongMusicalIntroduction` and
+`ServiceStructureEnsembleComposer`. Checks such as `SongLyricsOutsideSection` and `SongQuietIntroduction` can hold a
+clip but never place a cut. These were listed, not traced use by use.
+
+`SENTENCE_START_LONG_PAUSE`, `SMEARED_WORD_SECONDS`, `BREATH_BEFORE` and the limits in `ClosingSongAnnouncement` are
+in the older CSV but no longer in the code.
+
+**Not tested here:** fades, joins, `SongChangeDip`, lost feed, the two final trims, `ReadingHandover`, the sermon plan
+and the earlier section bounds.
+
 ### Running it
 
 ```bash

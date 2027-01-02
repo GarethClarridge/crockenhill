@@ -459,6 +459,47 @@ class SongEndOutroTest extends TestCase
     }
 
     /**
+     * #1546: the last note held for longer, a longer wait before the talking, or the talking timed half a second out:
+     * the voice is only ever taken out from where the singing stops.
+     */
+    #[Test]
+    public function the_last_note_stays_whole_as_its_length_the_pause_and_the_agreed_onset_vary(): void
+    {
+        foreach ([0.0, 1.0, 2.0, 4.0] as $held) {
+            foreach ([0.5, 0.9, 1.1, 2.0, 3.0] as $pause) {
+                foreach ([-0.5, 0.0, 0.5, 0.9] as $drift) {
+                    $talking = $held + $pause;
+                    $ending = (new SongEndOutro)->ending($this->stems(
+                        voice: [[-8, $held, -24.0], [$held, $talking, -98.0], [$talking, 16, -35.0]],
+                        instruments: [[-8, $held, -30.0], [$held, 16, -70.0]],
+                    ), self::CUT + $talking + $drift, self::CUT);
+                    $case = "held {$held} s, pause {$pause} s, onset {$drift} s off";
+
+                    $this->assertNotNull($ending, $case);
+                    $this->assertTrue($ending['time'] >= self::CUT + $held - 0.001 && $ending['time'] <= self::CUT + $talking + 0.001, $case.": {$ending['time']}");
+                    $this->assertGreaterThanOrEqual(self::CUT + $held - 0.001, $ending['voice_removal']['from'] ?? INF, $case);
+                }
+            }
+        }
+    }
+
+    /** #1546: the voice that comes back after the pause is the song's when it sings another phrase, and the end follows it. */
+    #[Test]
+    public function another_sung_phrase_after_the_pause_moves_the_end(): void
+    {
+        foreach ([0.5, 0.9, 1.1, 2.0] as $pause) {
+            $ending = (new SongEndOutro)->ending($this->stems(
+                voice: [[-8, 0, -24.0], [0, $pause, -98.0], [$pause, $pause + 3, -24.0], [$pause + 3, $pause + 5, -98.0], [$pause + 5, 16, -35.0]],
+                instruments: [[-8, $pause + 3, -30.0], [$pause + 3, 16, -70.0]],
+            ), self::CUT + $pause + 5, self::CUT);
+
+            $this->assertNotNull($ending);
+            $this->assertEqualsWithDelta(self::CUT + $pause + 3, $ending['last_sung'], 0.001);
+            $this->assertGreaterThanOrEqual(self::CUT + $pause + 3 - 0.001, $ending['time']);
+        }
+    }
+
+    /**
      * Frames every 0.1 s from the cut − 8 s to the cut + 16 s, each span at one level.
      *
      * @param  list<array{0: float|int, 1: float|int, 2: float}>  $voice
