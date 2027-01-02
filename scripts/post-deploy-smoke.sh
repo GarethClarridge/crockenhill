@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2329 # As in release.sh.
 set -euo pipefail
 
 COMPOSE_FILE="${COMPOSE_FILE:-docker-compose.prod.yml}"
@@ -222,4 +223,5 @@ main() {
   printf 'Production post-deploy smoke checks passed.\n'
 }
 
-main "$@"
+# On one line, for the reason given at the end of release.sh.
+main "$@"; exit

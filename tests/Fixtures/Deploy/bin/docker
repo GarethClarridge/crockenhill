@@ -64,6 +64,7 @@ exec_in_container() {
     mysqldump*)
       fail_if "${FAKE_FAIL:-}" backup
       echo "-- fake dump"
+      echo "-- Dump completed on 2026-12-23 10:00:00"
       ;;
     php\ artisan\ *)
       local command="${3:-}"
