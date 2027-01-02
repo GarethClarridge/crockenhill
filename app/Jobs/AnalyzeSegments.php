@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Jobs;
 
 use App\Actions\RecordSermonWithoutRecording;
+use App\Console\Commands\HoldExcludedSilentRunsCommand;
 use App\Data\LivestreamSegment;
 use App\Enums\NoRecordingReason;
 use App\Enums\ProcessingStep;
@@ -272,9 +273,7 @@ class AnalyzeSegments extends ProcessingJob implements ShouldQueue
             'evidence' => $evidence,
         ]);
 
-        $this->processingLog->writeProcessingMetadata(static fn (array $metadata): array => [...$metadata, 'silent_source' => $evidence]);
-        $this->keepConfirmedSermonRecord($recordSermonWithoutRecording);
-        $this->holdSilentRecording($evidence, $processingRunTransitions, $processingNotificationRouter);
+        $this->holdAsSilent($evidence, $processingRunTransitions, $recordSermonWithoutRecording, $processingNotificationRouter);
 
         $processingStepTransitions->markAsCompleted(
             $this->processingLog->processing_id,
@@ -285,16 +284,27 @@ class AnalyzeSegments extends ProcessingJob implements ShouldQueue
         $this->chained = [];
     }
 
-    /** @param  array<string, mixed>  $evidence */
-    private function holdSilentRecording(
+    /**
+     * Everything a silent recording leaves on its run. Public for {@see HoldExcludedSilentRunsCommand}, which
+     * gives older runs the same; their working copies were deleted, so it does not say one is kept.
+     *
+     * @param  array<string, mixed>  $evidence
+     */
+    public function holdAsSilent(
         array $evidence,
         MediaProcessingRunTransitionService $processingRunTransitions,
+        RecordSermonWithoutRecording $recordSermonWithoutRecording,
         ProcessingNotificationRouter $processingNotificationRouter,
+        bool $copyIsKept = true,
     ): void {
-        $reason = sprintf(
-            'The recording is silent from start to end, so there is nothing to process. Check the sound feed and upload a copy with sound. This copy is kept for %d days.',
-            config()->integer('media-processing.processing.failed_recording_retention_days'),
-        );
+        $this->processingLog->writeProcessingMetadata(static fn (array $metadata): array => [...$metadata, 'silent_source' => $evidence]);
+        $this->keepConfirmedSermonRecord($recordSermonWithoutRecording);
+
+        $reason = 'The recording is silent from start to end, so there is nothing to process. Check the sound feed and upload a copy with sound.';
+
+        if ($copyIsKept) {
+            $reason .= sprintf(' This copy is kept for %d days.', config()->integer('media-processing.processing.failed_recording_retention_days'));
+        }
 
         if (! $processingRunTransitions->markForManualReview(
             $this->processingLog,

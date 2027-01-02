@@ -18,10 +18,11 @@ use Illuminate\Foundation\Testing\WithCachedRoutes;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Http;
-use ReflectionMethod;
+use Tests\Support\RunsJobs;
 
 abstract class TestCase extends BaseTestCase
 {
+    use RunsJobs;
     use WithCachedCommands;
     use WithCachedConfig;
     use WithCachedEvents;
@@ -95,21 +96,6 @@ abstract class TestCase extends BaseTestCase
         HistoricStagingGuard::resetBaselineForTesting();
 
         Cache::flush();
-    }
-
-    /**
-     * Run a job as the queue does: the container supplies every service handle() states, except the
-     * ones given here, which fill its first parameters in order.
-     */
-    protected function handleJob(object $job, mixed ...$services): void
-    {
-        $parameters = array_map(
-            static fn (\ReflectionParameter $parameter): string => $parameter->getName(),
-            (new ReflectionMethod($job, 'handle'))->getParameters(),
-        );
-        $given = array_combine(array_slice($parameters, 0, count($services)), array_values($services));
-
-        $this->app->call([$job, 'handle'], $given);
     }
 
     /**
