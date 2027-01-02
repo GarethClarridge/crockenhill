@@ -77,6 +77,13 @@
                     <div>
                         <p class="text-sm font-medium text-red-800">Processing Error</p>
                         <p class="text-sm text-red-700">{{ $this->statusMessage }}</p>
+                        @if($this->canRetry)
+                            <div class="mt-3">
+                                <x-form-button type="button" variant="primary" size="sm" wire:click="retryProcessing" wire:target="retryProcessing" loading-label="Starting...">
+                                    Try again
+                                </x-form-button>
+                            </div>
+                        @endif
                     </div>
                 </div>
             </div>

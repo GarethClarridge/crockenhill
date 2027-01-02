@@ -138,7 +138,7 @@ class AdminLivewireComponentsUseTraitTest extends TestCase
         ShowChurchService::class => [
             'changes' => [
                 'confirmSeparateTalks', 'answerEnsembleQuestion', 'answerEnsembleChoice', 'confirmRunSegment',
-                'reviewSelectedEvidence', 'deleteUpload', 'confirmNoSermon',
+                'reviewSelectedEvidence', 'retryRecording', 'deleteUpload', 'confirmNoSermon',
             ],
             'display' => [
                 'startEnsembleCorrection', 'addEnsembleCorrectionRow', 'removeEnsembleCorrectionRow',
@@ -148,13 +148,13 @@ class AdminLivewireComponentsUseTraitTest extends TestCase
         ShowSong::class => ['changes' => ['addPassages', 'acceptPassage', 'removePassage', 'featureVideo', 'unfeatureVideo', 'toggleQuietRecording', 'deleteVideo']],
         MediaUploadField::class => ['changes' => ['upload', 'remove'], 'display' => ['updatedFile']],
         MediaUpload::class => [
-            'changes' => ['uploadComplete', 'startProcessing', 'processAgain', 'joinParts', 'cancelProcessing', 'retryUpload'],
+            'changes' => ['uploadComplete', 'startProcessing', 'processAgain', 'joinParts', 'cancelProcessing', 'retryProcessing', 'retryUpload'],
             'display' => [
                 'updatedMediaType', 'updatedMediaFile', 'updatedWholeService', 'updatedInParts', 'cancelUpload', 'movePart',
                 'checkProcessingStatus', 'handleUploadError',
                 // Read by the view.
                 'getImportIngressBlockedProperty', 'getImportIngressOperationProperty', 'getStatusMessageProperty',
-                'getReviewLabelProperty', 'getStatusUrlProperty', 'getOffersPartsProperty',
+                'getReviewLabelProperty', 'getStatusUrlProperty', 'getCanRetryProperty', 'getOffersPartsProperty',
             ],
         ],
         CreateMeeting::class => ['changes' => ['save']],

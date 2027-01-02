@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Livewire\Admin;
 
+use App\Actions\RetryFailedRecording;
 use App\Data\ProcessingResult;
 use App\Data\RecordedParts;
 use App\Data\VideoProcessingOptions;
@@ -599,6 +600,34 @@ class MediaUpload extends Component
                 'error' => $exception->getMessage(),
             ]);
         }
+    }
+
+    public function retryProcessing(RetryFailedRecording $retryFailedRecording): void
+    {
+        $this->authorizeAdmin();
+
+        $log = $this->processingId === null ? null : $this->findAccessibleProcessingLog($this->processingId);
+
+        if ($log === null) {
+            return;
+        }
+
+        $result = $retryFailedRecording->execute($log, (int) Auth::id());
+
+        // The run may now be waiting for an answer, or already going: show it as it stands.
+        $this->status = UploadState::Processing;
+        $this->checkProcessingStatus();
+
+        if (! $result->success && $this->status === UploadState::Failed) {
+            $this->statusMessageOverride = $result->message;
+        }
+    }
+
+    public function getCanRetryProperty(): bool
+    {
+        return $this->status === UploadState::Failed
+            && $this->processingId !== null
+            && $this->findAccessibleProcessingLog($this->processingId)?->canBeRetriedByAdmin() === true;
     }
 
     public function checkProcessingStatus(): void
