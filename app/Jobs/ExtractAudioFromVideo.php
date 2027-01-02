@@ -73,7 +73,7 @@ class ExtractAudioFromVideo implements ShouldQueue
             }
 
             // Convert relative storage path to absolute filesystem path
-            $disk = config('filesystems.default', 'local');
+            $disk = config()->string('filesystems.default', 'local');
             $videoPath = Storage::disk($disk)->path($storedFilePath);
 
             Log::info('ExtractAudioFromVideo path resolution', [

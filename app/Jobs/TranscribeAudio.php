@@ -36,7 +36,7 @@ class TranscribeAudio extends ProcessingJob implements ShouldQueue
     public function __construct(
         public MediaProcessingLog $processingLog,
     ) {
-        $this->timeout = max(60, (int) config('media-processing.transcription.job_timeout', 1800));
+        $this->timeout = max(60, config()->integer('media-processing.transcription.job_timeout', 1800));
     }
 
     /**
@@ -256,7 +256,7 @@ class TranscribeAudio extends ProcessingJob implements ShouldQueue
         ) {
             $middleware[] = (new WithoutOverlapping('local-whisper-transcription'))
                 ->shared()
-                ->releaseAfter(max(5, (int) config('media-processing.transcription.local_whisper_lock_release_after', 60)))
+                ->releaseAfter(max(5, config()->integer('media-processing.transcription.local_whisper_lock_release_after', 60)))
                 ->expireAfter($this->timeout + 120);
         }
 

@@ -725,7 +725,7 @@ class MediaProcessingLog extends Model
      * keep its length exactly: a boundary written one minute late moves both ends
      * of the sermon by the same minute.
      *
-     * @param  array<int, array{start_time: float, end_time: float}>|null  $segments
+     * @param  array<array-key, mixed>|null  $segments  Spans as the extraction recorded them; readers check each one
      */
     public function recordStoredSermonVideo(float $observedDuration, ?array $segments = null): void
     {

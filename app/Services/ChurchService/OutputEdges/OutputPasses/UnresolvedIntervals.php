@@ -10,6 +10,7 @@ use App\Services\ChurchService\OutputEdges\OutputEdgeEvidence;
 use App\Services\ChurchService\Structure\ServiceStructureValidator;
 use App\Services\ChurchService\Structure\UntranscribedSpeechBeforeSection;
 use App\Services\Media\Audio\UntranscribedSpeechRecovery;
+use InvalidArgumentException;
 
 /** Speech recovery could not decode, taken into every output that borders it (F11). */
 class UnresolvedIntervals
@@ -198,6 +199,34 @@ class UnresolvedIntervals
                         'before_end' => $before !== null ? (float) $before->end_time : null];
                 }
             }
+        }
+
+        return $intervals;
+    }
+
+    /**
+     * A plan's recorded `unresolved_intervals`, checked back into their shape.
+     *
+     * @return list<array{interval: array{0: float, 1: float}, section_id: int}>
+     */
+    public static function recorded(mixed $value): array
+    {
+        if (! is_array($value)) {
+            throw new InvalidArgumentException('Recorded unresolved intervals are malformed.');
+        }
+
+        $intervals = [];
+
+        foreach ($value as $entry) {
+            $from = data_get($entry, 'interval.0');
+            $to = data_get($entry, 'interval.1');
+            $sectionId = data_get($entry, 'section_id');
+
+            if (! (is_int($from) || is_float($from)) || ! (is_int($to) || is_float($to)) || ! is_int($sectionId)) {
+                throw new InvalidArgumentException('Recorded unresolved intervals are malformed.');
+            }
+
+            $intervals[] = ['interval' => [(float) $from, (float) $to], 'section_id' => $sectionId];
         }
 
         return $intervals;

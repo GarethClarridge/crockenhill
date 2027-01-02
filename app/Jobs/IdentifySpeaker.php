@@ -39,7 +39,7 @@ class IdentifySpeaker extends ProcessingJob implements ShouldQueue
     public function __construct(
         private MediaProcessingLog $processingLog
     ) {
-        $this->onQueue(config('media-processing.speaker_identification.queue', 'speaker-identification'));
+        $this->onQueue(config()->string('media-processing.speaker_identification.queue', 'speaker-identification'));
     }
 
     public function handle(EmbedSermonVoice $embedder, SpeakerNaming $naming, ApplySpeakerNaming $applier, SpeakerVoiceLibrary $library): void
@@ -108,7 +108,7 @@ class IdentifySpeaker extends ProcessingJob implements ShouldQueue
             }
 
             // Gate 4: Audio must be long enough for reliable identification
-            $minDuration = (int) config('media-processing.speaker_identification.min_duration', 30);
+            $minDuration = config()->integer('media-processing.speaker_identification.min_duration', 30);
 
             if ($sermon->duration !== null && $sermon->duration < $minDuration) {
                 $this->storeDecision('skipped_short', "Audio too short ({$sermon->duration}s < {$minDuration}s)");

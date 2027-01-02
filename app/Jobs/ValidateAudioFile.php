@@ -55,7 +55,7 @@ class ValidateAudioFile implements ShouldQueue
             $storedFilePath = $this->resolveStoredFilePath();
             $originalName = $this->processingLog->original_filename;
 
-            $sermonDisk = (string) config('media-processing.storage.sermon_disk', 'public');
+            $sermonDisk = config()->string('media-processing.storage.sermon_disk', 'public');
             $sermonStorage = Storage::disk($sermonDisk);
             $diskDriver = config("filesystems.disks.{$sermonDisk}.driver");
             $isS3Disk = is_string($diskDriver) && $diskDriver === 's3';

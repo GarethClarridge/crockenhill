@@ -132,7 +132,7 @@ class FlagSermonRecutShortening
      *
      * @param  array{sermon_id: int, audio_file_path: string, duration_seconds: float|null, basis: string, sha256: string|null}|null  $measured
      * @param  list<array{start_time: float, end_time: float}>|null  $spans
-     * @return array<string, mixed>|null the assessment, or null when there is no incumbent recording
+     * @return array{held: bool, old_duration_seconds: float|null, lost_seconds: float|null, incumbent_sermon_id: int, incumbent_audio_file_path: string, incumbent_sha256: string|null, old_duration_basis: string, new_duration_seconds: float, new_spans_sha256: string|null, lost_fraction: float|null, thresholds: array{seconds: float, fraction: float}, accepted: mixed, waived: string|null}|null the assessment, or null when there is no incumbent recording
      */
     public function __invoke(MediaProcessingLog $run, float $newDuration, ?array $measured = null, ?array $spans = null): ?array
     {
