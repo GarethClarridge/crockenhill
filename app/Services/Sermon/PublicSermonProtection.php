@@ -17,8 +17,11 @@ use App\Services\Media\Audio\TranscriptStorageService;
 use App\Services\Processing\MediaProcessingRunTransitionService;
 use App\Services\Processing\ProcessingRunOrchestrator;
 use App\Services\Processing\UnifiedMediaProcessor;
+use Carbon\CarbonInterface;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
@@ -26,22 +29,26 @@ use InvalidArgumentException;
 use Throwable;
 
 /**
- * A second recording of a service replaces its public sermon only when a person chooses that (#1514).
+ * The one rule for which recording a service's sermon uses: a second recording takes its place only when a
+ * person chooses that, whether or not the sermon is public (#1514).
  *
  * {@see UnifiedMediaProcessor} marks each new upload with {@see self::KEY}. A marked run whose service
- * already has a sermon from another recording is held before any work is done, with its recording kept,
- * until someone chooses on the run's review page. A run with no mark was started some other way and is
- * never held here.
+ * already has a sermon or a recording from another run is held before any work is done, with its recording
+ * kept, until someone chooses on the run's review page. A run with no mark was started some other way: it is
+ * never held here, and {@see BetterSermonRecording} decides for it.
  */
 class PublicSermonProtection
 {
     /** `processing_metadata` key. Present: ask first. `replace` holds the answer, and `sermon_id` which sermon. */
     public const string KEY = 'sermon_replacement';
 
+    private const array WORKING = [ProcessingStatus::Pending, ProcessingStatus::Started, ProcessingStatus::Processing];
+
     public function __construct(
         private readonly SermonCreationService $sermons,
         private readonly MediaProcessingRunTransitionService $transitions,
         private readonly TranscriptStorageService $transcripts,
+        private readonly SermonFilenameParser $filenames,
     ) {}
 
     /**
@@ -59,24 +66,59 @@ class PublicSermonProtection
 
         $sermons = $this->protectedSermons($run);
 
-        if (($choice['replace'] ?? null) !== true) {
+        if (($choice['replace'] ?? null) !== true || $sermons->isEmpty() || $this->anotherRunWasChosenSince($run)) {
             return $sermons;
         }
 
         // Choosing to replace without saying which is an answer only while there is one to replace.
-        $answered = isset($choice['sermon_id'])
-            ? $sermons->contains('id', $choice['sermon_id']) || $sermons->isEmpty()
-            : $sermons->count() < 2;
+        $chosen = isset($choice['sermon_id'])
+            ? $sermons->firstWhere('id', $choice['sermon_id'])
+            : ($sermons->count() === 1 ? $sermons->first() : null);
 
-        return $answered ? new Collection : $sermons;
+        return $chosen instanceof Sermon && $this->refusal($chosen, $run) === null ? new Collection : $sermons;
     }
 
     /**
-     * Whether the run may not speak for its service: its question is open, or the answer was to keep the sermon.
+     * Whether the run has to stop for a person before it starts. Once it is working, only a sermon stops it.
+     */
+    public function mustAskBeforeWork(MediaProcessingLog $run): bool
+    {
+        $choice = self::choice($run);
+
+        return $choice !== null
+            && ($this->awaitingChoice($run)->isNotEmpty()
+                || $this->otherRecordings($run)->contains(fn (MediaProcessingLog $other): bool => ($choice['replace'] ?? null) !== true
+                    || self::wasChosenAfter($other, $run)));
+    }
+
+    /**
+     * Why the run's recording cannot take the sermon's place, for the person choosing; null when it can.
+     */
+    public function refusal(Sermon $sermon, MediaProcessingLog $run): ?string
+    {
+        return match (true) {
+            $sermon->asset_disk !== null && $sermon->asset_disk !== config('media-processing.storage.sermon_disk', 'public') => 'This sermon is part of the archive import and has not been released, so the new recording cannot replace it.',
+            $this->isBeingFinishedElsewhere($sermon, $run) => 'This sermon is still being processed. Wait until that has finished, or cancel it, then choose.',
+            ! $this->sermons->canReplaceRecording($sermon, $run) => 'The new recording has no video and this sermon has, so it cannot replace it.',
+            default => null,
+        };
+    }
+
+    /**
+     * Whether the run may not speak for its service: it is held, it would replace a public sermon nobody chose
+     * to replace, or the answer was to keep the sermon.
      */
     public function standsAside(MediaProcessingLog $run): bool
     {
-        return (self::choice($run)['replace'] ?? null) === false || $this->awaitingChoice($run)->isNotEmpty();
+        return (self::choice($run)['replace'] ?? null) === false
+            || self::isHeldForChoice($run)
+            || $this->awaitingChoice($run)->contains('publication_state', SermonPublicationState::Published);
+    }
+
+    /** Whether a person decides about this run's sermon, so that no other rule may. */
+    public static function asksAPerson(MediaProcessingLog $run): bool
+    {
+        return self::choice($run) !== null;
     }
 
     public static function choseToReplace(MediaProcessingLog $run): bool
@@ -92,20 +134,25 @@ class PublicSermonProtection
     }
 
     /**
-     * Hold the run for a person when it would replace a sermon nobody chose to replace.
+     * Hold the run for a person when it would replace a sermon nobody chose to replace, or, before any work
+     * is done, when its service already has another recording.
      */
-    public function hold(MediaProcessingLog $run): bool
+    public function hold(MediaProcessingLog $run, bool $beforeWork = false): bool
     {
         $sermons = $this->awaitingChoice($run);
 
-        if ($sermons->isEmpty()) {
+        if ($sermons->isEmpty() && ! ($beforeWork && $this->mustAskBeforeWork($run))) {
+            $this->nameOnlySermon($run);
+
             return false;
         }
 
         $titles = $sermons->map(fn (Sermon $sermon): string => "“{$sermon->title}”")->implode(' and ');
-        $reason = $sermons->count() === 1
-            ? "This service already has a sermon, {$titles}, from another recording. Nothing on the website has changed, and this recording has been kept. Choose whether it replaces that sermon."
-            : "This service already has {$sermons->count()} sermons: {$titles}. Nothing on the website has changed, and this recording has been kept. Choose which sermon it replaces, if any.";
+        $reason = match ($sermons->count()) {
+            0 => 'This service already has another recording. Nothing on the website has changed, and this recording has been kept. Choose whether to use it.',
+            1 => "This service already has a sermon, {$titles}, from another recording. Nothing on the website has changed, and this recording has been kept. Choose whether it replaces that sermon.",
+            default => "This service already has {$sermons->count()} sermons: {$titles}. Nothing on the website has changed, and this recording has been kept. Choose which sermon it replaces, if any.",
+        };
 
         if (! $this->transitions->markForManualReview($run, MediaProcessingLog::REVIEW_REASON_SERMON_REPLACEMENT, $reason)) {
             return true;
@@ -133,6 +180,24 @@ class PublicSermonProtection
         }
 
         return true;
+    }
+
+    /** An answer that did not say which sermon is about the only one there is, and no other. */
+    private function nameOnlySermon(MediaProcessingLog $run): void
+    {
+        if (! self::choseToReplace($run) || isset(self::choice($run)['sermon_id'])) {
+            return;
+        }
+
+        $sermon = $this->protectedSermons($run)->first();
+
+        if ($sermon instanceof Sermon) {
+            $run->writeProcessingMetadata(static function (array $metadata) use ($sermon): array {
+                $metadata[self::KEY]['sermon_id'] = $sermon->id;
+
+                return $metadata;
+            });
+        }
     }
 
     /**
@@ -289,24 +354,31 @@ class PublicSermonProtection
     }
 
     /**
+     * @param  int|null  $sermonId  null when the service has other recordings but no sermon yet
+     *
      * @throws InvalidArgumentException when the run is no longer waiting, cannot replace that sermon or cannot be started
      */
-    public function replace(MediaProcessingLog $run, int $sermonId, int $userId): void
+    public function replace(MediaProcessingLog $run, ?int $sermonId, int $userId): void
     {
         $reason = (string) $run->error_message;
 
         DB::transaction(function () use ($run, $sermonId, $userId): void {
-            $sermon = $this->lockQuestion($run)->find($sermonId);
+            $sermons = $this->lockQuestion($run);
+            $sermon = $sermonId === null ? null : $sermons->find($sermonId);
 
-            if (! $sermon instanceof Sermon) {
-                throw new InvalidArgumentException('That sermon is no longer one this recording can replace. Reload the page.');
+            if ($sermonId === null ? $sermons->isNotEmpty() : ! $sermon instanceof Sermon) {
+                throw new InvalidArgumentException('The service’s sermons have changed since this page was opened. Reload the page.');
             }
 
-            if (! $this->sermons->canReplaceRecording($sermon, $run)) {
-                throw new InvalidArgumentException('This recording holds less than the one the sermon already has, so it cannot replace it.');
+            $refusal = $sermon instanceof Sermon
+                ? $this->refusal($sermon, $run)
+                : $this->otherRecordingsRefusal($this->otherRecordings($run));
+
+            if ($refusal !== null) {
+                throw new InvalidArgumentException($refusal);
             }
 
-            $this->answer($run, ['replace' => true, 'sermon_id' => $sermon->id], $userId);
+            $this->answer($run, ['replace' => true, ...($sermon instanceof Sermon ? ['sermon_id' => $sermon->id] : [])], $userId);
             $this->transitions->confirmManualReview($run, $userId);
             $this->returnToService($run);
         });
@@ -335,7 +407,7 @@ class PublicSermonProtection
             $run->forceFill([
                 'superseded_at' => now(),
                 'superseded_by_processing_log_id' => $holder === null
-                    ? $run->superseded_by_processing_log_id
+                    ? $run->superseded_by_processing_log_id ?? $this->otherRecordings($run)->first()?->id
                     : MediaProcessingLog::query()->where('processing_id', $holder)->value('id'),
             ])->save();
         });
@@ -375,17 +447,18 @@ class PublicSermonProtection
     }
 
     /**
-     * The service's sermons that have a recording and are public, or about to be: a sermon still being
-     * checked by a run in progress could be published while this one works. A run that has already made
-     * its sermon replaces only its own.
+     * The service's sermons that have another run's recording, public or not. A run that has already made
+     * its sermon replaces only its own, unless a person has since chosen another recording for it.
      *
      * @return Collection<int, Sermon>
      */
     public function protectedSermons(MediaProcessingLog $run): Collection
     {
-        if ($run->sermon_id !== null || Sermon::query()->where('livestream_processing_id', $run->processing_id)->where('content_type', TalkType::Sermon)->exists()) {
+        if ($this->hasItsOwnSermon($run)) {
             return new Collection;
         }
+
+        $givenToAnother = $this->anotherRunWasChosenSince($run);
 
         return Sermon::query()
             ->where('date', $this->sermons->extractDate($run, $run->original_filename))
@@ -394,21 +467,122 @@ class PublicSermonProtection
             ->orderBy('id')
             ->get()
             ->filter(fn (Sermon $sermon): bool => (filled($sermon->audio_file_path) || filled($sermon->video_file_path))
-                && ($sermon->publication_state === SermonPublicationState::Published || $this->isBeingFinishedElsewhere($sermon, $run)))
+                && ($givenToAnother || $sermon->publication_state === SermonPublicationState::Published
+                    || ($sermon->recording_metadata[WeeklyPublicationGate::KEY]['processing_id'] ?? null) !== $run->processing_id))
             ->values();
     }
 
+    /**
+     * Earlier uploads for the run's service that have no sermon, and later ones a person has since chosen: still
+     * being processed, waiting for a person, or finished without one. One that failed or was set aside leaves the service with nothing to choose from.
+     *
+     * @return Collection<int, MediaProcessingLog>
+     */
+    public function otherRecordings(MediaProcessingLog $run): Collection
+    {
+        if ($this->hasItsOwnSermon($run)) {
+            return new Collection;
+        }
+
+        $date = $this->sermons->extractDate($run, $run->original_filename);
+        $service = $this->sermons->extractServiceType($run, $run->original_filename);
+
+        // A run with no recorded date or service takes them from its filename. One with no date there
+        // either is not counted: nobody knows which service it is.
+        return MediaProcessingLog::query()
+            ->whereKeyNot($run->getKey())
+            ->whereNull('sermon_id')
+            ->whereNull('superseded_at')
+            ->where(fn (Builder $query): Builder => $query->whereDate('extracted_date', $date)->orWhereNull('extracted_date'))
+            ->where(fn (Builder $query): Builder => $query->where('extracted_service', $service)->orWhereNull('extracted_service'))
+            ->where(fn (Builder $query): Builder => $query
+                ->whereIn('status', [...self::WORKING, ProcessingStatus::Completed])
+                ->orWhere(fn (Builder $query): Builder => $query
+                    ->where('status', ProcessingStatus::Failed)
+                    ->where('current_step', 'manual_review_required')))
+            ->orderByDesc('id')
+            ->get()
+            ->reject(fn (MediaProcessingLog $other): bool => ($other->id > $run->id && ! self::wasChosenAfter($other, $run))
+                || ($other->extracted_date ?? $this->filenames->tryExtractDateFromFilename($other->original_filename))?->toDateString() !== $date
+                || $this->sermons->extractServiceType($other, $other->original_filename) !== $service
+                || $other->isExcluded()
+                || $other->retirementRecord() !== null
+                || Sermon::query()->where('livestream_processing_id', $other->processing_id)->where('content_type', TalkType::Sermon)->exists())
+            ->values();
+    }
+
+    /**
+     * @param  Collection<int, MediaProcessingLog>  $recordings
+     */
+    public function otherRecordingsRefusal(Collection $recordings): ?string
+    {
+        return $recordings->contains(fn (MediaProcessingLog $other): bool => in_array($other->status, self::WORKING, true))
+            ? 'The other recording is still being processed. Wait until that has finished, or cancel it, then choose.'
+            : null;
+    }
+
+    private function hasItsOwnSermon(MediaProcessingLog $run): bool
+    {
+        return $this->ownSermonId($run) !== null && ! $this->anotherRunWasChosenSince($run);
+    }
+
+    private function ownSermonId(MediaProcessingLog $run): ?int
+    {
+        return $run->sermon_id
+            ?? Sermon::query()->where('livestream_processing_id', $run->processing_id)->where('content_type', TalkType::Sermon)->first()?->id;
+    }
+
+    /**
+     * Whether a person has chosen another recording for the run's sermon since the run was given it. The choice
+     * counts before the other recording has reached the sermon, unless that run was cancelled first.
+     */
+    private function anotherRunWasChosenSince(MediaProcessingLog $run): bool
+    {
+        $sermonId = $this->ownSermonId($run);
+
+        if ($sermonId === null) {
+            return false;
+        }
+
+        return MediaProcessingLog::query()
+            ->whereKeyNot($run->getKey())
+            ->where(fn (Builder $query): Builder => $query
+                ->where('sermon_id', $sermonId)
+                ->orWhere(fn (Builder $query): Builder => $query
+                    ->where('processing_metadata->'.self::KEY.'->sermon_id', $sermonId)
+                    ->where('status', '!=', ProcessingStatus::Cancelled)))
+            ->get()
+            ->contains(fn (MediaProcessingLog $other): bool => self::wasChosenAfter($other, $run));
+    }
+
+    /** Whether a person chose the other recording, and has not chosen this run's since. */
+    private static function wasChosenAfter(MediaProcessingLog $other, MediaProcessingLog $run): bool
+    {
+        return self::choseToReplace($other)
+            && (! self::choseToReplace($run) || self::chosenAt($other)->isAfter(self::chosenAt($run)));
+    }
+
+    /** A file processed again on purpose was chosen when it was sent. */
+    private static function chosenAt(MediaProcessingLog $run): CarbonInterface
+    {
+        $chosenAt = self::choice($run)['chosen_at'] ?? null;
+
+        return is_string($chosenAt) ? Carbon::parse($chosenAt) : ($run->created_at ?? now());
+    }
+
+    /** Whether another run is still working on the sermon, and could write to it after this one. */
     private function isBeingFinishedElsewhere(Sermon $sermon, MediaProcessingLog $run): bool
     {
-        $gate = $sermon->recording_metadata[WeeklyPublicationGate::KEY] ?? null;
-
-        return is_array($gate)
-            && ($gate['state'] ?? null) === WeeklyPublicationGate::AWAITING
-            && ($gate['processing_id'] ?? null) !== $run->processing_id
-            && MediaProcessingLog::query()
-                ->where('processing_id', $gate['processing_id'] ?? null)
-                ->whereIn('status', [ProcessingStatus::Pending, ProcessingStatus::Started, ProcessingStatus::Processing])
-                ->exists();
+        return MediaProcessingLog::query()
+            ->whereKeyNot($run->getKey())
+            ->whereIn('status', self::WORKING)
+            ->where(fn (Builder $query): Builder => $query
+                ->where('sermon_id', $sermon->id)
+                ->orWhereIn('processing_id', array_filter([
+                    $sermon->livestream_processing_id,
+                    $sermon->recording_metadata[WeeklyPublicationGate::KEY]['processing_id'] ?? null,
+                ])))
+            ->exists();
     }
 
     /**

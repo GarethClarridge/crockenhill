@@ -20,6 +20,9 @@ use App\Models\Sermon;
  * capture that started partway through never wins on picture alone. A retired run holds
  * nothing: a weekly run retired into a round keeps its published sermon only until release
  * replaces it with the re-import's cut.
+ *
+ * This is for runs nobody can be asked about, such as an import's: for every other run a person chooses, and
+ * {@see PublicSermonProtection} is the only rule.
  */
 class BetterSermonRecording
 {
@@ -33,8 +36,8 @@ class BetterSermonRecording
         $quality = self::quality($run);
 
         // A run that already made its own sermon keeps it; replacing one is a re-cut's decision.
-        // A person who chose this recording has settled which is better.
-        if ($run->church_service_id === null || $quality === null || PublicSermonProtection::choseToReplace($run)
+        // Nor does this rule speak where a person chooses ({@see PublicSermonProtection}).
+        if ($run->church_service_id === null || $quality === null || PublicSermonProtection::asksAPerson($run)
             || Sermon::query()->where('livestream_processing_id', $run->processing_id)->where('content_type', TalkType::Sermon)->exists()) {
             return null;
         }

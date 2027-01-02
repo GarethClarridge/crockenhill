@@ -150,13 +150,22 @@ class SermonCreationService
         $incomingLevel = $this->detectIncomingRichness($processingLog, $options);
         $action = $this->decideUpsertAction($existingLevel, $incomingLevel);
 
-        if ($options->publishingSection === null && PublicSermonProtection::choseToReplace($processingLog)) {
+        $chosen = $options->publishingSection === null && PublicSermonProtection::choseToReplace($processingLog);
+
+        // Kinds rank recordings only where no person was asked to choose.
+        if ($action === SermonUpsertAction::Reject && $options->publishingSection === null
+            && PublicSermonProtection::asksAPerson($processingLog)
+            && ($chosen ? $this->canReplaceRecording($existing, $processingLog) : blank($existing->audio_file_path) && blank($existing->video_file_path))) {
+            $action = SermonUpsertAction::Replace;
+        }
+
+        if ($chosen) {
             app(PublicSermonProtection::class)->rememberSermon($existing, $processingLog);
             // The sermon keeps its video until the new one is stored: until then the run's is a working file.
             $options = $options->withoutVideo();
         }
 
-        return $this->withRecordingCompleteness($this->withReviewedSeries(match ($action) {
+        $sermon = $this->withRecordingCompleteness($this->withReviewedSeries(match ($action) {
             SermonUpsertAction::Enrich => $this->enrichExisting($existing, $processingLog, $options),
             SermonUpsertAction::Replace => $this->replaceExisting($existing, $processingLog, $options),
             SermonUpsertAction::Reject => $this->rejectOrForce(
@@ -168,6 +177,30 @@ class SermonCreationService
                 $incomingLevel,
             ),
         }, $options), $processingLog, $options);
+
+        return $chosen ? $this->nowFrom($sermon, $processingLog, $options) : $sermon;
+    }
+
+    /**
+     * Name the chosen run as the sermon's source, whatever kind of recording it had before.
+     */
+    private function nowFrom(Sermon $sermon, MediaProcessingLog $processingLog, SermonCreationOptions $options): Sermon
+    {
+        $updates = ['source_type' => $options->sourceType];
+
+        if (! $processingLog->isWholeServiceRun()) {
+            $updates += ['livestream_processing_id' => null, 'segment_start_time' => null, 'segment_end_time' => null];
+        }
+
+        if ($this->weeklyPublicationGate->awaits($sermon)) {
+            $metadata = $sermon->recording_metadata ?? [];
+            $metadata[WeeklyPublicationGate::KEY]['processing_id'] = $processingLog->processing_id;
+            $updates['recording_metadata'] = $metadata;
+        }
+
+        $sermon->forceFill($updates)->save();
+
+        return $sermon;
     }
 
     private function recordIncumbent(Sermon $sermon, MediaProcessingLog $run): void
@@ -455,15 +488,11 @@ class SermonCreationService
     }
 
     /**
-     * Whether the run's recording is at least as rich as the sermon's, so it can take its place.
+     * Whether a person may choose the run's recording for the sermon: any may be, except sound for video.
      */
     public function canReplaceRecording(Sermon $sermon, MediaProcessingLog $processingLog): bool
     {
-        $incoming = $processingLog->processing_type === MediaType::Audio && $processingLog->isWholeServiceRun()
-            ? SermonRichnessLevel::AudioService
-            : $this->richnessOf($this->incomingMediaType($processingLog));
-
-        return $this->decideUpsertAction($this->detectExistingRichness($sermon), $incoming) !== SermonUpsertAction::Reject;
+        return blank($sermon->video_file_path) || $this->incomingMediaType($processingLog) !== MediaType::Audio;
     }
 
     /**
@@ -695,7 +724,8 @@ class SermonCreationService
 
         $incoming = $this->incomingMediaType($processingLog);
 
-        if ($incoming === MediaType::Audio || $incoming === MediaType::Livestream) {
+        if ($incoming === MediaType::Audio || $incoming === MediaType::Livestream
+            || (PublicSermonProtection::choseToReplace($processingLog) && filled($options->audioFilePath))) {
             $updates['audio_file_path'] = $options->audioFilePath;
 
             if (filled($options->audioFilePath)) {

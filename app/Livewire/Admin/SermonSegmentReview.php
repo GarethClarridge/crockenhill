@@ -12,7 +12,7 @@ use App\Models\Sermon;
 use App\Models\User;
 use App\Services\Media\Video\VideoStorageService;
 use App\Services\Sermon\PublicSermonProtection;
-use App\Services\Sermon\SermonCreationService;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\View\View;
 use InvalidArgumentException;
@@ -55,7 +55,7 @@ class SermonSegmentReview extends Component
         $this->success('Sermon segment confirmed. Processing will resume shortly.');
     }
 
-    public function replaceSermon(int $sermonId, PublicSermonProtection $publicSermons): void
+    public function replaceSermon(PublicSermonProtection $publicSermons, ?int $sermonId = null): void
     {
         $this->authorizeAdmin();
 
@@ -68,7 +68,7 @@ class SermonSegmentReview extends Component
         }
 
         $this->processingLog->refresh();
-        $this->success('Processing has started. This recording will replace the sermon.');
+        $this->success('Processing has started. This recording will be used for the sermon.');
     }
 
     public function keepSermon(PublicSermonProtection $publicSermons): void
@@ -84,19 +84,23 @@ class SermonSegmentReview extends Component
         }
 
         $this->processingLog->refresh();
-        $this->success('The sermon stays as it is. This recording will not be used.');
+        $this->success('The service stays as it is. This recording will not be used.');
     }
 
-    public function render(VideoStorageService $videoStorageService, PublicSermonProtection $publicSermons, SermonCreationService $sermons): View
+    public function render(VideoStorageService $videoStorageService, PublicSermonProtection $publicSermons): View
     {
         if ($this->asksWhichRecordingToUse($this->processingLog)) {
             $waiting = PublicSermonProtection::isHeldForChoice($this->processingLog);
 
+            $recordings = $waiting ? $publicSermons->otherRecordings($this->processingLog) : new Collection;
+
             return view('livewire.admin.sermon-replacement-choice', [
+                'recordings' => $recordings,
+                'recordingsRefusal' => $publicSermons->otherRecordingsRefusal($recordings),
                 'waiting' => $waiting,
                 'choices' => $waiting ? $publicSermons->protectedSermons($this->processingLog)->map(fn (Sermon $sermon): array => [
                     'sermon' => $sermon,
-                    'replaceable' => $sermons->canReplaceRecording($sermon, $this->processingLog),
+                    'refusal' => $publicSermons->refusal($sermon, $this->processingLog),
                 ]) : collect(),
             ])->layout('layouts.admin', [
                 'title' => 'Choose which recording to use',
