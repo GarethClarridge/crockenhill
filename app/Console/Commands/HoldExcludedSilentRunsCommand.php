@@ -19,7 +19,7 @@ use Throwable;
  * has replaced and one excluded for any other reason are left alone. Once held, a run is unresolved in the
  * import's accounting until a person answers it or closes it with `historic-import:exclude-run`.
  *
- * Deletion trigger: delete this once it has been applied to the maintainer's import database and a second
+ * Deletion trigger. Delete once it has been applied to the maintainer's import database and a second
  * run there reports none to hold.
  */
 class HoldExcludedSilentRunsCommand extends Command
