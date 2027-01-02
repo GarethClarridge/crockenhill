@@ -707,6 +707,34 @@ class PublicSermonProtectionTest extends TestCase
         $this->assertTrue(app(ProcessingRunOrchestrator::class)->retry($first->refresh())->success);
     }
 
+    /** Neither recording has a sermon yet, so only the choice itself says which one the service uses. */
+    #[Test]
+    #[TestWith([null])]
+    #[TestWith([true])]
+    public function a_retry_of_an_earlier_recording_asks_again_once_a_later_one_was_chosen(?bool $earlierAnswer): void
+    {
+        $first = $this->newRun('livestream', [
+            'status' => ProcessingStatus::Failed,
+            'current_step' => 'manual_review_required',
+            'processing_metadata' => ['sermon_replacement' => ['replace' => $earlierAnswer, 'chosen_at' => now()->subHour()->toIso8601String()]],
+        ]);
+        $chosen = $this->runOf($this->upload());
+        $this->asAdmin(SermonSegmentReview::class, ['processingLog' => $chosen])->call('replaceSermon')->assertDispatched('notify', type: 'success');
+        Bus::fake();
+
+        $this->assertFalse(app(ProcessingRunOrchestrator::class)->retry($first->refresh())->success);
+
+        $this->assertHeld($first);
+        Bus::assertNothingDispatched();
+        Bus::assertNothingBatched();
+        $this->asAdmin(SermonSegmentReview::class, ['processingLog' => $first])
+            ->assertSee($chosen->original_filename)
+            ->assertSee('still being processed');
+
+        app(ProcessingRunOrchestrator::class)->cancel($chosen->refresh());
+        $this->assertTrue(app(ProcessingRunOrchestrator::class)->retry($first->refresh())->success);
+    }
+
     #[Test]
     public function an_earlier_recording_known_only_by_its_filename_is_asked_about(): void
     {

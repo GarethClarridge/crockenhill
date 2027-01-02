@@ -87,7 +87,8 @@ class PublicSermonProtection
 
         return $choice !== null
             && ($this->awaitingChoice($run)->isNotEmpty()
-                || (($choice['replace'] ?? null) !== true && $this->otherRecordings($run)->isNotEmpty()));
+                || $this->otherRecordings($run)->contains(fn (MediaProcessingLog $other): bool => ($choice['replace'] ?? null) !== true
+                    || self::wasChosenAfter($other, $run)));
     }
 
     /**
@@ -472,8 +473,8 @@ class PublicSermonProtection
     }
 
     /**
-     * Earlier uploads for the run's service that have no sermon: still being processed, waiting for a person,
-     * or finished without one. One that failed or was set aside leaves the service with nothing to choose from.
+     * Earlier uploads for the run's service that have no sermon, and later ones a person has since chosen: still
+     * being processed, waiting for a person, or finished without one. One that failed or was set aside leaves the service with nothing to choose from.
      *
      * @return Collection<int, MediaProcessingLog>
      */
@@ -489,7 +490,7 @@ class PublicSermonProtection
         // A run with no recorded date or service takes them from its filename. One with no date there
         // either is not counted: nobody knows which service it is.
         return MediaProcessingLog::query()
-            ->where('id', '<', $run->id)
+            ->whereKeyNot($run->getKey())
             ->whereNull('sermon_id')
             ->whereNull('superseded_at')
             ->where(fn (Builder $query): Builder => $query->whereDate('extracted_date', $date)->orWhereNull('extracted_date'))
@@ -501,7 +502,8 @@ class PublicSermonProtection
                     ->where('current_step', 'manual_review_required')))
             ->orderByDesc('id')
             ->get()
-            ->reject(fn (MediaProcessingLog $other): bool => ($other->extracted_date ?? $this->filenames->tryExtractDateFromFilename($other->original_filename))?->toDateString() !== $date
+            ->reject(fn (MediaProcessingLog $other): bool => ($other->id > $run->id && ! self::wasChosenAfter($other, $run))
+                || ($other->extracted_date ?? $this->filenames->tryExtractDateFromFilename($other->original_filename))?->toDateString() !== $date
                 || $this->sermons->extractServiceType($other, $other->original_filename) !== $service
                 || $other->isExcluded()
                 || $other->retirementRecord() !== null
@@ -542,8 +544,6 @@ class PublicSermonProtection
             return false;
         }
 
-        $chosenAt = self::choseToReplace($run) ? self::chosenAt($run) : null;
-
         return MediaProcessingLog::query()
             ->whereKeyNot($run->getKey())
             ->where(fn (Builder $query): Builder => $query
@@ -552,8 +552,14 @@ class PublicSermonProtection
                     ->where('processing_metadata->'.self::KEY.'->sermon_id', $sermonId)
                     ->where('status', '!=', ProcessingStatus::Cancelled)))
             ->get()
-            ->contains(fn (MediaProcessingLog $other): bool => self::choseToReplace($other)
-                && ($chosenAt === null || self::chosenAt($other)->isAfter($chosenAt)));
+            ->contains(fn (MediaProcessingLog $other): bool => self::wasChosenAfter($other, $run));
+    }
+
+    /** Whether a person chose the other recording, and has not chosen this run's since. */
+    private static function wasChosenAfter(MediaProcessingLog $other, MediaProcessingLog $run): bool
+    {
+        return self::choseToReplace($other)
+            && (! self::choseToReplace($run) || self::chosenAt($other)->isAfter(self::chosenAt($run)));
     }
 
     /** A file processed again on purpose was chosen when it was sent. */
