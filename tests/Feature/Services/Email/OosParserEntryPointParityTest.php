@@ -360,7 +360,7 @@ class OosParserEntryPointParityTest extends TestCase
             function (OosEmailSourceDocument $source) use ($recorder): OosEmailItemExtractionResult {
                 $recorder->calls[] = [
                     'subject' => $source->subject,
-                    'body' => $source->promptBody(),
+                    'body' => $source->semanticPromptBody(),
                     'received_date' => $source->receivedDate,
                 ];
 

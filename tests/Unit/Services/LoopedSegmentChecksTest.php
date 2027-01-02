@@ -147,7 +147,7 @@ class LoopedSegmentChecksTest extends TestCase
         $transcript = new ChurchServiceTranscript(
             array_map(static fn (array $cue): array => ['start' => (float) $cue[0], 'end' => (float) $cue[1], 'text' => $cue[2]], $cues),
             600.0,
-            ChurchServiceTranscript::SOURCE_SIDECAR,
+            'sidecar',
         );
         $composition = new EnsembleComposition(ServiceStructure::fromSections($sections), $disputes, [], false, false, 4, false, []);
 

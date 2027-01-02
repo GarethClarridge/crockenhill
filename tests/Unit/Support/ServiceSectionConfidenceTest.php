@@ -50,13 +50,6 @@ class ServiceSectionConfidenceTest extends TestCase
     }
 
     #[Test]
-    public function it_increases_confidence_with_clamping(): void
-    {
-        $this->assertSame(0.8, ServiceSectionConfidence::increase(0.5, 0.3));
-        $this->assertSame(1.0, ServiceSectionConfidence::increase(0.9, 0.2));
-    }
-
-    #[Test]
     public function it_decreases_confidence_with_clamping(): void
     {
         $this->assertSame(0.2, ServiceSectionConfidence::decrease(0.5, 0.3));

@@ -65,7 +65,7 @@
 | WP5 | **Removed from this plan** — historic readiness G9/WP10 owns one-shot retirement | external | historic G9 |
 | WP6 | **DONE 2026-12-24.** Regression nets: query-count assertions (6.1 DONE 2026-07-24) + computed-call structural test (F6.1 guard, §5 opportunity) | mechanical | WP2 item 1 |
 | WP7 | PHPStan level-9 ratchet in clustered sessions (F1.1, F1.3 completion) | design | Q4 blocks only final config flip |
-| WP8 | Dead-code detector: one trial, then keep or drop ([#1517](https://github.com/GarethClarridge/crockenhill/issues/1517); added 2026-12-24) | trial | **Run 2026-12-25; probably-real findings checked 2026-12-30.** Keeping the check waits for the maintainer's decision |
+| WP8 | Dead-code detector: one trial, then keep or drop ([#1517](https://github.com/GarethClarridge/crockenhill/issues/1517); added 2026-12-24) | trial | **DONE 2027-01-01.** The check was dropped and the 28 items that only tests used were deleted |
 
 WP2+WP6 as one PR stack; WP3 and WP4 items independently as answers/approvals arrive; WP7 can
 start after that stack; WP1 is a separate maintenance PR and need not block the quality fixes.
@@ -512,7 +512,11 @@ in between). Each was searched for in Blade, JavaScript, config, routes, scripts
 | 2 | Left: `ServiceStructureValidator::OOS_REVIEW_FLAGS` and `OOS_REVIEW_REASONS`. `EnsembleEvidenceVersion` hashes that file, so editing it changes what banked evidence is compared with |
 | 28 | Left, because tests use them and the maintainer has not agreed to remove tests. Listed below |
 
-Used only by tests (a method here may be the subject of its test, or a helper that other tests lean on):
+**Decision, 1 January 2027.** The maintainer decided not to keep the check, and to delete the 28 items that only
+tests used, with their tests. Neither package was ever in `composer.json`.
+
+**Result, 1 January 2027.** All 28 were checked again in Blade, JavaScript, config, routes, scripts, queued jobs and
+string calls. None had gained a use, and all were deleted:
 
 - Data objects: `ChurchServiceTranscript::SOURCE_SIDECAR`; `OosEmailSourceDocument::exactLine`, `promptBody`;
   `SermonMetadata::withOriginalName`; `ThumbnailResult::getThumbnailPath`, `getMetadata`, `getMetadataValue`
@@ -521,13 +525,14 @@ Used only by tests (a method here may be the subject of its test, or a helper th
 - Models and presenters: `SermonBuilder::processingCompleted`, `processingFailed`, `processingInProgress`,
   `bySourceType`; `LivestreamSegment::getSegmentsSummary`; `PageImagePresenter::hasImage`
 - Services and support: `BritishEnglishConverter::clearCache`, `getStats`; `ChurchServiceProposalCensus::fromProposals`;
-  `VideoExtractionService::extractSegmentAsFile` (beside the three methods #1507 lists);
-  `SermonExposurePolicy::shouldIncludeInSitemap`; `SermonStorageService::clearInternalCaches`;
-  `SongLyricOcrService::extractLyrics`; `MojibakeRepair::repairNullable`; `ServiceSectionConfidence::increase`;
-  `SongCatalogueTitlePolicy::matchTypeFor`
+  `VideoExtractionService::extractSegmentAsFile`; `SermonExposurePolicy::shouldIncludeInSitemap`;
+  `SermonStorageService::clearInternalCaches`; `SongLyricOcrService::extractLyrics`; `MojibakeRepair::repairNullable`;
+  `ServiceSectionConfidence::increase`; `SongCatalogueTitlePolicy::matchTypeFor`
 
-One of these matters more than tidiness: the sitemap does not call `shouldIncludeInSitemap`, so the tests of that
-method do not check what the sitemap lists.
+Two things went with them. `VideoExtractionService::extractConcatenatedSegmentAsFile` had no other caller in the app
+once `extractSegmentAsFile` went, and `SermonStorageService::clearCachedMetadata` no longer accepts no sermon. Tests
+that only used a deleted item as a helper now check the same behaviour another way. The methods listed in
+[#1507](https://github.com/GarethClarridge/crockenhill/issues/1507) had already been deleted.
 
 ## Closure
 

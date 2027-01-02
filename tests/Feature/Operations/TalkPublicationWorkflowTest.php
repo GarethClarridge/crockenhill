@@ -189,7 +189,7 @@ class TalkPublicationWorkflowTest extends TestCase
         $exposurePolicy = app(SermonExposurePolicy::class);
         $this->assertFalse($exposurePolicy->canAccessType($talkType, null));
         $this->assertFalse($exposurePolicy->shouldExposeOnSermonApi($sermon));
-        $this->assertFalse($exposurePolicy->shouldIncludeInSitemap($sermon));
+        $this->assertFalse(Sermon::query()->whereVisibleInSitemap()->whereKey($sermon->id)->exists());
 
         // It renders on the one dated route with the talk template for a verified
         // member, and sends a guest to login.

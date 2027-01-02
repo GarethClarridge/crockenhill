@@ -90,30 +90,6 @@ class SermonMetadataDataTest extends TestCase
         ];
     }
 
-    // ── withOriginalName ──────────────────────────────────────────────────────
-
-    #[Test]
-    public function it_returns_new_instance_with_updated_original_name(): void
-    {
-        $original = SermonMetadata::create(
-            date: Carbon::parse('2024-01-01'),
-            service: SermonService::Morning,
-            filename: 'hash.mp3',
-            originalName: 'old-name.mp3',
-            duration: 1800.0,
-        );
-
-        $updated = $original->withOriginalName('new-name.mp3');
-
-        $this->assertNotSame($original, $updated);
-        $this->assertSame('new-name.mp3', $updated->originalName);
-        $this->assertSame('old-name.mp3', $original->originalName);
-        // Other fields preserved
-        $this->assertSame('hash.mp3', $updated->filename);
-        $this->assertSame(1800.0, $updated->duration);
-        $this->assertSame(SermonService::Morning, $updated->service);
-    }
-
     #[Test]
     public function it_exposes_only_its_constructor_properties_in_order(): void
     {

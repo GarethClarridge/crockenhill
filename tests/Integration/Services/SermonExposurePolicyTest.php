@@ -108,22 +108,6 @@ class SermonExposurePolicyTest extends TestCase
     }
 
     #[Test]
-    public function should_include_in_sitemap_logic(): void
-    {
-        $sermon = Sermon::factory()->create(['content_type' => TalkType::Sermon]);
-        $childrensTalk = Sermon::factory()->create(['content_type' => TalkType::ChildrensTalk]);
-
-        // Sermons are always included
-        Config::set('church.talks.public_types', ['sermon', 'childrens_talk']);
-        $this->assertTrue($this->policy->shouldIncludeInSitemap($sermon));
-        $this->assertTrue($this->policy->shouldIncludeInSitemap($childrensTalk));
-
-        Config::set('church.talks.public_types', ['sermon']);
-        $this->assertTrue($this->policy->shouldIncludeInSitemap($sermon));
-        $this->assertFalse($this->policy->shouldIncludeInSitemap($childrensTalk));
-    }
-
-    #[Test]
     public function public_url_is_the_dated_url_for_every_type(): void
     {
         $date = Carbon::create(2025, 5, 20);

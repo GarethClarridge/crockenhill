@@ -7,7 +7,6 @@ namespace Tests\Integration;
 use App\Data\ThumbnailMetadata;
 use App\Models\Sermon;
 use App\Presenters\SermonViewPresenter;
-use App\Services\Sermon\SermonStorageService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Storage;
@@ -321,23 +320,21 @@ class SermonThumbnailTest extends TestCase
 
     public function test_thumbnail_url_with_custom_storage_disk(): void
     {
-        // Test with different storage disk configuration
         config(['thumbnail-generation.storage.disk' => 'custom_disk']);
-        // Refresh the internal cache of the singleton or instance if it exists
-        // SermonViewPresenter uses SermonStorageService
-        app(SermonStorageService::class)->clearInternalCaches();
+        Storage::fake('custom_disk', ['url' => 'https://custom-disk.example.com']);
+
+        // The presenter from setUp() holds a storage service that read the old disk.
+        $this->app->forgetScopedInstances();
+        $presenter = app(SermonViewPresenter::class);
 
         $thumbnailPath = 'sermons/thumbnails/custom-test.jpg';
         $sermon = Sermon::factory()->create(['thumbnail_file_path' => $thumbnailPath]);
-
-        // Mock custom storage disk
-        Storage::fake('custom_disk');
         Storage::disk('custom_disk')->put($thumbnailPath, 'fake image content');
 
-        // The model should use the configured disk
-        $thumbnailUrl = $this->sermonViewPresenter->thumbnailUrl($sermon);
-        $this->assertNotNull($thumbnailUrl);
-        $this->assertStringContainsString($thumbnailPath, $thumbnailUrl);
+        $this->assertStringStartsWith(
+            Storage::disk('custom_disk')->url($thumbnailPath),
+            (string) $presenter->thumbnailUrl($sermon),
+        );
     }
 
     public function test_sermon_can_be_updated_with_thumbnail_data(): void

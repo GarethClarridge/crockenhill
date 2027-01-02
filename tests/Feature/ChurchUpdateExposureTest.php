@@ -197,7 +197,6 @@ class ChurchUpdateExposureTest extends TestCase
         $talk = $this->churchUpdate();
         $policy = app(SermonExposurePolicy::class);
         $this->assertFalse($policy->shouldExposeOnChurchService($talk));
-        $this->assertFalse($policy->shouldIncludeInSitemap($talk));
         $this->assertFalse(Sermon::query()->whereVisibleInSitemap()->whereKey($talk->id)->exists());
     }
 

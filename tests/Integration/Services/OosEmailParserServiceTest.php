@@ -36,10 +36,7 @@ class OosEmailParserServiceTest extends TestCase
         $extraction = $this->extraction([$this->plan('morning', '2026-03-15', 0.95, [['type' => 'welcome', 'title' => 'Welcome'], ['type' => 'song', 'title' => 'Before the throne of God above'], ['type' => 'prayer', 'title' => 'Opening prayer'], ['type' => 'bible_reading', 'title' => 'Luke 15:1-32']])]);
         $extractor = FixedOosSemanticParserCandidate::using(
             function (OosEmailSourceDocument $source) use ($captured, $extraction): OosEmailItemExtractionResult {
-                $captured->body = implode("\n", array_map(
-                    static fn (int $lineId): string => (string) $source->exactLine($lineId),
-                    $source->lineIds(),
-                ));
+                $captured->body = implode("\n", array_column($source->semanticLineRecords(), 'exact_text'));
                 $captured->receivedDate = (string) $source->receivedDate;
 
                 return $extraction;
@@ -102,10 +99,7 @@ class OosEmailParserServiceTest extends TestCase
         $extraction = $this->extraction([$this->plan('morning', '2026-03-15')]);
         $extractor = FixedOosSemanticParserCandidate::using(
             function (OosEmailSourceDocument $source) use ($captured, $extraction): OosEmailItemExtractionResult {
-                $captured->body = implode("\n", array_map(
-                    static fn (int $lineId): string => (string) $source->exactLine($lineId),
-                    $source->lineIds(),
-                ));
+                $captured->body = implode("\n", array_column($source->semanticLineRecords(), 'exact_text'));
 
                 return $extraction;
             },

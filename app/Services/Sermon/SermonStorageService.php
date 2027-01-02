@@ -60,22 +60,6 @@ class SermonStorageService
     }
 
     /**
-     * Clear all request-level memoization caches and cached metadata.
-     *
-     * Useful for long-running processes (like queue workers or tests) to
-     * ensure fresh configuration and state lookups for each operation.
-     */
-    public function clearInternalCaches(): void
-    {
-        $this->refreshConfig();
-        $this->clearCachedMetadata();
-        $this->memoizedVersions = [];
-        $this->memoizedDiskUrls = [];
-        $this->memoizedFileInfo = [];
-        $this->memoizedThumbnailDisks = [];
-    }
-
-    /**
      * Refresh configuration values from the global config.
      */
     private function refreshConfig(): void
@@ -426,25 +410,17 @@ class SermonStorageService
 
     /**
      * Clear cached file metadata and request-level memoization for a sermon.
-     *
-     * @param  Sermon|null  $sermon  The sermon to clear; if null, broad caches could be cleared (none currently)
      */
-    public function clearCachedMetadata(?Sermon $sermon = null): void
+    public function clearCachedMetadata(Sermon $sermon): void
     {
-        if ($sermon) {
-            Cache::forget($this->fileMetadataCacheKey($sermon));
+        Cache::forget($this->fileMetadataCacheKey($sermon));
 
-            // Also clear request-level memoization for this sermon
-            unset($this->memoizedFileInfo[$this->getFileInfoCacheKey($sermon)]);
+        // Also clear request-level memoization for this sermon
+        unset($this->memoizedFileInfo[$this->getFileInfoCacheKey($sermon)]);
 
-            if ($sermon->thumbnail_file_path) {
-                unset($this->memoizedThumbnailDisks[$sermon->thumbnail_file_path]);
-            }
-
-            return;
+        if ($sermon->thumbnail_file_path) {
+            unset($this->memoizedThumbnailDisks[$sermon->thumbnail_file_path]);
         }
-
-        // Logic for clearing broad caches if needed (none currently)
     }
 
     private function appendVersion(string $url, string $version): string

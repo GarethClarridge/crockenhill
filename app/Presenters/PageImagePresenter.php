@@ -13,16 +13,6 @@ class PageImagePresenter
         private readonly PageImageCacheService $pageImageCacheService,
     ) {}
 
-    public function hasImage(Page $page): bool
-    {
-        $urls = $this->pageImageCacheService->get($page);
-
-        return $urls['desktop'] !== null
-            || $urls['tablet'] !== null
-            || $urls['mobile'] !== null
-            || $urls['small'] !== null;
-    }
-
     public function headingImageSmallUrl(Page $page): ?string
     {
         return $this->pageImageCacheService->get($page)['small'];

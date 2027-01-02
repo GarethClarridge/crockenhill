@@ -614,7 +614,7 @@ class ImportOosArchiveCommandTest extends TestCase
     {
         $this->app->instance(OosSemanticParserCandidate::class, FixedOosSemanticParserCandidate::using(
             function (OosEmailSourceDocument $source): OosEmailItemExtractionResult {
-                $date = str_contains($source->promptBody(), 'Abide') ? '2026-07-26' : '2026-07-12';
+                $date = str_contains(implode("\n", array_column($source->lineRecords(), 'text')), 'Abide') ? '2026-07-26' : '2026-07-12';
 
                 return new OosEmailItemExtractionResult(
                     items: [['type' => 'song', 'title' => 'Amazing Grace']],
@@ -1533,7 +1533,7 @@ class ImportOosArchiveCommandTest extends TestCase
     public function a_changed_source_after_import_is_reported_without_touching_the_service(): void
     {
         $this->app->instance(OosSemanticParserCandidate::class, FixedOosSemanticParserCandidate::using(function (OosEmailSourceDocument $source): OosEmailItemExtractionResult {
-            $item = ['type' => 'song', 'title' => trim($source->promptBody())];
+            $item = ['type' => 'song', 'title' => trim(implode("\n", array_column($source->lineRecords(), 'text')))];
 
             return new OosEmailItemExtractionResult(
                 items: [$item],

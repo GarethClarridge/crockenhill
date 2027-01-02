@@ -31,13 +31,6 @@ class SongLyricOcrService
      */
     private const string OCR_PROMPT = 'Read the projected song lyrics visible on screen. Return only the lyrics text, one line per line. If no lyrics are visible, return NONE.';
 
-    public function extractLyrics(float $startTime, float $endTime, string $localVideoPath): ?string
-    {
-        $samples = $this->extractLyricsSamples($startTime, $endTime, $localVideoPath, 1);
-
-        return $samples[0] ?? null;
-    }
-
     /**
      * Sample several frames across the segment and OCR each, returning the distinct
      * lyric texts found in time order. Multiple samples allow callers to detect

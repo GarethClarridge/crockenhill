@@ -57,27 +57,6 @@ class VideoExtractionService
         $this->audioPath = config('media-processing.storage.paths.audio', 'sermons/audio');
     }
 
-    /** @param  float|null  $audioFadeOut  Seconds over which the sound fades out at the end of the cut */
-    public function extractSegmentAsFile(string $inputPath, object $segment, ?string $outputFilename = null, ?float $audioFadeOut = null): string
-    {
-        return $this->extractConcatenatedSegmentAsFile($inputPath, [[
-            'start_time' => (float) ($segment->startTime ?? $segment->start_time ?? 0),
-            'end_time' => (float) ($segment->endTime ?? $segment->end_time ?? 0),
-        ]], $outputFilename, $audioFadeOut);
-    }
-
-    /**
-     * An untreated cut: the sound as recorded. Production cuts name their profile
-     * through {@see extractMedia()}.
-     *
-     * @param  list<array{start_time: float, end_time: float}>  $segments
-     * @param  float|null  $audioFadeOut  Seconds over which the last span's sound fades out (a song ending at speech)
-     */
-    public function extractConcatenatedSegmentAsFile(string $inputPath, array $segments, ?string $outputFilename = null, ?float $audioFadeOut = null): string
-    {
-        return $this->extractMedia($inputPath, $segments, null, $outputFilename, $audioFadeOut)->requireVideoPath();
-    }
-
     /**
      * Encode each span's picture and sound together, then concatenate paired streams.
      *

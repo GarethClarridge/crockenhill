@@ -142,7 +142,7 @@ class StandardProcessingResponseTest extends TestCase
         Storage::fake('do_spaces');
         Config::set('thumbnail-generation.storage.disk', 'do_spaces');
         Config::set('filesystems.disks.do_spaces.cdn_endpoint', 'https://cdn.example.com');
-        app(SermonStorageService::class)->clearInternalCaches();
+        $this->app->forgetInstance(SermonStorageService::class);
 
         $sermon = Sermon::factory()->create([
             'thumbnail_file_path' => 'sermons/thumbnails/test-thumbnail.jpg',

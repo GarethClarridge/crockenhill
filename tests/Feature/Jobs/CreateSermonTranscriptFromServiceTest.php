@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Jobs;
 
+use App\Actions\FlagIncompleteSermonEvidence;
+use App\Actions\FlagSuspectTranscriptRepetition;
 use App\Data\ChurchServiceTranscript;
 use App\Enums\ServiceSectionType;
 use App\Jobs\CreateSermonTranscriptFromService;
@@ -190,7 +192,7 @@ class CreateSermonTranscriptFromServiceTest extends TestCase
 
         $this->assertTrue($section->needs_manual_review);
         $this->assertContains(
-            CreateSermonTranscriptFromService::FLAG_EVIDENCE_INCOMPLETE,
+            FlagIncompleteSermonEvidence::FLAG,
             $section->metadata?->toArray()['review_flags'] ?? [],
         );
         $this->assertEqualsWithDelta(
@@ -220,7 +222,7 @@ class CreateSermonTranscriptFromServiceTest extends TestCase
 
         $this->assertFalse($section->needs_manual_review);
         $this->assertNotContains(
-            CreateSermonTranscriptFromService::FLAG_EVIDENCE_INCOMPLETE,
+            FlagIncompleteSermonEvidence::FLAG,
             $section->metadata?->toArray()['review_flags'] ?? [],
         );
     }
@@ -338,8 +340,8 @@ class CreateSermonTranscriptFromServiceTest extends TestCase
         $section = $log->serviceSections()->firstOrFail();
         $metadata = $section->metadata?->toArray() ?? [];
 
-        $this->assertContains(CreateSermonTranscriptFromService::FLAG_REPETITION_SUSPECT, $metadata['review_flags'] ?? []);
-        $this->assertNotContains(CreateSermonTranscriptFromService::FLAG_EVIDENCE_INCOMPLETE, $metadata['review_flags'] ?? []);
+        $this->assertContains(FlagSuspectTranscriptRepetition::FLAG, $metadata['review_flags'] ?? []);
+        $this->assertNotContains(FlagIncompleteSermonEvidence::FLAG, $metadata['review_flags'] ?? []);
         $this->assertSame(48.0, (float) ($metadata['transcript_repetition_seconds'] ?? 0));
         $this->assertTrue($section->needs_manual_review);
     }
@@ -374,7 +376,7 @@ class CreateSermonTranscriptFromServiceTest extends TestCase
         $section = $log->serviceSections()->firstOrFail();
 
         $this->assertNotContains(
-            CreateSermonTranscriptFromService::FLAG_REPETITION_SUSPECT,
+            FlagSuspectTranscriptRepetition::FLAG,
             $section->metadata?->toArray()['review_flags'] ?? [],
         );
         $this->assertFalse($section->needs_manual_review);
@@ -396,7 +398,7 @@ class CreateSermonTranscriptFromServiceTest extends TestCase
         $section->forceFill([
             'needs_manual_review' => true,
             'metadata' => [
-                'review_flags' => [CreateSermonTranscriptFromService::FLAG_REPETITION_SUSPECT],
+                'review_flags' => [FlagSuspectTranscriptRepetition::FLAG],
                 'transcript_repetition_seconds' => 48.0,
             ],
         ])->save();
@@ -406,7 +408,7 @@ class CreateSermonTranscriptFromServiceTest extends TestCase
         $section->refresh();
         $metadata = $section->metadata?->toArray() ?? [];
 
-        $this->assertNotContains(CreateSermonTranscriptFromService::FLAG_REPETITION_SUSPECT, $metadata['review_flags'] ?? []);
+        $this->assertNotContains(FlagSuspectTranscriptRepetition::FLAG, $metadata['review_flags'] ?? []);
         $this->assertArrayNotHasKey('transcript_repetition_seconds', $metadata);
         $this->assertFalse($section->needs_manual_review);
     }

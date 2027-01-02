@@ -45,18 +45,6 @@ class SermonBuilderScopesTest extends TestCase
     }
 
     #[Test]
-    public function scope_by_source_type_filters_correctly(): void
-    {
-        $manual = Sermon::factory()->create(['source_type' => SermonSourceType::Manual]);
-        $livestream = Sermon::factory()->create(['source_type' => SermonSourceType::Livestream]);
-
-        $results = Sermon::bySourceType(SermonSourceType::Manual)->get();
-
-        $this->assertTrue($results->contains($manual));
-        $this->assertFalse($results->contains($livestream));
-    }
-
-    #[Test]
     public function scope_from_livestream_filters_correctly(): void
     {
         $manual = Sermon::factory()->create(['source_type' => SermonSourceType::Manual]);

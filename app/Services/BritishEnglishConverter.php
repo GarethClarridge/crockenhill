@@ -202,31 +202,4 @@ class BritishEnglishConverter
             // '/\breflection\b/i' => 'reflexion',
         ];
     }
-
-    /**
-     * Clear the corrections cache
-     */
-    public function clearCache(): void
-    {
-        Cache::forget(self::CACHE_KEY);
-        $this->patterns = null;
-        $this->replacements = null;
-    }
-
-    /**
-     * Get statistics about available corrections
-     *
-     * @return array{total_patterns: int, cache_key: string, cache_ttl: int, external_wordlist_available: bool} Statistics
-     */
-    public function getStats(): array
-    {
-        $corrections = $this->getCorrections();
-
-        return [
-            'total_patterns' => count($corrections),
-            'cache_key' => self::CACHE_KEY,
-            'cache_ttl' => self::CACHE_TTL,
-            'external_wordlist_available' => Storage::exists('spelling/american-british-words.json'),
-        ];
-    }
 }

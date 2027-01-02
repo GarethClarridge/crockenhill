@@ -56,11 +56,4 @@ class MojibakeRepairTest extends TestCase
 
         self::assertSame($once, MojibakeRepair::repair($once));
     }
-
-    #[Test]
-    public function it_passes_null_through(): void
-    {
-        self::assertNull(MojibakeRepair::repairNullable(null));
-        self::assertSame('Children’s talk', MojibakeRepair::repairNullable('Childrenâ€™s talk'));
-    }
 }

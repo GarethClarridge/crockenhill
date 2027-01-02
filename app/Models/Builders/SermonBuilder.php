@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Models\Builders;
 
-use App\Enums\ProcessingStatus;
 use App\Enums\SermonPublicationState;
 use App\Enums\SermonService;
 use App\Enums\SermonSourceType;
@@ -112,27 +111,6 @@ class SermonBuilder extends Builder
         });
     }
 
-    public function processingCompleted(): self
-    {
-        return $this->whereHas('processingLogs', function (Builder $q): void {
-            $q->where('status', ProcessingStatus::Completed);
-        });
-    }
-
-    public function processingFailed(): self
-    {
-        return $this->whereHas('processingLogs', function (Builder $q): void {
-            $q->where('status', ProcessingStatus::Failed);
-        });
-    }
-
-    public function processingInProgress(): self
-    {
-        return $this->whereHas('processingLogs', function (Builder $q): void {
-            $q->where('status', ProcessingStatus::Processing);
-        });
-    }
-
     public function fromLivestream(): self
     {
         return $this->where('source_type', SermonSourceType::Livestream);
@@ -141,11 +119,6 @@ class SermonBuilder extends Builder
     public function withVideo(): self
     {
         return $this->whereNotNull('video_file_path');
-    }
-
-    public function bySourceType(SermonSourceType $sourceType): self
-    {
-        return $this->where('source_type', $sourceType);
     }
 
     public function withThumbnail(): self

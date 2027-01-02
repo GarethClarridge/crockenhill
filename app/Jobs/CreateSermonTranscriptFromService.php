@@ -25,28 +25,6 @@ class CreateSermonTranscriptFromService extends ProcessingJob implements ShouldQ
     use Queueable;
     use SerializesModels;
 
-    /**
-     * A sermon whose delivered span is materially blind
-     * {@see SermonEvidenceCoverage::REVIEW_FRACTION}.
-     *
-     * The flag and the rule for raising it live in
-     * {@see FlagIncompleteSermonEvidence}, because a sermon transcript has more
-     * than one writer and a re-derivation that skipped this question would leave
-     * a materially blind sermon unflagged.
-     */
-    public const FLAG_EVIDENCE_INCOMPLETE = FlagIncompleteSermonEvidence::FLAG;
-
-    /**
-     * A sermon whose delivered span holds text the transcript contradicts.
-     *
-     * The companion to the flag above and not a substitute for it: that one
-     * measures span with *no* evidence, this one span whose evidence cannot be
-     * true. Of the 125 looping historic sermons the 2026-09-09 correctness
-     * review found, 88 carried no section hold at all, because a looping decode
-     * leaves no blind window behind.
-     */
-    public const FLAG_REPETITION_SUSPECT = FlagSuspectTranscriptRepetition::FLAG;
-
     public int $tries = 3;
 
     public int $timeout = 120;

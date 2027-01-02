@@ -41,9 +41,9 @@ class SongLyricOcrServiceTest extends TestCase
 
         $service = $this->makeServiceWithFakeFrame($lyricsText);
 
-        $result = $service->extractLyrics(60.0, 180.0, '/fake/video.mp4');
+        $result = $service->extractLyricsSamples(60.0, 180.0, '/fake/video.mp4', 1);
 
-        $this->assertSame($lyricsText, $result);
+        $this->assertSame([$lyricsText], $result);
     }
 
     #[Test]
@@ -61,7 +61,7 @@ class SongLyricOcrServiceTest extends TestCase
             ]),
         ]);
 
-        $this->makeServiceWithFakeFrame('Amazing grace')->extractLyrics(60.0, 180.0, '/fake/video.mp4');
+        $this->makeServiceWithFakeFrame('Amazing grace')->extractLyricsSamples(60.0, 180.0, '/fake/video.mp4', 1);
 
         OpenAI::assertSent(Chat::class, function (string $method, array $parameters): bool {
             return $method === 'create'
@@ -87,7 +87,7 @@ class SongLyricOcrServiceTest extends TestCase
             ]),
         ]);
 
-        $this->makeServiceWithFakeFrame('Amazing grace')->extractLyrics(60.0, 180.0, '/fake/video.mp4');
+        $this->makeServiceWithFakeFrame('Amazing grace')->extractLyricsSamples(60.0, 180.0, '/fake/video.mp4', 1);
 
         OpenAI::assertSent(Chat::class, function (string $method, array $parameters): bool {
             return $parameters['model'] === 'gpt-4o-mini'
@@ -112,9 +112,9 @@ class SongLyricOcrServiceTest extends TestCase
 
         $service = $this->makeServiceWithFakeFrame('NONE');
 
-        $result = $service->extractLyrics(60.0, 180.0, '/fake/video.mp4');
+        $result = $service->extractLyricsSamples(60.0, 180.0, '/fake/video.mp4', 1);
 
-        $this->assertNull($result);
+        $this->assertSame([], $result);
     }
 
     #[Test]
@@ -132,9 +132,9 @@ class SongLyricOcrServiceTest extends TestCase
 
         $service = $this->makeServiceWithFakeFrame('   ');
 
-        $result = $service->extractLyrics(60.0, 180.0, '/fake/video.mp4');
+        $result = $service->extractLyricsSamples(60.0, 180.0, '/fake/video.mp4', 1);
 
-        $this->assertNull($result);
+        $this->assertSame([], $result);
     }
 
     #[Test]
@@ -149,9 +149,9 @@ class SongLyricOcrServiceTest extends TestCase
             }
         };
 
-        $result = $service->extractLyrics(60.0, 180.0, '/fake/video.mp4');
+        $result = $service->extractLyricsSamples(60.0, 180.0, '/fake/video.mp4', 1);
 
-        $this->assertNull($result);
+        $this->assertSame([], $result);
     }
 
     #[Test]
@@ -185,7 +185,7 @@ class SongLyricOcrServiceTest extends TestCase
             }
         };
 
-        $service->extractLyrics(60.0, 180.0, '/fake/video.mp4');
+        $service->extractLyricsSamples(60.0, 180.0, '/fake/video.mp4', 1);
 
         Storage::disk('local')->assertMissing($framePath);
     }
@@ -216,9 +216,9 @@ class SongLyricOcrServiceTest extends TestCase
             }
         };
 
-        $result = $service->extractLyrics(60.0, 180.0, '/fake/video.mp4');
+        $result = $service->extractLyricsSamples(60.0, 180.0, '/fake/video.mp4', 1);
 
-        $this->assertNull($result);
+        $this->assertSame([], $result);
         Storage::disk('local')->assertMissing($framePath);
     }
 

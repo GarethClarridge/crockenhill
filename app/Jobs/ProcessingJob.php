@@ -25,16 +25,6 @@ abstract class ProcessingJob
     protected ?string $processingId = null;
 
     /**
-     * Set the processing ID for step tracking
-     */
-    public function setProcessingId(string $processingId): self
-    {
-        $this->processingId = $processingId;
-
-        return $this;
-    }
-
-    /**
      * Log that a processing step has started
      */
     protected function logStepStart(string $step, ?string $message = null): void

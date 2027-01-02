@@ -77,36 +77,10 @@ final readonly class ThumbnailResult
     }
 
     /**
-     * Get the thumbnail path if successful
-     */
-    public function getThumbnailPath(): ?string
-    {
-        return $this->success ? $this->thumbnailPath : null;
-    }
-
-    /**
      * Get error message if failed or skipped
      */
     public function getErrorMessage(): ?string
     {
         return $this->errorMessage;
-    }
-
-    /**
-     * Get metadata array
-     *
-     * @return array<string, mixed>
-     */
-    public function getMetadata(): array
-    {
-        return $this->metadata;
-    }
-
-    /**
-     * Get specific metadata value by key
-     */
-    public function getMetadataValue(string $key, mixed $default = null): mixed
-    {
-        return $this->metadata[$key] ?? $default;
     }
 }
