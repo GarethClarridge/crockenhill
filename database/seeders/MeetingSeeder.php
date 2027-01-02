@@ -99,7 +99,7 @@ class MeetingSeeder extends Seeder
             [
                 'slug' => 'sunday-mornings',
                 'type' => 'SundayAndBibleStudies',
-                'start_time' => null,
+                'start_time' => '10:30:00',
                 'end_time' => null,
                 'day' => 'Sunday',
                 'location' => 'Crockenhill Baptist Church',

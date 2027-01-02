@@ -65,6 +65,12 @@ class Page extends Model implements HasMedia
         return $this->area === PageArea::Christ && $this->slug === self::FREE_BIBLE_SLUG;
     }
 
+    /** The page visitors are sent to for directions, which shows the address above its own text. */
+    public function isFindUsPage(): bool
+    {
+        return $this->area === PageArea::Church && $this->slug === 'find-us';
+    }
+
     protected static function booted(): void
     {
         static::saving(function (self $page): void {

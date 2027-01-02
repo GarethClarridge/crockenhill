@@ -13,6 +13,10 @@
     :slug="$slug ?? null"
     :links="$links ?? []"
 >
+    @if ($page?->isFindUsPage())
+        @include('pages.partials.visit-address')
+    @endif
+
     @if (isset($content))
         <div class="mt-6 prose lg:prose-xl">
             {!! $content !!}
