@@ -7,6 +7,7 @@ namespace Tests\Browser;
 use App\Models\Song;
 use App\Models\SongScriptureReference;
 use App\Models\User;
+use Facebook\WebDriver\Exception\TimeoutException;
 use Illuminate\Foundation\Testing\DatabaseTruncation;
 use Laravel\Dusk\Browser;
 use PHPUnit\Framework\Attributes\Test;
@@ -91,9 +92,11 @@ class BrowseSongsTest extends DuskTestCase
     #[Test]
     public function a_passage_added_by_hand_can_be_searched_and_followed_from_the_song(): void
     {
-        $song = Song::factory()->create(['title' => 'The Shepherd Song']);
+        // No random words or numbers: by chance they can match "ps 23" and change what the page says.
+        $unsearchable = ['alternate_title' => null, 'ccli_number' => null];
+        $song = Song::factory()->create(['title' => 'The Shepherd Song', ...$unsearchable]);
         SongScriptureReference::factory()->passage('Romans 8:31-39')->create(['song_id' => $song->id]);
-        Song::factory()->create(['title' => 'Unlinked Song']);
+        Song::factory()->create(['title' => 'Unlinked Song', ...$unsearchable]);
         $admin = User::factory()->crockenhillAdmin()->create();
 
         $this->browse(function (Browser $browser) use ($song, $admin): void {
@@ -111,9 +114,16 @@ class BrowseSongsTest extends DuskTestCase
                 ->screenshot('song-passages-admin')
                 ->resize(390, 844)
                 ->visit('/church/songs?range=all')
-                ->type('[aria-label="Search songs"]', 'ps 23')
-                ->waitForText('1 song linked to Psalm 23.')
-                ->assertDontSee('Unlinked Song')
+                ->type('[aria-label="Search songs"]', 'ps 23');
+
+            try {
+                $browser->waitForText('1 song linked to Psalm 23.');
+            } catch (TimeoutException $exception) {
+                // The CI log then shows what was typed and found, without the screenshot.
+                $this->fail($exception->getMessage().' Search box: "'.$browser->inputValue('[aria-label="Search songs"]').'". Results: '.$browser->text('#song-results'));
+            }
+
+            $browser->assertDontSee('Unlinked Song')
                 ->assertQueryStringHas('q', 'ps 23')
                 ->screenshot('song-passage-search-mobile')
                 ->refresh()
