@@ -29,7 +29,7 @@
     ],
     [
         'question' => 'What activities are available for children?',
-        'answer' => 'We have groups for all ages, including Baby Talk (parents and toddlers), Family Talk (monthly Sunday afternoon activity), and Buzz Club (our weekly group for primary school children on Friday evenings).',
+        'answer' => 'Baby Talk is our group for babies, toddlers and their adults on Wednesday mornings during term time. At our Sunday morning service, children go out halfway through for Bible teaching and activities for their age.',
     ],
     [
         'question' => 'How can I find out more about Jesus?',
@@ -96,13 +96,16 @@
     I've got children
   </x-h2>
 
-  <div class="px-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 justify-center max-w-2xl lg:max-w-4xl mx-auto mt-6">
+  <x-text>
+    <p>
+      Baby Talk meets during the week. On Sunday mornings, children go out halfway through
+      the service for Bible teaching and activities for their age.
+    </p>
+  </x-text>
+
+  <div class="px-6 grid grid-cols-1 gap-6 max-w-2xl sm:max-w-xs mx-auto mt-6">
 
     <x-page-card :page="$pages->firstWhere('slug', 'baby-talk')" />
-
-    <x-page-card :page="$pages->firstWhere('slug', 'family-talk')" />
-
-    <x-page-card :page="$pages->firstWhere('slug', 'buzz-club')" />
 
   </div>
 

@@ -109,9 +109,9 @@ class RelatedPagePresenterTest extends TestCase
     #[Test]
     public function it_offers_a_seasonal_page_only_while_it_has_a_confirmed_upcoming_event(): void
     {
-        $this->travelTo('2026-12-23 09:00:00');
-        $this->createPages(PageArea::Community, ['buzz-club']);
-        $meeting = Meeting::factory()->create(['slug' => 'buzz-club']);
+        $this->travelTo('2027-01-15 09:00:00');
+        $this->createPages(PageArea::Community, ['carols-in-the-chequers']);
+        $meeting = Meeting::factory()->create(['slug' => 'carols-in-the-chequers']);
 
         $this->assertSame([], $this->visitorSlugs('community'));
 
@@ -122,7 +122,7 @@ class RelatedPagePresenterTest extends TestCase
 
         CalendarEvent::factory()->forMeeting($meeting)->upcoming()->create(['status' => CalendarEventStatus::Confirmed]);
 
-        $this->assertSame(['buzz-club'], $this->visitorSlugs('community'));
+        $this->assertSame(['carols-in-the-chequers'], $this->visitorSlugs('community'));
     }
 
     /**

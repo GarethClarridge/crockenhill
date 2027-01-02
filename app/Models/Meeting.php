@@ -7,6 +7,7 @@ namespace App\Models;
 use App\Enums\MeetingType;
 use App\Enums\PageArea;
 use App\Rules\TrimmedText;
+use App\Support\WithdrawnMeetings;
 use Database\Factories\MeetingFactory;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Casts\Attribute;
@@ -209,14 +210,14 @@ class Meeting extends Model implements HasMedia
     /**
      * Scope to meetings whose linked page, if any, is visible to guests.
      *
-     * Meetings without a linked page are considered publicly accessible.
+     * Meetings without a linked page are considered publicly accessible. Withdrawn meetings never are.
      *
      * @param  Builder<Meeting>  $query
      * @return Builder<Meeting>
      */
     public function scopePubliclyAccessible(Builder $query): Builder
     {
-        return $query->whereDoesntHave('page', function (Builder $query): void {
+        return $query->whereNotIn('slug', WithdrawnMeetings::slugs())->whereDoesntHave('page', function (Builder $query): void {
             $query
                 ->where('admin', 'yes')
                 ->orWhere('area', PageArea::Members->value);

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Models;
 
 use App\Enums\PageArea;
+use App\Support\WithdrawnMeetings;
 use Database\Factories\PageFactory;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Casts\Attribute;
@@ -218,14 +219,16 @@ class Page extends Model implements HasMedia
     }
 
     /**
-     * Scope to only publicly accessible pages (excludes admin-only pages).
+     * Scope to only publicly accessible pages (excludes admin-only pages and withdrawn meetings).
      *
      * @param  Builder<Page>  $query
      * @return Builder<Page>
      */
     public function scopePublic(Builder $query): Builder
     {
-        return $query->where('admin', 'no');
+        return $query->where('admin', 'no')->whereNot(fn (Builder $withdrawn): Builder => $withdrawn
+            ->where('area', PageArea::Community)
+            ->whereIn('slug', WithdrawnMeetings::slugs()));
     }
 
     /**

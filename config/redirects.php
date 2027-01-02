@@ -8,14 +8,14 @@
 | Old URL paths (keys) mapped to their new destinations (values).
 | These are registered as 301 permanent redirects in routes/web.php.
 |
-| Note: The 'whats-on/buzz-club' redirect is registered earlier in web.php
-| (before the community route group) due to routing priority requirements.
+| Addresses of meetings that are no longer advertised are handled with
+| App\Support\WithdrawnMeetings in routes/web.php.
 |
 */
 
 return [
-    'whats-on/1150' => '/community/1150',
-    'whats-on/adventurers' => '/community/adventurers',
+    'whats-on/1150' => '/community',
+    'whats-on/adventurers' => '/community',
     'whats-on/babytalk' => '/community/baby-talk',
     'whats-on/biblestudy' => '/community/bible-study',
     'whats-on/carolsatthechequers' => '/community/carols-in-the-chequers',
@@ -33,11 +33,10 @@ return [
     'aboutus/pastor' => '/church/pastor',
     'aboutus/statementoffaith' => '/church/statement-of-faith',
     'aboutus/whatwebelieve' => '/church/what-we-believe',
-    'whatson/1150' => '/community/1150',
-    'whatson/adventurers' => '/community/adventurers',
+    'whatson/1150' => '/community',
+    'whatson/adventurers' => '/community',
     'whatson/babytalk' => '/community/baby-talk',
     'whatson/biblestudy' => '/community/bible-study',
-    'whatson/buzzclub' => '/community/buzz-club',
     'whatson/carolsatthechequers' => '/community/carols-in-the-chequers',
     'whatson/christianityexplored' => '/community/christianity-explored',
     'whatson/coffeecup' => '/community/coffee-cup',
@@ -52,8 +51,7 @@ return [
     'about-us/privacy-policy' => '/church/privacy-notice',
     'about-us/safeguarding-policy' => '/church/safeguarding-policy',
 
-    'buzz-club' => '/community/buzz-club',
-    'messy-church' => '/community/messy-church',
+    'messy-church' => '/community',
     'christianity-explored' => '/community/christianity-explored',
 
     'online' => '/',

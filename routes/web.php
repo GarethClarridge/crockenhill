@@ -51,6 +51,7 @@ use App\Livewire\Admin\Users\CreateUser;
 use App\Livewire\Admin\Users\EditUser;
 use App\Models\MediaProcessingLog;
 use App\Support\ChristmasEvents;
+use App\Support\WithdrawnMeetings;
 use Illuminate\Support\Facades\Route;
 use Spatie\Health\Http\Controllers\HealthCheckResultsController;
 use Symfony\Component\HttpFoundation\Response;
@@ -102,8 +103,18 @@ Route::middleware(['auth', 'verified', 'member'])->prefix('church/services')->na
         ->name('show');
 });
 
-// High priority redirect that needs to be processed early
-Route::permanentRedirect('whats-on/buzz-club', '/community/buzz-club');
+// Meetings that are no longer advertised. Registered before the meeting routes, so that their
+// addresses redirect whether or not the records still exist.
+foreach (WithdrawnMeetings::RETIRED as $slug) {
+    Route::permanentRedirect("community/{$slug}", '/community');
+    Route::permanentRedirect("meetings/{$slug}/events", '/community');
+}
+
+foreach (WithdrawnMeetings::HIDDEN as $slug => $olderAddresses) {
+    foreach (["community/{$slug}", "meetings/{$slug}/events", ...$olderAddresses] as $address) {
+        Route::redirect($address, '/community');
+    }
+}
 
 // Calendar routes
 Route::get('/calendar', [CalendarController::class, 'index'])->name('calendar.index');

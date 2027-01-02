@@ -29,7 +29,6 @@ class RelatedPagePresenter
      * @var list<string>
      */
     private const array SEASONAL_SLUGS = [
-        'buzz-club',
         'carols-in-the-chequers',
     ];
 
@@ -52,7 +51,6 @@ class RelatedPagePresenter
             'coffee-cup',
             'bible-study',
             'baby-talk',
-            'family-talk',
             'sunday-evenings',
             'christianity-explored',
         ],
