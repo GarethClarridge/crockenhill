@@ -17,6 +17,7 @@ readonly class OpenLpParseResult
         public SermonService $service,
         public array $items,
         public bool $needsReview,
-        public array $importMetadata
+        public array $importMetadata,
+        public bool $serviceKnown = true,
     ) {}
 }

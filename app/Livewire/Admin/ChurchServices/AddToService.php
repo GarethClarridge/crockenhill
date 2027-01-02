@@ -5,14 +5,17 @@ declare(strict_types=1);
 namespace App\Livewire\Admin\ChurchServices;
 
 use App\Enums\InboundEmailStatus;
+use App\Enums\SermonService;
 use App\Jobs\ProcessInboundOosEmail;
 use App\Livewire\Traits\WithAdminAuthorization;
 use App\Livewire\Traits\WithNotifications;
 use App\Models\ChurchService;
 use App\Models\InboundEmail;
 use App\Services\ChurchService\ImportChurchServiceFromOpenLp;
+use App\Services\ChurchService\OpenLpServiceUnknownException;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 use Livewire\Attributes\Url;
@@ -44,9 +47,22 @@ class AddToService extends Component
 
     public bool $submitted = false;
 
+    /** Set when the chosen file does not say which service it belongs to. */
+    public bool $askForService = false;
+
+    public string $serviceDate = '';
+
+    public string $serviceSlot = '';
+
     public function mount(): void
     {
         $this->normaliseIntent();
+    }
+
+    public function updatedFile(): void
+    {
+        $this->reset(['askForService', 'serviceDate', 'serviceSlot']);
+        $this->resetErrorBag();
     }
 
     public function importPlan(): void
@@ -126,17 +142,48 @@ class AddToService extends Component
             ]);
         }
 
+        [$resolvedDate, $resolvedService] = $this->chosenIdentity();
+
         try {
-            $result = app(ImportChurchServiceFromOpenLp::class)->import($uploadedFile);
+            $result = app(ImportChurchServiceFromOpenLp::class)->import(
+                $uploadedFile,
+                resolvedDate: $resolvedDate,
+                resolvedService: $resolvedService,
+            );
 
             $this->file = null;
             $this->success('Service imported successfully', redirectTo: route('admin.services.show', $result->churchService));
+        } catch (OpenLpServiceUnknownException $exception) {
+            $this->askForService = true;
+            $this->serviceDate = $exception->date;
+            $this->addError('serviceSlot', 'The filename does not say which service this is. Check the date, choose the service, then import again.');
         } catch (ValidationException $exception) {
             throw $exception;
         } catch (Throwable $exception) {
             report($exception);
             $this->addError('file', 'Unable to import this file. Please verify it is a valid OpenLP archive.');
         }
+    }
+
+    /**
+     * @return array{0: ?string, 1: ?SermonService}
+     */
+    private function chosenIdentity(): array
+    {
+        if (! $this->askForService) {
+            return [null, null];
+        }
+
+        $this->validate([
+            'serviceDate' => ['required', 'date_format:Y-m-d'],
+            'serviceSlot' => ['required', Rule::enum(SermonService::class)],
+        ], [
+            'serviceDate.required' => 'Please give the date of the service.',
+            'serviceDate.date_format' => 'Please give the date of the service.',
+            'serviceSlot.required' => 'Please choose which service this is.',
+        ]);
+
+        return [$this->serviceDate, SermonService::from($this->serviceSlot)];
     }
 
     private function importEmailText(): void

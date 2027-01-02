@@ -130,6 +130,9 @@ Service-file-specific (`Upload-ServiceFile.ps1`):
   (recordings) or `service:upload` (service files), or was minted with the
   dot-form middleware alias by mistake.
 - `403 Unauthorized action` — the token's user is not an admin.
+- `422 The filename does not say which service this is` — the file was saved
+  in the afternoon between services, late at night, or not on a Sunday. Upload
+  it through Add to service on the website and choose the service there.
 - `Cannot reach OpenLP` from the assembly script — OpenLP is not running, or
   its API/web remote is disabled, or the port differs from
   `openlp_assembly.openlp_api_url`.

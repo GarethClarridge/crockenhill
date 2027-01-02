@@ -81,7 +81,7 @@
                         class="block w-full rounded-md border-gray-300 shadow-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-cbc-teal focus-visible:ring-offset-2 sm:text-sm"
                     />
                     <p id="file-help" class="mt-1 text-sm text-gray-500">
-                        OpenLP `.osz` archive, up to {{ round(((int) config('service-tracking.upload.max_size_kb', 614400)) / 1024, 1) }} MB. The date and service are inferred from the filename.
+                        OpenLP `.osz` archive, up to {{ round(((int) config('service-tracking.upload.max_size_kb', 614400)) / 1024, 1) }} MB. The date and service are read from the filename. You will be asked if it does not say.
                     </p>
                     @error('file')
                         <p id="file-error" class="mt-1 text-sm text-red-600" role="alert">{{ $message }}</p>
@@ -93,6 +93,20 @@
                         </div>
                     @endif
                 </div>
+
+                @if($askForService)
+                    <fieldset class="grid gap-4 rounded-md border border-amber-200 bg-amber-50 p-4 sm:grid-cols-2">
+                        <legend class="sr-only">Which service is this file for?</legend>
+                        <x-input type="date" label="Service date" wire:model="serviceDate" required />
+                        <x-select
+                            label="Service"
+                            wire:model="serviceSlot"
+                            placeholder="Choose the service"
+                            :options="array_map(fn (\App\Enums\SermonService $slot) => ['id' => $slot->value, 'name' => $slot->label()], \App\Enums\SermonService::cases())"
+                            required
+                        />
+                    </fieldset>
+                @endif
 
                 <div class="flex items-center gap-3" aria-hidden="true">
                     <div class="h-px grow bg-gray-200"></div>

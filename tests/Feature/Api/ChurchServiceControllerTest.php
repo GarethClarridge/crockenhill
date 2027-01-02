@@ -343,6 +343,40 @@ class ChurchServiceControllerTest extends TestCase
     }
 
     #[Test]
+    public function files_named_by_save_time_make_the_mornings_and_evenings_services(): void
+    {
+        $token = $this->serviceTokenFor($this->admin);
+
+        foreach (['Service 2026-10-11 11-58', 'Service 2026-10-11 17-40'] as $name) {
+            $this->withToken($token)
+                ->postJson('/api/services/openlp', [
+                    'file' => OpenLpArchiveFactory::makeUpload(archiveName: "{$name}.osz", osjName: "{$name}.osj"),
+                ])
+                ->assertCreated();
+        }
+
+        $this->assertDatabaseCount('church_services', 2);
+        $this->assertDatabaseHas('church_services', ['date' => '2026-10-11', 'service' => SermonService::Morning->value]);
+        $this->assertDatabaseHas('church_services', ['date' => '2026-10-11', 'service' => SermonService::Evening->value]);
+    }
+
+    #[Test]
+    public function an_upload_that_does_not_say_which_service_is_refused_and_saves_nothing(): void
+    {
+        $this->withToken($this->serviceTokenFor($this->admin))
+            ->postJson('/api/services/openlp', [
+                'file' => OpenLpArchiveFactory::makeUpload(
+                    archiveName: 'Service 2026-10-11 14-30.osz',
+                    osjName: 'Service 2026-10-11 14-30.osj',
+                ),
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('service');
+
+        $this->assertDatabaseCount('church_services', 0);
+    }
+
+    #[Test]
     public function test_requires_authentication(): void
     {
         $upload = $this->validOpenLpUpload();

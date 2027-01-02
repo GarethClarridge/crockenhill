@@ -287,4 +287,54 @@ class AddToServiceTest extends TestCase
             'song_id' => $song->id,
         ]);
     }
+
+    #[Test]
+    public function it_asks_which_service_a_file_is_for_and_saves_nothing_until_told(): void
+    {
+        $component = Livewire::actingAs($this->admin)
+            ->test(AddToService::class)
+            ->set('file', $this->timeNamedUpload('Service 2026-10-11 14-30'))
+            ->call('importPlan')
+            ->assertHasErrors('serviceSlot')
+            ->assertSet('askForService', true)
+            ->assertSet('serviceDate', '2026-10-11')
+            ->assertSeeText('Choose the service');
+
+        $this->assertDatabaseCount('church_services', 0);
+
+        $component->call('importPlan')->assertHasErrors(['serviceSlot' => 'required']);
+
+        $this->assertDatabaseCount('church_services', 0);
+
+        $component->set('serviceSlot', SermonService::Evening->value)
+            ->call('importPlan')
+            ->assertHasNoErrors();
+
+        $service = ChurchService::query()->sole();
+        $this->assertSame('2026-10-11', $service->date->format('Y-m-d'));
+        $this->assertSame(SermonService::Evening, $service->service);
+    }
+
+    #[Test]
+    public function choosing_another_file_forgets_the_question(): void
+    {
+        Livewire::actingAs($this->admin)
+            ->test(AddToService::class)
+            ->set('file', $this->timeNamedUpload('Service 2026-10-11 14-30'))
+            ->call('importPlan')
+            ->set('serviceSlot', SermonService::Evening->value)
+            ->set('file', $this->timeNamedUpload('Service 2026-10-18 10-14'))
+            ->assertSet('askForService', false)
+            ->assertSet('serviceSlot', '')
+            ->assertHasNoErrors();
+    }
+
+    private function timeNamedUpload(string $name): UploadedFile
+    {
+        $archive = OpenLpArchiveFactory::makeUpload(archiveName: "{$name}.osz", osjName: "{$name}.osj");
+
+        return UploadedFile::fake()
+            ->createWithContent("{$name}.osz", (string) $archive->getContent())
+            ->mimeType('application/zip');
+    }
 }
