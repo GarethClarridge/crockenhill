@@ -25,6 +25,7 @@ on:
           - private-assets
           - service-evidence-coverage
           - source-revision-lineages
+          - live-counts
 
 permissions:
   contents: read
@@ -111,6 +112,14 @@ jobs:
             if selected source-revision-lineages source-revision-lineages; then
               echo "::group::service-tracking:audit-source-revision-lineages"
               run_artisan service-tracking:audit-source-revision-lineages || status=1
+              echo "::endgroup::"
+            fi
+
+            # One-off totals that open issues wait for (#1511, #1536, #1405, #1514,
+            # #1632, #1507). Totals only, and it writes nothing.
+            if selected live-counts live-counts; then
+              echo "::group::audit:live-counts"
+              run_artisan audit:live-counts || status=1
               echo "::endgroup::"
             fi
 
